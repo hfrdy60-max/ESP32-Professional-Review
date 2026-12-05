@@ -272,6 +272,7 @@ static bool calEnsureRes() {
  return true;
 }
 bool calSessBegin(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
+ if (!pumpPwmReady) { beep(600, 300); return false; }
  if (alarmOverLatch) { beep(600, 300); return false; }
  if (!calEnsureRes()) return false;
  if (mode == CM_MAIN) { if (idx >= calNSteps) idx = 0; }
@@ -421,6 +422,7 @@ void lkOk() {
 enum { QC_OFF = 0, QC_RUN = 1, QC_ENTER = 2, QC_RES = 3 };
 struct QuickC { uint8_t st; int16_t reading; int16_t diff; bool bad; uint8_t step; uint32_t t0; } qc = {QC_OFF, 300, 0, false, 1, 0};
 bool qcBegin() {
+ if (!pumpPwmReady) { beep(600, 300); return false; }
  if (alarmOverLatch || !tblOk || calNSteps < 2) { beep(600, 300); return false; }
  qc.step = constrain((int)cset.qcStep, 1, (int)calNSteps - 1);
  const CalStepDef &s = calSteps[qc.step];
