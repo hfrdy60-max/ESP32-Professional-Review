@@ -154,6 +154,7 @@ static bool injRmtStartChannels() {
   if (esp_timer_start_once(injPulseTimers[i], firstDelay) != ESP_OK) { injRmtStopChannels(); return false; }
   order++;
  }
+ injRmtReconfiguring = false;  // قبل از اولین زمان‌بندی، callback اجازه‌ی اجرای پالس دارد
  return true;
 }
 
