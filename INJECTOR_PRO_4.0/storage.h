@@ -114,28 +114,29 @@ uint16_t crc16(const uint8_t *p, size_t n) {
  return c;
 }
 struct BlobHdr { uint32_t magic; uint16_t len; uint16_t crc; };
+// عملیات Preferences در یک task انجام می‌شود؛ بافر ثابت، fragmentation و شکست malloc را حذف می‌کند.
+static uint8_t blobScratch[2048];
 static void blobPut(const char *key, const void *data, uint16_t len) {
- uint8_t *buf = (uint8_t *)malloc(sizeof(BlobHdr) + len);
- if (!buf) return;
- BlobHdr *h = (BlobHdr *)buf;
+ size_t total = sizeof(BlobHdr) + (size_t)len;
+ if (!data || total > sizeof(blobScratch)) return;
+ BlobHdr *h = (BlobHdr *)blobScratch;
  h->magic = CAL_MAGIC; h->len = len; h->crc = crc16((const uint8_t *)data, len);
- memcpy(buf + sizeof(BlobHdr), data, len);
+ memcpy(blobScratch + sizeof(BlobHdr), data, len);
  calPrefs.begin("injcal3", false);
- calPrefs.putBytes(key, buf, sizeof(BlobHdr) + len);
+ calPrefs.putBytes(key, blobScratch, total);
  calPrefs.end();
- free(buf);
 }
 static bool blobGet(const char *key, void *data, uint16_t len) {
  calPrefs.begin("injcal3", true);
  size_t n = calPrefs.getBytesLength(key);
  bool ok = false;
- if (n == sizeof(BlobHdr) + len) {
-  uint8_t *buf = (uint8_t *)malloc(n);
-  if (buf) {
-   calPrefs.getBytes(key, buf, n);
-   BlobHdr *h = (BlobHdr *)buf;
-   if (h->magic == CAL_MAGIC && h->len == len && h->crc == crc16(buf + sizeof(BlobHdr), len)) { memcpy(data, buf + sizeof(BlobHdr), len); ok = true; }
-   free(buf);
+ if (data && n == sizeof(BlobHdr) + (size_t)len && n <= sizeof(blobScratch)) {
+  size_t got = calPrefs.getBytes(key, blobScratch, n);
+  if (got == n) {
+   BlobHdr *h = (BlobHdr *)blobScratch;
+   if (h->magic == CAL_MAGIC && h->len == len && h->crc == crc16(blobScratch + sizeof(BlobHdr), len)) {
+    memcpy(data, blobScratch + sizeof(BlobHdr), len); ok = true;
+   }
   }
  }
  calPrefs.end();
@@ -175,16 +176,16 @@ struct PtBlob   { uint8_t n; uint8_t pad[3]; CalPt p[CAL_MAXPTS]; };
 struct StepBlob { uint8_t n; uint8_t cur; uint8_t pad[2]; CalStepDef s[CAL_MAXSTEPS]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
 struct CurBlob  { uint8_t cur; uint8_t pad[3]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
 void calSavePts() {
- PtBlob *b = (PtBlob *)calloc(1, sizeof(PtBlob));
- if (!b) return;
- b->n = calN; memcpy(b->p, calPts, sizeof(CalPt) * CAL_MAXPTS);
- blobPut("pts", b, sizeof(PtBlob)); free(b);
+ static PtBlob b;
+ memset(&b, 0, sizeof(b));
+ b.n = calN; memcpy(b.p, calPts, sizeof(CalPt) * CAL_MAXPTS);
+ blobPut("pts", &b, sizeof(PtBlob));
 }
 void calSaveSteps() {
- StepBlob *b = (StepBlob *)calloc(1, sizeof(StepBlob));
- if (!b) return;
- b->n = calNSteps; b->cur = calCur; memcpy(b->s, calSteps, sizeof(calSteps)); memcpy(b->done, calDone, sizeof(calDone));
- blobPut("stp", b, sizeof(StepBlob)); free(b);
+ static StepBlob b;
+ memset(&b, 0, sizeof(b));
+ b.n = calNSteps; b.cur = calCur; memcpy(b.s, calSteps, sizeof(calSteps)); memcpy(b.done, calDone, sizeof(calDone));
+ blobPut("stp", &b, sizeof(StepBlob));
 }
 void calSaveCur() {   // بعد از هر ثبت نقطه: فقط مرحله‌ی جاری و وضعیت انجام‌شده (برای ادامه بعد از خاموشی)
  CurBlob b; memset(&b, 0, sizeof(b)); b.cur = calCur; memcpy(b.done, calDone, sizeof(calDone));
@@ -200,15 +201,14 @@ void calLoadAll() {
  blobGet("cset", &cset, sizeof(cset));
  calSanitizeSet();
  blobGet("grid", &grid, sizeof(grid));
- PtBlob *pb = (PtBlob *)calloc(1, sizeof(PtBlob));
- if (pb) { if (blobGet("pts", pb, sizeof(PtBlob)) && pb->n <= CAL_MAXPTS) { calN = pb->n; memcpy(calPts, pb->p, sizeof(CalPt) * CAL_MAXPTS); } free(pb); }
- StepBlob *sb = (StepBlob *)calloc(1, sizeof(StepBlob));
+ static PtBlob pb;
+ memset(&pb, 0, sizeof(pb));
+ if (blobGet("pts", &pb, sizeof(PtBlob)) && pb.n <= CAL_MAXPTS) { calN = pb.n; memcpy(calPts, pb.p, sizeof(CalPt) * CAL_MAXPTS); }
+ static StepBlob sb;
+ memset(&sb, 0, sizeof(sb));
  bool haveSteps = false;
- if (sb) {
-  if (blobGet("stp", sb, sizeof(StepBlob)) && sb->n >= 1 && sb->n <= CAL_MAXSTEPS) {
-   calNSteps = sb->n; calCur = sb->cur; memcpy(calSteps, sb->s, sizeof(calSteps)); memcpy(calDone, sb->done, sizeof(calDone)); haveSteps = true;
-  }
-  free(sb);
+ if (blobGet("stp", &sb, sizeof(StepBlob)) && sb.n >= 1 && sb.n <= CAL_MAXSTEPS) {
+  calNSteps = sb.n; calCur = sb.cur; memcpy(calSteps, sb.s, sizeof(calSteps)); memcpy(calDone, sb.done, sizeof(calDone)); haveSteps = true;
  }
  if (!haveSteps) { calAutoGen(1500, 8000, 1000, 6000, 12); }
  CurBlob cb;
