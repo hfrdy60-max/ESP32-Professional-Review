@@ -12,6 +12,8 @@ static rmt_encoder_handle_t injRmtEncoder = nullptr;
 static esp_timer_handle_t injPulseTimers[4] = {nullptr, nullptr, nullptr, nullptr};
 static bool injRmtEnabled[4] = {false, false, false, false};
 static bool injRmtCoreReady = false;
+static volatile bool injRmtReconfiguring = false;
+static volatile bool injPulseCallbackBusy = false;
 volatile bool injRmtFault = false;
 static uint64_t injNextAt[4] = {0, 0, 0, 0};
 static uint32_t injAppliedPeriodUs = 0, injAppliedPulseUs = 0;
@@ -21,7 +23,9 @@ static rmt_symbol_word_t injPulseSymbol[4];
 
 static void injPulseTimerCb(void *arg) {
  uint8_t i = (uint8_t)(uintptr_t)arg;
- if (i >= 4 || !g_run || !injRmtEnabled[i] || !injRmtChan[i] || !(injAppliedMask & (1U << i))) return;
+ if (i >= 4 || !g_run || injRmtReconfiguring || !injRmtEnabled[i] || !injRmtChan[i] || !(injAppliedMask & (1U << i))) return;
+ injPulseCallbackBusy = true;
+ if (!g_run || injRmtReconfiguring || !injRmtEnabled[i] || !injRmtChan[i]) { injPulseCallbackBusy = false; return; }
 
  uint32_t pulse = injAppliedPulseUs;
  if (pulse < 1) pulse = 1;
@@ -36,7 +40,7 @@ static void injPulseTimerCb(void *arg) {
  txCfg.eot_level = 0;
  txCfg.queue_nonblocking = true;
  esp_err_t err = rmt_transmit(injRmtChan[i], injRmtEncoder, &injPulseSymbol[i], sizeof(rmt_symbol_word_t), &txCfg);
- if (err != ESP_OK) { injRmtFault = true; return; }
+ if (err != ESP_OK) { injRmtFault = true; injPulseCallbackBusy = false; return; }
 
  uint64_t now = (uint64_t)esp_timer_get_time();
  injNextAt[i] += injAppliedPeriodUs;
@@ -44,6 +48,7 @@ static void injPulseTimerCb(void *arg) {
  uint64_t waitUs = injNextAt[i] - now;
  if (waitUs < 1) waitUs = 1;
  if (esp_timer_start_once(injPulseTimers[i], waitUs) != ESP_OK) injRmtFault = true;
+ injPulseCallbackBusy = false;
 }
 
 bool injRmtInit() {
@@ -64,7 +69,9 @@ bool injRmtInit() {
 }
 
 static void injRmtStopChannels() {
+ injRmtReconfiguring = true;
  for (uint8_t i = 0; i < 4; i++) if (injPulseTimers[i]) esp_timer_stop(injPulseTimers[i]);
+ while (injPulseCallbackBusy) delayMicroseconds(10);
  for (uint8_t i = 0; i < 4; i++) {
   if (injRmtEnabled[i] && injRmtChan[i]) rmt_disable(injRmtChan[i]);
   injRmtEnabled[i] = false;
@@ -137,24 +144,27 @@ void injRmtUpdate() {
  if (rpm == injAppliedRpm && pulse == injAppliedPulse && mask == injAppliedMask) return;
  injRmtStopChannels();
  if (!injRmtStartChannels()) { injRmtFault = true; g_run = false; }
+ else injRmtReconfiguring = false;
 }
 
 void injStart() {
  digitalWrite(PIN_RAIL, RELAY_ON);
  delay(40);
  g_run = true;
+ injRmtReconfiguring = true;
  injRmtFault = false;
  if (!injRmtStartChannels()) {
   g_run = false;
   injRmtStopChannels();
   digitalWrite(PIN_RAIL, RELAY_OFF);
   injRmtFault = true;
- }
+ } else injRmtReconfiguring = false;
 }
 
 void injStop() {
  g_run = false;
  injRmtStopChannels();
+ injRmtReconfiguring = false;
 }
 
 // ===================== NTC 10K B3950 و پایش دما =====================
