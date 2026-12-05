@@ -69,7 +69,7 @@ void loop() {
  if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();  // خارج از محدوده جدول: توقف کامل، نه استفاده از مقدار لبه
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   // دمای بالا: توقف کامل تا خنک‌شدن
  serialPoll();
- bleProcess();
+ if (displayReady) bleProcess(); // بدون OLED هیچ فرمانی که بتواند خروجی را فعال کند پذیرفته نمی‌شود.
  if (!displayReady) { pumpHardOff(); injStop(); bleTxService(); delay(10); return; }
  calSafetyTick(ENABLE_BLE && bleConnected);
  lkTick();
@@ -269,9 +269,9 @@ void loop() {
     screen == SCR_PAUSE || screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_FACTORY || screen == SCR_QC || screen == SCR_LEAKT) dirty = true;
   else if ((alarmFlags && screen != SCR_RUN) || blePassKey) dirty = true;   // چشمک‌زدن هشدار / رمز جفت‌سازی
  }
- if (dirty && flipAnimActive) flipAnimActive = false;
+ if ((d || ok || back) && flipAnimActive) flipAnimActive = false;
  flipAnimateTick();
- if (dirty && screen != SCR_RUN) {
+ if (dirty && screen != SCR_RUN && !flipAnimActive) {
   if (flipDir != 0) {
    memcpy(bufOld, display.getBuffer(), 1024);
    renderCurrent();
