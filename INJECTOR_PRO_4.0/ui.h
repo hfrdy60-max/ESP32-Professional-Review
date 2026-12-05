@@ -28,11 +28,35 @@ bool btnPressed(Btn &b) {
  }
  return false;
 }
+// بوق غیرمسدودکننده با صف کوتاه؛ تولید موج در beepTick و بدون delay انجام می‌شود.
+struct BeepItem { uint16_t freq, ms; };
+static BeepItem beepQueue[4];
+static uint8_t beepHead = 0, beepTail = 0;
+static bool beepActive = false, beepLevel = false;
+static uint32_t beepStartedAt = 0, beepNextToggleUs = 0, beepHalfPeriodUs = 500;
+static uint16_t beepDurationMs = 0;
 void beep(uint16_t freq, uint16_t ms) {
- uint32_t half = 500000UL / freq, end = millis() + ms;
- while (millis() < end) {
-  digitalWrite(PIN_BUZ, HIGH); delayMicroseconds(half);
-  digitalWrite(PIN_BUZ, LOW);  delayMicroseconds(half);
+ if (!freq || !ms) return;
+ uint8_t next = (uint8_t)((beepHead + 1U) & 3U);
+ if (next == beepTail) return;
+ beepQueue[beepHead] = {freq, ms}; beepHead = next;
+}
+void beepTick() {
+ uint32_t nowMs = millis(), nowUs = micros();
+ if (beepActive && (uint32_t)(nowMs - beepStartedAt) >= beepDurationMs) {
+  digitalWrite(PIN_BUZ, LOW); beepActive = false; beepLevel = false;
+ }
+ if (!beepActive) {
+  if (beepTail == beepHead) { digitalWrite(PIN_BUZ, LOW); return; }
+  BeepItem item = beepQueue[beepTail]; beepTail = (uint8_t)((beepTail + 1U) & 3U);
+  beepHalfPeriodUs = max(1UL, 500000UL / item.freq);
+  beepDurationMs = item.ms; beepStartedAt = nowMs; beepNextToggleUs = nowUs;
+  beepLevel = false; beepActive = true;
+ }
+ if ((int32_t)(nowUs - beepNextToggleUs) >= 0) {
+  beepLevel = !beepLevel; digitalWrite(PIN_BUZ, beepLevel ? HIGH : LOW);
+  beepNextToggleUs += beepHalfPeriodUs;
+  if ((int32_t)(nowUs - beepNextToggleUs) > (int32_t)beepHalfPeriodUs * 4) beepNextToggleUs = nowUs + beepHalfPeriodUs;
  }
 }
 void drawFa(const FaImg &im, int16_t xRight, int16_t y, uint16_t col = WHITE) {
