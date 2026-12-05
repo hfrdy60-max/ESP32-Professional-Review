@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================================
-//  دستگاه شستشو و تست انژکتور - نسخه توسعه 4.0 (پایه منتقل‌شده از 3.0)   (ESP32 + OLED + انکودر + پمپ PWM)
+//  دستگاه شستشو و تست انژکتور - نسخه توسعه 4.1 (پایه منتقل‌شده از 3.0)   (ESP32 + OLED + انکودر + پمپ PWM)
 //  inj_config.h : کتابخانه‌ها، پین‌ها، ثابت‌ها، ساختارها و وضعیت مشترک
 // ============================================================================
 #include <Arduino.h>
@@ -14,7 +14,7 @@
 #define ENABLE_BLE 1   // Wokwi = 0 (دستورها از طریق سریال)  |  دستگاه واقعی = 1 (بلوتوث برای کالیبراسیون از گوشی)
 #define CAL_DEBUG 1    // 1 = دلیل رد‌شدن ثبت نقطه و وضعیت کالیبراسیون را در Serial Monitor چاپ می‌کند
 #define CAL_STRICT 0   // 1 = شرط‌های سخت ثبت نقطه (ولتاژ ±0.3V، دما ±3C، پایداری دما، سنسور سالم، ۳۰ ثانیه) | 0 = حالت شبیه‌ساز: شرط‌ها فقط هشدارند و ۳ ثانیه تثبیت کافی است
-#define SIM_ANALOG 1   // Wokwi = 1 (پتانسیومتر روی پین 33 = ولتاژ 8..16)  |  دستگاه واقعی = 0
+#define SIM_ANALOG 0   // حالت پیش‌فرض سخت‌افزار واقعی ESP32-WROOM؛ برای Wokwi دستی 1 شود
 #if ENABLE_BLE
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -126,7 +126,7 @@ const uint32_t UM_WASH_B_MS      = 120000;   // شستشوی پله‌ای (2 د
 const uint32_t UM_COOL_MS        = 15000;
 const uint32_t UM_LEAK_PUMP_MAX_MS = 180000;
 // ---- Bluetooth
-const char *FW_VER = "4.0-dev";
+const char *FW_VER = "4.1-dev";
 volatile bool bleConnected = false;
 bool blePressOK = false, blePressBack = false;
 enum { RS_OK = 0, RS_BAD = 1, RS_OPEN = 2, RS_SHORT = 3 };
