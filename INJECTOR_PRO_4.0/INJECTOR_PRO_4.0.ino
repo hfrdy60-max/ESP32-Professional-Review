@@ -19,7 +19,7 @@ static void memoryDiagTick() {
  if ((uint32_t)(now - lastAt) >= 10000U) {
   lastAt = now;
   UBaseType_t stackWords = uxTaskGetStackHighWaterMark(NULL);
-  Serial.printf("[MEM] free=%u min=%u largest=%u loop_stack_hw=%u words\\n",
+  Serial.printf("[MEM] free=%u min=%u largest=%u loop_stack_hw=%u words\n",
    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
