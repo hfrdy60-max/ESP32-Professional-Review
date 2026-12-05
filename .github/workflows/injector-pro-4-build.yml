@@ -1,5 +1,9 @@
 name: INJECTOR PRO 4.0 compile
 
+concurrency:
+  group: injector-pro-4-build-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [development]
