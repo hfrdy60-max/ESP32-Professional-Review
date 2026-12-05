@@ -157,7 +157,7 @@ static void linkLossTick() {
  if (bleLostEvent) bleLostEvent = false;  // فقط ثبت رویداد؛ در بازه‌ی مجاز چرخه متوقف نمی‌شود
  if (!bleDisconnectGraceActive) return;
  if (bleConnected) { bleDisconnectGraceActive = false; bleDisconnectAt = 0; phoneLostFlag = false; return; }
- if ((uint32_t)(millis() - bleDisconnectAt) < 10000UL) return;
+ if ((uint32_t)(millis() - bleDisconnectAt) < BLE_LOSS_GRACE_MS) return;
  bleDisconnectGraceActive = false;
  bleDisconnectAt = 0;
  if (bleCycleActive()) {
