@@ -502,7 +502,7 @@ void bleCmd(char *line) {
  }
  // ---------- تست افت فشار و چک سریع
  else if (!strcmp(c, "LEAKGO")) {
-  if (screen == SCR_RUN && curTest == TST_LEAK && !testPrepActive && leak5BarCalibrated) { stopAll(); lkBegin(); bleSendf("OK"); }
+  if (screen == SCR_RUN && curTest == TST_LEAK && !testPrepActive && leak5BarCalibrated && leak5BarDuty <= cset.pctMax) { stopAll(); lkBegin(); bleSendf("OK"); }
   else bleSendf("ERR,NOTRUN");
  }
  else if (!strcmp(c, "LEAKP1") && n >= 2) { if (screen == SCR_LEAKT && lk.st == LK_TIMER) { lkSetP1((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
