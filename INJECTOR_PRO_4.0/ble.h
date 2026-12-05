@@ -13,6 +13,7 @@ static volatile uint8_t bleErrLong = 0, bleErrFull = 0;   // خطاهای ورو
 static uint8_t cmdSrc = AUTH_SER;            // منبع فرمانی که الان اجرا می‌شود
 static bool bleAuthedOnce = false;
 static bool bleProcessing = false;
+static volatile bool bleStopPending = false;
 static uint32_t bleConnAt = 0;
 static void bleFeedSrc(uint8_t src, char c) {
  LineBuf &b = lbuf[src];
@@ -20,6 +21,7 @@ static void bleFeedSrc(uint8_t src, char c) {
   if (b.over) { b.over = false; b.len = 0; if (bleErrLong < 255) bleErrLong++; return; }   // خط بلند کلاً دور ریخته می‌شود (بریده‌شده اجرا نمی‌شود)
   if (!b.len) return;
   b.s[b.len] = 0;
+  if (!strcmp(b.s, "STOP")) bleStopPending = true; // توقف فوری هنگام دریافت فرمان
   portENTER_CRITICAL(&bleMux);
   uint8_t nx = (bleQH + 1) % 16;
   if (nx != bleQT) { strcpy(bleQ[bleQH].s, b.s); bleQ[bleQH].src = src; bleQH = nx; } else if (bleErrFull < 255) bleErrFull++;
@@ -350,6 +352,7 @@ void bleCmd(char *line) {
   }
  }
  else if (!strcmp(c, "STOP")) {   // توقف کامل از هر حالت
+  bleStopPending = false;
   resAbort = true; resAns = 2;
   if (screen == SCR_CAL && calStage == 2) leakCalCancel();
   else if (screen == SCR_RES) { resFromWash = false; gotoScreen(SCR_MAIN, -1); }
