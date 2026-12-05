@@ -59,6 +59,7 @@ void setup() {
 }
 void loop() {
  pumpTick();
+ if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();  // خارج از محدوده جدول: توقف کامل، نه استفاده از مقدار لبه
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   // دمای بالا: توقف کامل تا خنک‌شدن
  serialPoll();
  bleProcess();
