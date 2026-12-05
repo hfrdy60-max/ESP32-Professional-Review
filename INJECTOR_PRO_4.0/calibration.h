@@ -18,7 +18,7 @@ float calcQ(uint32_t rpm, uint32_t pulseUs, uint8_t nAct, float v) {
  return (float)nAct * cset.qs * eff / period;
 }
 // انژکتورهای فعال = همه‌ی انژکتورهای دستگاه که تست مقاومت اجازه‌ی پالس داده (تعداد را دستگاه از تست مقاومت می‌فهمد)
-uint8_t calEffMask(const CalStepDef &) { return (uint8_t)(((1 << cfg.cyl) - 1) & injEnMask); }
+uint8_t calEffMask(const CalStepDef &s) { return (uint8_t)(s.mask & ((1U << cfg.cyl) - 1U) & injEnMask & 0x0F); }
 float calStepQ(const CalStepDef &s, float v) { return calcQ(s.rpm, s.pulse, (uint8_t)__builtin_popcount(calEffMask(s)), v); }
 // ===================== جدول ریز 512 خانه‌ای با PCHIP =====================
 float tblPct[TBL_N];
@@ -76,6 +76,17 @@ void calRebuildTable() {
   tblPct[i] = constrain(v, 0.0f, 100.0f);
  }
  tblOk = true;
+}
+// اعتبارسنجی نرم‌افزاری پایه جدول کالیبراسیون؛ آزمون عملی با گیج همچنان الزامی است.
+bool calibrationValid() {
+ if (!tblOk || calN < 2 || !(tblQ1 > tblQ0)) return false;
+ for (uint8_t i = 0; i < calN; i++) {
+  const float q = calPts[i].q;
+  const float p = calPts[i].pct;
+  if (!(q >= 0.0f && q <= 5000.0f && p >= 0.0f && p <= 100.0f)) return false;
+  if (i > 0 && !(calPts[i - 1].q < q)) return false;
+ }
+ return true;
 }
 // خواندن با درون‌یابی خطی از جدول ریز؛ بیرون بازه برون‌یابی نمی‌شود (مقدار لبه + هشدار). -1 = جدول نیست
 float calLookup(float q, bool *oor) {
