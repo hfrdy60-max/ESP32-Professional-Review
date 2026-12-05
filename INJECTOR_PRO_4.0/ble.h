@@ -65,23 +65,28 @@ class BleSecCb : public BLESecurityCallbacks {
  bool onSecurityRequest() override { return true; }
  void onAuthenticationComplete(esp_ble_auth_cmpl_t) override { blePassKey = 0; dirty = true; }
 };
+static BleSecCb bleSecCallbacks;
+static BLESecurity bleSecurity;
 #endif
+static BleSrvCb bleServerCallbacks;
+static BleRxCb bleRxCallbacks;
+static BLE2902 bleCccdDescriptor;
 void bleInit() {
  BLEDevice::init("INJ-WASH");
 #if BLE_SECURE
  BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT_MITM);
- BLEDevice::setSecurityCallbacks(new BleSecCb());
+ BLEDevice::setSecurityCallbacks(&bleSecCallbacks);
 #endif
  bleServer = BLEDevice::createServer();
- bleServer->setCallbacks(new BleSrvCb());
+ bleServer->setCallbacks(&bleServerCallbacks);
  BLEService *svc = bleServer->createService(NUS_SVC);
  bleTx = svc->createCharacteristic(NUS_TX, BLECharacteristic::PROPERTY_NOTIFY);
- bleTx->addDescriptor(new BLE2902());
+ bleTx->addDescriptor(&bleCccdDescriptor);
  BLECharacteristic *rx = svc->createCharacteristic(NUS_RX, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
- rx->setCallbacks(new BleRxCb());
+ rx->setCallbacks(&bleRxCallbacks);
 #if BLE_SECURE
  rx->setAccessPermissions(ESP_GATT_PERM_WRITE_ENCRYPTED);
- BLESecurity *sec = new BLESecurity();
+ BLESecurity *sec = &bleSecurity;
  sec->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);
  sec->setCapability(ESP_IO_CAP_OUT);              // دستگاه رمز 6 رقمی را روی OLED نشان می‌دهد، گوشی وارد می‌کند
  sec->setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
@@ -177,7 +182,9 @@ void bleProcess() {
  // تعداد گزارش خطا در هر دور محدود است تا موج ورودی loop را اشغال نکند.
  if (bleErrLong) { bleErrLong--; bleSendf("ERR,LONG"); }
  else if (bleErrFull) { bleErrFull--; bleSendf("ERR,QFULL"); }
- if (txDropped) { uint16_t d = txDropped; txDropped = 0; bleSendf("ERR,TXDROP,%u", d); }
+ #if ENABLE_BLE
+ if (txDropped && txFree() > 32) { uint16_t d = txDropped; txDropped = 0; bleSendf("ERR,TXDROP,%u", d); }
+ #endif
  for (uint8_t k = 0; k < 2 && bleQT != bleQH; k++) {   // حداکثر 2 فرمان در هر دور حلقه
   char tmp[96]; uint8_t src;
   portENTER_CRITICAL(&bleMux);
