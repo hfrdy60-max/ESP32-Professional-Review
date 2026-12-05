@@ -261,16 +261,20 @@ void loop() {
    if (back) coilCancelRequested = true;
    break;
   case SCR_FACTORY: {
+   if (facMessageActive) {
+    if ((uint32_t)(millis() - facMessageAt) >= 900U) {
+     facMessageActive = false; gotoScreen(SCR_SETTINGS, -1);
+    }
+    break;
+   }
    bool held = btnOk.state || btnEnc.state;
    if (!held) { facArmed = true; facHold = 0; }
    else if (facArmed) {
     if (!facHold) facHold = millis();
-    if (millis() - facHold >= 2000) {
-     calFactoryReset();
-     beep(2000, 80);
-     display.clearDisplay(); drawFaCenter(NB_CLRD, 24); display.display(); delay(900);
-     facHold = 0; facArmed = false;
-     gotoScreen(SCR_SETTINGS, -1);
+    if ((uint32_t)(millis() - facHold) >= 2000U) {
+     calFactoryReset(); beep(2000, 80);
+     facMessageActive = true; facMessageAt = millis();
+     facHold = 0; facArmed = false; dirty = true;
      break;
     }
    }
