@@ -1711,6 +1711,7 @@ void renderCurrent() {
   case SCR_PIN:      drawPin();        break;
   case SCR_QC:       drawQC();         break;
   case SCR_LEAKT:    drawLeakT();      break;
+  case SCR_COIL:     drawCoilProgress(); break;
   default: break;
  }
  if (screen != SCR_RUN) drawAlarmOverlay();
