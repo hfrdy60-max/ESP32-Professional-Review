@@ -1055,6 +1055,7 @@ void calRunLoop(int d, bool encPress, bool okBtn, bool back) {
  }
  dirty = true;
 }
+void leakCalBegin();
 void calMenuLoop(int d, bool ok, bool back) {
  if (d) moveCard(calMenu, 4, d);
  if (ok) {
