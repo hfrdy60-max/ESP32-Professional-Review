@@ -127,10 +127,12 @@ const char *FW_VER = "4.0-dev";
 volatile bool bleConnected = false;
 bool blePressOK = false, blePressBack = false;
 enum { RS_OK = 0, RS_BAD = 1, RS_OPEN = 2, RS_SHORT = 3 };
+// فقط انژکتور High-Z با مقاومت 9.0 تا 17.0 اهم مجاز به دریافت پالس است.
+// کمتر از 9 اهم یا بیشتر از 17 اهم هرگز با تأیید اپراتور مجاز نمی‌شود.
 uint8_t classify(uint16_t tenths) {
  if (tenths > 1000) return RS_OPEN;
  if (tenths < 10)   return RS_SHORT;
- if ((tenths >= 15 && tenths <= 55) || (tenths >= 100 && tenths <= 180)) return RS_OK;
+ if (tenths >= 90 && tenths <= 170) return RS_OK;
  return RS_BAD;
 }
 // اهم‌سنج: 3.3V -> 100Ω -> نقطه اندازه‌گیری -> انژکتور -> GND
@@ -205,7 +207,7 @@ bool     facArmed = false;
 bool     stOn = false;                         // ارسال وضعیت زنده به گوشی (WATCH,1)
 uint32_t telRemain = 0, telLastSend = 0;
 uint32_t calDoneAt = 0;
-uint8_t  injEnMask = 0x0F;                     // انژکتورهایی که اجازه‌ی پالس دارند (نتیجه‌ی تست مقاومت)
+uint8_t  injEnMask = 0x00;                     // Fail-safe: تا تأیید تست مقاومت هیچ انژکتوری مجاز به پالس نیست
 bool     resMeasured = false;                  // تست مقاومت حداقل یک‌بار انجام شده
 bool     resBusy = false;                      // تست مقاومت در حال اجرا (یا منتظر تأیید)
 volatile uint8_t resAns = 0;                   // پاسخ تأیید: 0 منتظر، 1 بله، 2 خیر
