@@ -12,6 +12,21 @@
 #include "ble.h"
 
 bool displayReady = false;
+static void memoryDiagTick() {
+#if MEM_DEBUG
+ static uint32_t lastAt = 0;
+ uint32_t now = millis();
+ if ((uint32_t)(now - lastAt) >= 10000U) {
+  lastAt = now;
+  UBaseType_t stackWords = uxTaskGetStackHighWaterMark(NULL);
+  Serial.printf("[MEM] free=%u min=%u largest=%u loop_stack_hw=%u words\\n",
+   (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
+   (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
+   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
+   (unsigned)stackWords);
+ }
+#endif
+}
 void setup() {
  Serial.begin(115200);
  analogSetPinAttenuation(PIN_RES, ADC_11db);
@@ -58,6 +73,7 @@ void loop() {
  static bool voltageStopHandled = false, ntcStopHandled = false, deadStopHandled = false, injFaultHandled = false;
  pumpTick();
  beepTick();
+ memoryDiagTick();
  injRmtUpdate();
  if (injRmtFault && !injFaultHandled) { injFaultHandled = true; emergencyStop(); }
  if (!injRmtFault) injFaultHandled = false;
