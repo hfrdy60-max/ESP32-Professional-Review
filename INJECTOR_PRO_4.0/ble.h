@@ -13,7 +13,7 @@ static volatile uint8_t bleErrLong = 0, bleErrFull = 0;   // خطاهای ورو
 static uint8_t cmdSrc = AUTH_SER;            // منبع فرمانی که الان اجرا می‌شود
 static bool bleAuthedOnce = false;
 static bool bleProcessing = false;
-static volatile bool bleStopPending = false;
+
 static uint32_t bleConnAt = 0;
 static void bleFeedSrc(uint8_t src, char c) {
  LineBuf &b = lbuf[src];
