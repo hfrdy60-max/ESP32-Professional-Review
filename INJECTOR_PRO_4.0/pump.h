@@ -83,28 +83,39 @@ void injStop() {
 bool calibrationValid();
 float calcQ(uint32_t rpm, uint32_t pulseUs, uint8_t nAct, float v);
 float calPumpPct(float q, bool leak, bool *oor, bool *have);
-OneWire oneWire(PIN_DS);
-DallasTemperature ds(&oneWire);
-float tempC = 25.0f, supplyV = 12.0f;
-bool  tempOk = false, voltOk = false;
-uint8_t tempBad = 0;
-uint32_t tempReqAt = 0; bool tempPend = false;
-float    tHistT[13]; uint32_t tHistMs[13]; uint8_t tHistN = 0; uint32_t tHistAt = 0;
+// ===================== NTC 10K B3950 و پایش دما =====================
+// مدار مورد انتظار: 3.3V -- مقاومت ثابت 10K -- GPIO35 -- NTC 10K B3950 -- GND
 void tempInit() {
- ds.begin(); ds.setResolution(12); ds.setWaitForConversion(false);
- ds.requestTemperatures(); tempReqAt = millis(); tempPend = true;
+ pinMode(PIN_NTC, INPUT);
+ tempOk = false; tempBad = 0; tempSampleAt = 0;
+ ntcFaultAt = 0; ntcFaultShutdown = false; tHistN = 0;
 }
 void tempTick() {
  uint32_t now = millis();
- if (tempPend) {
-  if (now - tempReqAt >= 800) {
-   float t = ds.getTempCByIndex(0);
-   tempPend = false;
-   bool bad = (t <= -100.0f) || (t >= 125.0f) || (t == 85.0f);   // -127 = قطع / 85 = مقدار لحظه‌ی روشن‌شدن
-   if (bad) { if (tempBad < 250) tempBad++; if (tempBad >= 3) { tempOk = false; tHistN = 0; } }
-   else { tempBad = 0; tempOk = true; tempC = t; }
+ if (now - tempSampleAt >= 500) {
+  tempSampleAt = now;
+  uint32_t sum = 0;
+  for (uint8_t i = 0; i < 8; i++) sum += analogReadMilliVolts(PIN_NTC);
+  float mv = sum / 8.0f;
+  bool bad = (mv < 30.0f || mv > 3100.0f);
+  if (!bad) {
+   float rNtc = 10000.0f * mv / (3300.0f - mv);
+   float invK = (1.0f / 298.15f) + (logf(rNtc / 10000.0f) / 3950.0f);
+   float t = (1.0f / invK) - 273.15f;
+   if (!(t >= -40.0f && t <= 150.0f)) bad = true;
+   else { tempC = t; tempOk = true; tempBad = 0; }
   }
- } else if (now - tempReqAt >= 1000) { ds.requestTemperatures(); tempReqAt = now; tempPend = true; }
+  if (bad) {
+   if (tempBad < 3) tempBad++;
+   if (tempBad >= 3) { tempOk = false; tHistN = 0; }
+  }
+ }
+ if (!tempOk) {
+  if (!ntcFaultAt) ntcFaultAt = now;
+  if (now - ntcFaultAt >= 300000UL) ntcFaultShutdown = true;
+ } else {
+  ntcFaultAt = 0; ntcFaultShutdown = false;
+ }
  if (tempOk && now - tHistAt >= 5000) {
   tHistAt = now;
   if (tHistN == 13) { for (uint8_t i = 0; i < 12; i++) { tHistT[i] = tHistT[i + 1]; tHistMs[i] = tHistMs[i + 1]; } tHistN = 12; }
@@ -188,6 +199,14 @@ void pumpTick() {
  if (dt > 0.2f) dt = 0.2f;
  pumpLastT = now;
  tempTick(); voltTick();
+ // افت ولتاژ: زیر 9.0V به مدت پیوسته 3s توقف؛ بازیابی فقط بالاتر از 9.5V
+ if (supplyV < 9.0f) {
+  if (!voltageLowAt) voltageLowAt = now;
+  if (now - voltageLowAt >= 3000UL) voltageLowLatch = true;
+ } else if (!voltageLowLatch) {
+  voltageLowAt = 0;
+ }
+ if (voltageLowLatch && supplyV > 9.5f) { voltageLowLatch = false; voltageLowAt = 0; }
  // ---- ایمنی: دمای بالا (قفل تا تأیید و خنک‌شدن)، سنسور دما، بن‌بست
  if (tempOk && tempC >= cset.tmax) alarmOverLatch = true;
  else if (alarmOverLatch && tempOk && tempC < cset.tmax - 3.0f) alarmOverLatch = false;   // قفل دمای بالا: خودکار بعد از خنک‌شدن باز می‌شود (تست متوقف‌شده خودش شروع نمی‌شود)
@@ -201,11 +220,12 @@ void pumpTick() {
  if (alarmOverLatch) a |= AL_OVER;
  if (!tempOk && now > 6000) a |= AL_SENSOR;             // بی‌صدا به ضریب 1 برنگرد: هشدار دائمی
  if (deadTripped) a |= AL_DEAD;
+ if (supplyV < 9.0f || voltageLowLatch) a |= AL_LOWV;
  if (pumpMode != PM_OFF && pumpOor) a |= AL_OOR;
  if (pumpMode != PM_OFF && pumpMode != PM_MANUAL && pumpCtl && !pumpHaveTbl) a |= AL_NOCAL;
  if (phoneLostFlag) a |= AL_PHONE;
  alarmFlags = a;
- if (alarmOverLatch || deadTripped) { target = 0.0f; pumpCur = 0.0f; }
+ if (alarmOverLatch || deadTripped || voltageLowLatch || ntcFaultShutdown) { target = 0.0f; pumpCur = 0.0f; }
  if (target > 0.5f && pumpCur < 0.5f) pumpCur = min(cset.pctMinStart, target);   // استارت با حداقل duty
  if (target > pumpCur) { pumpCur += PUMP_RAMP_UP * dt; if (pumpCur > target) pumpCur = target; }
  else if (target < pumpCur) { pumpCur -= PUMP_RAMP_DN * dt; if (pumpCur < target) pumpCur = target; }
@@ -222,7 +242,7 @@ void pumpTick() {
 // تا وقتی دما بالاست هیچ تستی شروع نمی‌شود
 bool alarmAckOver() { return !alarmOverLatch; }
 bool startBlocked() {
- if (alarmOverLatch) { beep(600, 300); return true; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown) { beep(600, 300); return true; }
  if (!calibrationValid()) { Serial.println("START BLOCKED: valid pump calibration required"); beep(600, 300); return true; }
  return false;
 }
