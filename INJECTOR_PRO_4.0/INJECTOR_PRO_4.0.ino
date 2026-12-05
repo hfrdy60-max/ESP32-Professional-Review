@@ -15,6 +15,7 @@ void setup() {
  Serial.begin(115200);
  analogSetPinAttenuation(PIN_RES, ADC_11db);
  analogSetPinAttenuation(PIN_VSENS, ADC_11db);
+ analogSetPinAttenuation(PIN_NTC, ADC_11db);
  for (int i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
  pinMode(PIN_PUMP, OUTPUT);  digitalWrite(PIN_PUMP, RELAY_OFF);
  pinMode(PIN_RAIL, OUTPUT);  digitalWrite(PIN_RAIL, RELAY_OFF);
@@ -58,7 +59,12 @@ void setup() {
  flipDir = 1;
 }
 void loop() {
+ static bool voltageStopHandled = false, ntcStopHandled = false;
  pumpTick();
+ if (voltageLowLatch && !voltageStopHandled) { voltageStopHandled = true; emergencyStop(); }
+ if (!voltageLowLatch) voltageStopHandled = false;
+ if (ntcFaultShutdown && !ntcStopHandled) { ntcStopHandled = true; emergencyStop(); }
+ if (!ntcFaultShutdown) ntcStopHandled = false;
  if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();  // خارج از محدوده جدول: توقف کامل، نه استفاده از مقدار لبه
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   // دمای بالا: توقف کامل تا خنک‌شدن
  serialPoll();
