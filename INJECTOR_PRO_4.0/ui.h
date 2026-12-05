@@ -282,23 +282,33 @@ uint8_t drawListFrame(const FaImg &title, uint8_t n, uint8_t sel, int8_t icon) {
 }
 void rowBg(uint8_t row, bool sel) { if (sel) display.fillRect(3, 16 * (row + 1), 125, 16, WHITE); }
 static uint8_t bufOld[1024], bufNew[1024];
+static bool flipAnimActive = false;
+static int8_t flipAnimDir = 1;
+static uint8_t flipAnimFrame = 0;
+static uint32_t flipAnimLastAt = 0;
+// شروع انیمیشن فقط state را تنظیم می‌کند؛ انتقال فریم‌ها در loop انجام می‌شود.
 void flipAnimate(int8_t dir) {
+ flipAnimDir = dir; flipAnimFrame = 0; flipAnimLastAt = 0; flipAnimActive = true;
+}
+void flipAnimateTick() {
+ if (!flipAnimActive || (uint32_t)(millis() - flipAnimLastAt) < 18U) return;
+ flipAnimLastAt = millis();
  uint8_t *b = display.getBuffer();
- for (int s = 40; s <= 120; s += 40) {
-  for (int pg = 0; pg < 8; pg++) {
-   const uint8_t *o = bufOld + pg * 128, *n = bufNew + pg * 128;
-   uint8_t *dst = b + pg * 128;
-   for (int x = 0; x < 128; x++) {
-    if (dir > 0) { int sx = x + s; dst[x] = (sx < 128) ? o[sx] : n[sx - 128]; }
-    else         { int sx = x - s; dst[x] = (sx >= 0) ? o[sx] : n[sx + 128]; }
-   }
-  }
-  int edge = (dir > 0) ? 128 - s : s;
-  if (edge >= 0 && edge < 128) for (int pg = 0; pg < 8; pg++) b[pg * 128 + edge] = 0xFF;
-  display.display();
+ if (flipAnimFrame >= 3) {
+  memcpy(b, bufNew, 1024); display.display(); flipAnimActive = false; return;
  }
- memcpy(b, bufNew, 1024);
- display.display();
+ int s = 40 * (flipAnimFrame + 1);
+ for (int pg = 0; pg < 8; pg++) {
+  const uint8_t *o = bufOld + pg * 128, *n = bufNew + pg * 128;
+  uint8_t *dst = b + pg * 128;
+  for (int x = 0; x < 128; x++) {
+   if (flipAnimDir > 0) { int sx = x + s; dst[x] = (sx < 128) ? o[sx] : n[sx - 128]; }
+   else { int sx = x - s; dst[x] = (sx >= 0) ? o[sx] : n[sx + 128]; }
+  }
+ }
+ int edge = (flipAnimDir > 0) ? 128 - s : s;
+ if (edge >= 0 && edge < 128) for (int pg = 0; pg < 8; pg++) b[pg * 128 + edge] = 0xFF;
+ display.display(); flipAnimFrame++;
 }
 enum TestId : uint8_t { TST_FULL, TST_SWEEP, TST_LEAK, TST_CLEAN, TST_MANUAL, TST_CUSTOM, TST_ULTRA, TST_SINGLE, TST_LIVE, TST_CUSTOM2, TST_UMAX, TST_COUNT };
 const FaImg *testNames[TST_COUNT] = {
