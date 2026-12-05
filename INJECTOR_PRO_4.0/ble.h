@@ -160,6 +160,7 @@ void emergencyStop() {
  else if (screen == SCR_UMAX) umaxEnd(false);
  else if (screen == SCR_QC) qcEnd();
  else if (screen == SCR_LEAKT) lkEnd();
+ else if (screen == SCR_COIL) coilCancelRequested = true;
  else if (screen == SCR_RUN) finishTest(false, prepWasActive ? 0 : millis() - testStart);
  else if (screen == SCR_PAUSE) finishTest(false, lastEl);
 }
@@ -167,7 +168,7 @@ void emergencyStop() {
 static bool bleCycleActive() {
  return injOn || pumpMode != PM_OFF || resBusy || calSessActive() ||
         screen == SCR_RUN || screen == SCR_PAUSE || screen == SCR_UMAX ||
-        screen == SCR_QC || screen == SCR_LEAKT;
+        screen == SCR_QC || screen == SCR_LEAKT || screen == SCR_COIL;
 }
 static void linkLossTick() {
  if (bleLostEvent) bleLostEvent = false;  // فقط ثبت رویداد؛ در بازه‌ی مجاز چرخه متوقف نمی‌شود
@@ -353,6 +354,7 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "STOP")) {   // توقف کامل از هر حالت
   bleStopPending = false;
+  if (screen == SCR_COIL) coilCancelRequested = true;
   resAbort = true; resAns = 2;
   if (screen == SCR_CAL && calStage == 2) leakCalCancel();
   else if (screen == SCR_RES) { resFromWash = false; gotoScreen(SCR_MAIN, -1); }
