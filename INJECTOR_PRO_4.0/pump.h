@@ -80,6 +80,7 @@ void injStop() {
  portEXIT_CRITICAL(&injMux);
 }
 // ===================== سنسورها: دما (DS18B20) و ولتاژ تغذیه =====================
+bool calibrationValid();
 float calcQ(uint32_t rpm, uint32_t pulseUs, uint8_t nAct, float v);
 float calPumpPct(float q, bool leak, bool *oor, bool *have);
 OneWire oneWire(PIN_DS);
@@ -220,4 +221,8 @@ void pumpTick() {
 }
 // تا وقتی دما بالاست هیچ تستی شروع نمی‌شود
 bool alarmAckOver() { return !alarmOverLatch; }
-bool startBlocked() { if (alarmOverLatch) { beep(600, 300); return true; } return false; }
+bool startBlocked() {
+ if (alarmOverLatch) { beep(600, 300); return true; }
+ if (!calibrationValid()) { Serial.println("START BLOCKED: valid pump calibration required"); beep(600, 300); return true; }
+ return false;
+}
