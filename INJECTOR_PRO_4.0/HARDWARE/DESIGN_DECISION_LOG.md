@@ -80,3 +80,13 @@
   - https://ictcar.com/blog/pride-fuel-system-troubleshooting-guide/
   - https://cargeek.live/docs/Car_Injector_Ignition_Systems_WorkshopManual.pdf#page=52
   - https://www.lemon-manuals.la/Peugeot/1990/405%20S%2C%204D%20Wagon%2C%201.9%20A%2C%20Standard/Repair%20and%20Diagnosis/General%20Information/Engine%20Performance/Waveforms%20-%20Injector%20Pattern%20Tutorial%20-%20General%20Information/Interpreting%20Injector%20Waveforms/Interpreting%20A%20Current%20Controlled%20Pattern/
+
+
+## 2026-12-06 — تصمیم قطعی پذیرش انژکتور در Firmware
+- محدوده سالم و مجاز پالس: **9.0 تا 17.0Ω** شامل مرزها.
+- مقاومت کمتر از 9.0Ω: هرگز پالس نگیرد؛ تأیید اپراتور نمی‌تواند محدودیت را لغو کند.
+- مقاومت بیشتر از 17.0Ω یا مدار باز: مجاز به پالس نیست.
+- همه آزمون‌های عادی پیش از شروع باید تست مقاومت انجام دهند؛ فقط کانال‌های RS_OK وارد injEnMask می‌شوند.
+- injEnMask از صفر شروع می‌شود و فقط پس از اندازه‌گیری موفق کانال مجاز می‌شود.
+- UMAX پیش از مراحل پالس‌دار، مرحله مقاومت R1 را انجام می‌دهد و ماسک انژکتورها را با injEnMask محدود می‌کند.
+- این بازه سیاست پذیرش INJECTOR PRO 4.0 است، نه تلرانس رسمی تمام انژکتورهای بازار.
