@@ -12,16 +12,17 @@ static LineBuf lbuf[3];                      // اندیس = منبع (AUTH_BLE 
 static volatile uint8_t bleErrLong = 0, bleErrFull = 0;   // خطاهای ورودی؛ حلقه‌ی اصلی به گوشی گزارش می‌دهد
 static uint8_t cmdSrc = AUTH_SER;            // منبع فرمانی که الان اجرا می‌شود
 static bool bleAuthedOnce = false;
+static bool bleProcessing = false;
 static uint32_t bleConnAt = 0;
 static void bleFeedSrc(uint8_t src, char c) {
  LineBuf &b = lbuf[src];
  if (c == '\n' || c == '\r') {
-  if (b.over) { b.over = false; b.len = 0; bleErrLong++; return; }   // خط بلند کلاً دور ریخته می‌شود (بریده‌شده اجرا نمی‌شود)
+  if (b.over) { b.over = false; b.len = 0; if (bleErrLong < 255) bleErrLong++; return; }   // خط بلند کلاً دور ریخته می‌شود (بریده‌شده اجرا نمی‌شود)
   if (!b.len) return;
   b.s[b.len] = 0;
   portENTER_CRITICAL(&bleMux);
   uint8_t nx = (bleQH + 1) % 16;
-  if (nx != bleQT) { strcpy(bleQ[bleQH].s, b.s); bleQ[bleQH].src = src; bleQH = nx; } else bleErrFull++;
+  if (nx != bleQT) { strcpy(bleQ[bleQH].s, b.s); bleQ[bleQH].src = src; bleQH = nx; } else if (bleErrFull < 255) bleErrFull++;
   portEXIT_CRITICAL(&bleMux);
   b.len = 0;
  } else if (b.len < sizeof(b.s) - 1) b.s[b.len++] = c;
@@ -179,6 +180,8 @@ static void linkLossTick() {
  }
 }
 void bleProcess() {
+ if (bleProcessing) return; // جلوگیری از ورود بازگشتی هنگام اجرای فرمان‌های طولانی
+ bleProcessing = true;
  // تعداد گزارش خطا در هر دور محدود است تا موج ورودی loop را اشغال نکند.
  if (bleErrLong) { bleErrLong--; bleSendf("ERR,LONG"); }
  else if (bleErrFull) { bleErrFull--; bleSendf("ERR,QFULL"); }
@@ -195,6 +198,7 @@ void bleProcess() {
   bleCmd(tmp);
  }
  linkLossTick();
+ bleProcessing = false;
 }
 void serialPoll() {
  for (uint8_t budget = 0; budget < 64 && Serial.available(); budget++) {
