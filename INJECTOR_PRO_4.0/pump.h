@@ -37,6 +37,9 @@ static volatile bool injRmtReconfiguring = false;
 static volatile bool injPulseCallbackBusy = false;
 static portMUX_TYPE injRmtMux = portMUX_INITIALIZER_UNLOCKED;
 static const uint32_t INJ_RMT_STOP_TIMEOUT_MS = 100;
+static bool injStartPending = false;
+static uint32_t injStartAt = 0;
+static const uint32_t INJ_RAIL_SETTLE_MS = 40;
 volatile bool injRmtFault = false;
 static uint64_t injNextAt[4] = {0, 0, 0, 0};
 static uint32_t injAppliedPeriodUs = 0, injAppliedPulseUs = 0;
@@ -176,6 +179,12 @@ static bool injRmtStartChannels() {
 }
 
 void injRmtUpdate() {
+ if (injStartPending) {
+  if ((uint32_t)(millis() - injStartAt) < INJ_RAIL_SETTLE_MS) return;
+  injStartPending = false; g_run = true;
+  if (!injRmtStartChannels()) { injRmtFault = true; g_run = false; digitalWrite(PIN_RAIL, RELAY_OFF); }
+  return;
+ }
  if (!g_run) return;
  uint32_t rpm = g_rpm, pulse = g_pulseUs;
  uint8_t mask = g_mask & 0x0F;
@@ -200,20 +209,12 @@ void injRmtUpdate() {
 
 void injStart() {
  digitalWrite(PIN_RAIL, RELAY_ON);
- delay(40);
- g_run = true;
- injRmtReconfiguring = true;
- injRmtFault = false;
- if (!injRmtStartChannels()) {
-  g_run = false;
-  injRmtStopChannels();
-  digitalWrite(PIN_RAIL, RELAY_OFF);
-  injRmtFault = true;
- } else injRmtReconfiguring = false;
+ g_run = false; injRmtReconfiguring = true; injRmtFault = false;
+ injStartAt = millis(); injStartPending = true; // فرصت 40ms رله بدون متوقف‌کردن loop
 }
 
 void injStop() {
- g_run = false;
+ g_run = false; injStartPending = false;
  bool stopped = injRmtStopChannels();
  // در timeout، وضعیت reconfiguring را فعال نگه دار تا callback نتواند تایمر تازه‌ای مسلح کند.
  if (stopped) { portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = false; portEXIT_CRITICAL(&injRmtMux); }
