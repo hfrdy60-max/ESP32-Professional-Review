@@ -680,7 +680,9 @@ static const uint32_t COIL_TEST_STAGE_MS = 5000; // هر پله 5 ثانیه
 static bool coilTaskActive = false, coilPulseActive = false, coilPulseAborted = false;
 static volatile bool coilCancelRequested = false;
 static uint8_t coilTaskStage = 0, coilTaskMask = 0, coilTaskPct = 0;
-static uint32_t coilPulseAt = 0, coilPulseDrawAt = 0;
+static uint32_t coilPulseAt = 0, coilPulseDrawAt = 0, coilStageOffAt = 0;
+static bool coilStageSettling = false;
+static const uint32_t COIL_SETTLE_MS = 250;
 static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
  // قفل ایمنی مستقل: فقط کانال‌های مجاز با نتیجه RS_OK و مقاومت 9.0 تا 17.0 اهم پالس می‌گیرند.
  uint8_t safeMask = 0;
@@ -695,7 +697,7 @@ static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
  injOn = true; injStart();
  if (injRmtFault || (!g_run && !injStartPending)) { injOn = false; injStop(); digitalWrite(PIN_RAIL, RELAY_OFF); return false; }
  coilTaskMask = mask; coilTaskPct = pct; coilPulseAt = millis(); coilPulseDrawAt = 0;
- coilPulseActive = true; coilPulseAborted = false; dirty = true;
+ coilPulseActive = true; coilPulseAborted = false; coilStageSettling = false; dirty = true;
  return true;
 }
 static void drawCoilProgress() {
@@ -718,6 +720,7 @@ static bool coilPulseTick() {
  uint32_t now = millis();
  if ((uint32_t)(now - coilPulseAt) >= COIL_TEST_STAGE_MS) {
   coilPulseActive = false; injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+  coilStageOffAt = millis(); coilStageSettling = true;
   dirty = true; return true;
  }
  if (!coilPulseDrawAt || (uint32_t)(now - coilPulseDrawAt) >= 120U) {
@@ -748,6 +751,8 @@ void coilHealthTick() {
  if (coilCancelRequested) { coilTaskFail(); return; }
  if (!coilPulseTick()) return;
  if (coilPulseAborted) { coilTaskFail(); return; }
+ if (coilStageSettling && (uint32_t)(millis() - coilStageOffAt) < COIL_SETTLE_MS) return;
+ coilStageSettling = false;
  if (coilTaskStage == 1) {
   if (!runResistanceMask(coilTaskMask)) { coilTaskFail(); return; }
   if (coilCancelRequested || bleStopPending || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { coilTaskFail(); return; }
