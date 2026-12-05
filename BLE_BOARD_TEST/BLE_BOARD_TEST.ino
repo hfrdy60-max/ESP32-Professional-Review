@@ -29,7 +29,7 @@ class ServerCallbacks : public BLEServerCallbacks {
 
 class RxCallbacks : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *characteristic) override {
-    std::string value = characteristic->getValue();
+    String value = characteristic->getValue();  // ESP32 Arduino Core 3.x returns Arduino String
     Serial.print("RX: ");
     for (size_t i = 0; i < value.length(); i++) Serial.write((uint8_t)value[i]);
     Serial.println();
