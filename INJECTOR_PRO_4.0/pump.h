@@ -280,10 +280,11 @@ float pumpCompute() {
  pumpQ = pumpQNow();
  if (pumpMode == PM_OFF) return 0.0f;
  if (pumpMode == PM_LEAK5) {
+  bool validLeakDuty = leak5BarCalibrated && (leak5BarDuty <= cset.pctMax);
   pumpBase = leak5BarDuty;
-  pumpHaveTbl = leak5BarCalibrated;
-  pumpOor = !leak5BarCalibrated;
-  return leak5BarCalibrated ? constrain(leak5BarDuty, 0.0f, 100.0f) : 0.0f;
+  pumpHaveTbl = validLeakDuty;
+  pumpOor = !validLeakDuty;
+  return validLeakDuty ? constrain(leak5BarDuty, 0.0f, 100.0f) : 0.0f;
  }
  if (pumpMode == PM_MANUAL || pumpMode == PM_LEAKCAL) { pumpBase = pumpManualPct; pumpHaveTbl = true; return constrain(pumpManualPct, 0.0f, 100.0f); }
  float pct;
