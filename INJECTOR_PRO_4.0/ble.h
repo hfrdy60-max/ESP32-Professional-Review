@@ -35,7 +35,8 @@ static void bleFeed(char c) { bleFeedSrc(AUTH_SER, c); }   // سریال
 #define NUS_TX  "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 static BLECharacteristic *bleTx = nullptr;
 static BLEServer *bleServer = nullptr;
-static char txq[4096];
+static char txq[8192];
+static volatile uint16_t txDropped = 0;
 static volatile uint16_t txH = 0, txT = 0;
 class BleSrvCb : public BLEServerCallbacks {
  void onConnect(BLEServer *) override {
@@ -104,15 +105,14 @@ static void bleTxService() {
  bleTx->notify();
 }
 void bleSend(const char *s) {
- if (!bleConnected || !bleTx) return;
+ if (!bleConnected || !bleTx || !s || !*s) return;
  size_t n = strlen(s);
- bool tele = (s[0] == 'T' && s[1] == ',') || !strncmp(s, "ST,", 3) || !strncmp(s, "CS,", 3) || !strncmp(s, "LK,", 3) || !strncmp(s, "QC,", 3);
- uint32_t t0 = millis();
- while (txFree() < n) {                     // پر شدن صف: تله‌متری دور ریخته می‌شود، پاسخ‌ها منتظر می‌مانند (با ادامه‌ی ایمنی پمپ)
-  if (tele || millis() - t0 > 2000) return;
-  bleTxService(); pumpTick(); delay(1);
+ // ارسال non-blocking؛ پیام یا کامل وارد صف می‌شود یا کامل رد می‌شود.
+ if (n >= sizeof(txq) || txFree() < n) {
+  if (txDropped < 65535U) txDropped++;
+  return;
  }
- for (size_t i = 0; i < n; i++) { txq[txH] = s[i]; txH = (uint16_t)((txH + 1) % sizeof(txq)); }
+ for (size_t i = 0; i < n; i++) { txq[txH] = s[i]; txH = (uint16_t)((txH + 1U) % sizeof(txq)); }
 }
 #else
 void bleInit() {}
@@ -174,8 +174,10 @@ static void linkLossTick() {
  }
 }
 void bleProcess() {
- while (bleErrLong) { bleErrLong--; bleSendf("ERR,LONG"); }
- while (bleErrFull) { bleErrFull--; bleSendf("ERR,QFULL"); }
+ // تعداد گزارش خطا در هر دور محدود است تا موج ورودی loop را اشغال نکند.
+ if (bleErrLong) { bleErrLong--; bleSendf("ERR,LONG"); }
+ else if (bleErrFull) { bleErrFull--; bleSendf("ERR,QFULL"); }
+ if (txDropped) { uint16_t d = txDropped; txDropped = 0; bleSendf("ERR,TXDROP,%u", d); }
  for (uint8_t k = 0; k < 2 && bleQT != bleQH; k++) {   // حداکثر 2 فرمان در هر دور حلقه
   char tmp[96]; uint8_t src;
   portENTER_CRITICAL(&bleMux);
@@ -188,7 +190,7 @@ void bleProcess() {
  linkLossTick();
 }
 void serialPoll() {
- while (Serial.available()) {
+ for (uint8_t budget = 0; budget < 64 && Serial.available(); budget++) {
   char c = (char)Serial.read();
   if (!serialLink) { serialLink = true; if (!bleConnected) telOn = false; }   // از سریال: تله‌متری پیش‌فرض خاموش (TEL,1 روشن می‌کند)
   bleFeedSrc(AUTH_SER, c);
