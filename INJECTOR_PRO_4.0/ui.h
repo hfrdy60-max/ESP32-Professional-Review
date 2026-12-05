@@ -467,12 +467,30 @@ void stepInfo(uint32_t el) {
   }
  }
 }
+enum PrepOwner : uint8_t { PREP_OWNER_NONE = 0, PREP_OWNER_TEST = 1, PREP_OWNER_UMAX = 2 };
+bool testPrepActive = false;
+uint8_t testPrepStage = 0, testPrepOwner = PREP_OWNER_NONE, testPrepMask = 0, testPrepReturnMode = PM_OFF;
+uint32_t testPrepAt = 0, testPrepDrawAt = 0;
 void stopAll() {
+ testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0;
  injStop();
  injOn = false;
  pumpHardOff();
  digitalWrite(PIN_RAIL, RELAY_OFF);
  pumpSaveLast();   // آخرین توان پمپ (فقط اگر تغییر کرده باشد) در حافظه
+}
+bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
+ mask &= (uint8_t)(injEnMask & 0x0F);
+ if (!mask) return false;
+ stopAll();
+ testPrepMask = mask; g_mask = mask;
+ for (uint8_t i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
+ // ریل از ابتدا فعال می‌شود تا رله پیش از بازشدن انژکتورها فرصت وصل‌شدن داشته باشد.
+ digitalWrite(PIN_RAIL, RELAY_ON);
+ pumpMode = PM_MANUAL; pumpManualPct = 100.0f; pumpOfs = 0; pumpOfsLock = true;
+ testPrepReturnMode = returnMode; testPrepOwner = owner;
+ testPrepAt = millis(); testPrepDrawAt = 0; testPrepStage = 1; testPrepActive = true;
+ return true;
 }
 // تکرار خودکار دکمه با نگه داشتن
 static bool heldRepeat(Btn &b, uint32_t &tNext) {
@@ -606,6 +624,7 @@ bool runResistance() {
 void launchTest() {
  if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return; }
  if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
+ if (curTest == TST_LEAK && !leak5BarCalibrated) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
  if (isCustom(curTest)) cwSel = (curTest == TST_CUSTOM2) ? 1 : 0;
  if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
  else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
@@ -620,20 +639,31 @@ void launchTest() {
  injOn = false;
  liveSel = 0;
  beep(1800, 80);
- pumpOfs = 0; pumpOfsLock = false;
- if (curTest != TST_ULTRA) {
+ pumpOfs = 0; pumpOfsLock = true;
+ uint8_t returnMode = PM_OFF;
+ if (curTest == TST_LEAK) returnMode = PM_LEAK5;
+ else if (curTest != TST_ULTRA) {
   uint32_t r0, p0; bool i0;
   profile(curTest, 0, testTotal, r0, p0, i0);
-  pumpMode = i0 ? PM_WORK : PM_LEAK;
-  pumpPrime();   // استارت نرم پمپ
+  returnMode = i0 ? PM_WORK : PM_LEAK;
  }
- testStart = millis();
+ if (!testPrepStart(g_mask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
+ testStart = 0;
  lastSig = 0xFFFFFFFF;
- screen = SCR_RUN; flipDir = 0; dirty = false;
+ screen = SCR_RUN; flipDir = 0; dirty = true;
 }
 void beginTest() {
- // پیش از شروع هر آزمون، تمام انژکتورهای تعریف‌شده دوباره از نظر مقاومت بررسی می‌شوند.
- // فقط کانال‌های 9.0 تا 17.0 اهم در injEnMask مجاز خواهند شد.
+ // تست نشتی از آزمون مقاومت عبور نمی‌کند؛ اما برای بازکردن اولیه فقط به مجوز مقاومت قبلی و سالم نیاز دارد.
+ if (curTest == TST_LEAK) {
+  uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
+  if (!leak5BarCalibrated || !resMeasured || !(injEnMask & expected)) {
+   beep(600, 400); resFromWash = false; gotoScreen(SCR_MAIN, -1); return;
+  }
+  resFromWash = false;
+  launchTest();
+  return;
+ }
+ // سایر آزمون‌ها: تست مقاومت اجباری است و فقط 9.0 تا 17.0 اهم مجاز می‌شوند.
  if (runResistance()) {
   resFromWash = true;
   gotoScreen(SCR_RES, 1);
@@ -655,7 +685,8 @@ void resumeRun() {
  if (curTest != TST_ULTRA) {
   uint32_t r0, p0; bool i0;
   profile(curTest, lastEl, testTotal, r0, p0, i0);
-  pumpMode = i0 ? PM_WORK : PM_LEAK;
+  pumpMode = (curTest == TST_LEAK) ? PM_LEAK5 : (i0 ? PM_WORK : PM_LEAK);
+  pumpOfsLock = (curTest == TST_LEAK);
   pumpPrime();
  }
  testStart += millis() - pausedAt;
@@ -920,15 +951,16 @@ const FaImg *rcImg(uint8_t rc) {
  }
 }
 void drawCalMenu(int f) {
- if (calMenu == 2) { drawSetIcon(5, f); drawCardChrome(calMenu, 3); drawCardTitle(UM_C_EXIT); return; }
+ if (calMenu == 3) { drawSetIcon(5, f); drawCardChrome(calMenu, 4); drawCardTitle(UM_C_EXIT); return; }
  if (calMenu == 0) {
   drawSetIcon(4, f);
   uint8_t dn = 0; for (uint8_t i = 0; i < calNSteps; i++) if (calIsDone(i)) dn++;
   int w = numWidth(dn) + 8 + numWidth(calNSteps);
   int x = 100; drawNum(x, 2, dn); drawSmall(x + numWidth(dn) + 1, 2, "/"); drawNum(x + numWidth(dn) + 8, 2, calNSteps);
   (void)w;
-  drawCardChrome(calMenu, 3); drawCardTitle(NC_CALMENU);
- } else { drawCardIcon(ACT_FULL, f); drawCardChrome(calMenu, 3); drawCardTitle(NC_QCHK); }
+  drawCardChrome(calMenu, 4); drawCardTitle(NC_CALMENU);
+ } else if (calMenu == 1) { drawCardIcon(ACT_FULL, f); drawCardChrome(calMenu, 4); drawCardTitle(NC_QCHK); }
+ else { drawCardIcon(ACT_LEAK, f); drawCardChrome(calMenu, 4); drawCardTitle(FA_T_LEAK); }
 }
 void drawCalRun() {
  uint8_t si = calMapped();
@@ -1024,9 +1056,10 @@ void calRunLoop(int d, bool encPress, bool okBtn, bool back) {
  dirty = true;
 }
 void calMenuLoop(int d, bool ok, bool back) {
- if (d) moveCard(calMenu, 3, d);
+ if (d) moveCard(calMenu, 4, d);
  if (ok) {
-  if (calMenu == 2) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
+  if (calMenu == 3) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
+  else if (calMenu == 2) { beep(2200, 20); leakCalBegin(); }
   else if (calMenu == 1) { beep(2200, 20); qcBegin(); }
   else { beep(2200, 20); calSessBegin(CM_MAIN, calCur, 0, 0, 0); }
  }
@@ -1177,10 +1210,16 @@ void umProfile(uint8_t ph, uint32_t el, uint32_t &rpm, uint32_t &pulse) {
  }
  rpm = 0; pulse = 0;
 }
+void umaxEnd(bool ok);
 void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
  umPhase = ph; umDur = dur; g_mask = mask & injEnMask;
- umPump(true);
  injOn = false;
+ if (ph == UP_FLOW1) {
+  if (!testPrepStart(g_mask, PM_WORK, PREP_OWNER_UMAX)) { umaxEnd(false); return; }
+  umPumpOn = true;
+  return;
+ }
+ umPump(true);
  umStart = millis();
 }
 void umaxEnd(bool ok) {
@@ -1193,10 +1232,52 @@ void umaxEnd(bool ok) {
  if (ok) { beep(2000, 100); delay(60); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
 }
+void drawTestPrep() {
+ display.clearDisplay();
+ display.drawFastHLine(0, 14, 128, WHITE);
+ drawSmall(4, 0, "AIR PURGE");
+ drawSmall(4, 20, "PUMP: FULL LOAD");
+ if (testPrepStage == 1) drawSmall(4, 36, "PUMP RUNNING 1s");
+ else drawSmall(4, 36, "INJECTORS OPEN 2s");
+ uint32_t total = TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS;
+ uint32_t elapsed = min((uint32_t)(millis() - testPrepAt), total);
+ display.drawRect(4, 54, 120, 7, WHITE);
+ display.fillRect(5, 55, (int)(118UL * elapsed / total), 5, WHITE);
+ display.display();
+}
+bool testPrepTick(bool back) {
+ if (!testPrepActive) return false;
+ if (back) {
+  uint8_t owner = testPrepOwner;
+  if (owner == PREP_OWNER_UMAX) umaxEnd(false);
+  else finishTest(false, 0);
+  return true;
+ }
+ uint32_t elapsed = millis() - testPrepAt;
+ if (testPrepStage == 1 && elapsed >= TEST_PREP_PUMP_MS) {
+  for (uint8_t i = 0; i < 4; i++) if (testPrepMask & (1U << i)) digitalWrite(INJ_PINS[i], HIGH);
+  testPrepStage = 2;
+ }
+ if (testPrepStage == 2 && elapsed >= TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS) {
+  for (uint8_t i = 0; i < 4; i++) digitalWrite(INJ_PINS[i], LOW);
+  digitalWrite(PIN_RAIL, RELAY_OFF);
+  pumpMode = testPrepReturnMode;
+  pumpOfsLock = (testPrepReturnMode == PM_LEAK5);
+  pumpOfs = 0;
+  uint8_t owner = testPrepOwner;
+  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0;
+  if (owner == PREP_OWNER_UMAX) { umPumpOn = true; umStart = millis(); }
+  else { testStart = millis(); lastSig = 0xFFFFFFFF; }
+  dirty = true;
+  return true;
+ }
+ if (!testPrepDrawAt || millis() - testPrepDrawAt >= 150) { testPrepDrawAt = millis(); drawTestPrep(); }
+ return true;
+}
 void umGoto(uint8_t ph) {
  umNext = false; umPhase = ph; telRemain = 0; dirty = true;
  switch (ph) {
-  case UP_LEAK:   umPump(true, PM_LEAK); umStart = millis(); umDur = 0; break;
+  case UP_LEAK:   umPump(true, PM_LEAK5); umStart = millis(); umDur = 0; break;
   case UP_FLOW1:  umRunStart(ph, UM_FLOW_MS, umMask); break;
   case UP_NORMAL: umRunStart(ph, UM_NORMAL_MS, umMask); break;
   case UP_WASH_A: umRunStart(ph, UM_WASH_A_MS, umMask); break;
@@ -1243,6 +1324,7 @@ void umTimedTick() {
 }
 void umaxBegin() {
  if (startBlocked()) return;
+ if (!leak5BarCalibrated) { beep(600, 350); return; }
  if (ENABLE_BLE && !bleConnected) {
   display.clearDisplay();
   drawFaCenter(UM_M_CONN, 24);
@@ -1262,6 +1344,7 @@ void umaxBegin() {
  umGoto(UP_R1);
 }
 void umaxLoop(bool back, bool ok) {
+ if (testPrepActive && testPrepOwner == PREP_OWNER_UMAX) { testPrepTick(back); return; }
  if (back) { umaxEnd(false); return; }
  if (ok) umNext = true;
  if (umIsTimed(umPhase)) { umTimedTick(); return; }
@@ -1416,8 +1499,53 @@ void drawDone() {
  drawFaCenter(doneOk ? FA_M_DONE : FA_M_STOPPED, 14);
  drawFa(FA_M_ANYKEY, 124, 44);
 }
+void drawLeakCal() {
+ display.clearDisplay();
+ drawFa(FA_T_LEAK, 124, 0);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ drawSmall(4, 16, "TARGET PRESSURE");
+ drawNum2(4, 28, LEAK_TARGET_X100);
+ drawSmall(40, 32, "BAR");
+ drawSmall(4, 46, "DUTY");
+ uint16_t set10 = (uint16_t)(pumpManualPct * 10.0f + 0.5f);
+ drawNum1(42, 46, set10); drawSmall(42 + num1Width(set10) + 3, 46, "%");
+ drawSmall(4, 58, "OK SAVE / BACK EXIT");
+}
+void leakCalBegin() {
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { beep(600, 300); return; }
+ stopAll();
+ injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
+ pumpManualPct = leak5BarCalibrated ? leak5BarDuty : max(15.0f, cset.pctMinStart);
+ pumpManualPct = constrain(pumpManualPct, 0.0f, min(100.0f, cset.pctMax));
+ pumpMode = PM_LEAKCAL; pumpOfs = 0; pumpOfsLock = true;
+ calStage = 2; screen = SCR_CAL; flipDir = 1; dirty = true;
+ beep(1800, 60);
+}
+void leakCalCancel() {
+ stopAll(); pumpOfsLock = false; calStage = 0; calMenu = 2;
+ gotoScreen(SCR_CAL, -1);
+}
+void leakCalLoop(int d, bool encPress, bool okBtn, bool back) {
+ static uint32_t upAt = 0, downAt = 0;
+ if (back) { beep(1500, 20); leakCalCancel(); return; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { leakCalCancel(); beep(600, 300); return; }
+ float next = pumpManualPct + (float)d * PCT_FINE;
+ if (heldRepeat(btnPUp, upAt)) next += PCT_COARSE;
+ if (heldRepeat(btnPDn, downAt)) next -= PCT_COARSE;
+ next = roundf(next * 2.0f) / 2.0f;
+ next = constrain(next, 0.0f, min(100.0f, cset.pctMax));
+ if (next != pumpManualPct) { pumpManualPct = next; dirty = true; }
+ if (encPress || okBtn) {
+  leak5BarDuty = pumpManualPct;
+  saveLeak5BarCalibration();
+  stopAll(); pumpOfsLock = false; calStage = 0; calMenu = 2;
+  gotoScreen(SCR_CAL, -1); beep(2200, 80); return;
+ }
+ dirty = true;
+}
 void drawCal() {
  display.clearDisplay();
+ if (calStage == 2) { drawLeakCal(); return; }
  if (calStage == 0 && calDoneAt && millis() - calDoneAt < 3000) {   // پایان همه‌ی مراحل: «ذخیره شد» + تعداد
   uint8_t dn = 0; for (uint8_t i = 0; i < calNSteps; i++) if (calIsDone(i)) dn++;
   drawFaCenter(UM_C_SAVED, 10);
