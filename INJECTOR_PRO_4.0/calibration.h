@@ -383,7 +383,7 @@ enum { LK_OFF = 0, LK_TIMER = 1, LK_P2 = 2, LK_RES = 3 };
 struct LeakT { uint8_t st; uint32_t t0; int16_t p1, p2; bool pass; uint8_t lastSec; } lk = {LK_OFF, 0, 300, 300, false, 0};
 void lkBegin() {
  injStop(); injOn = false; pumpMode = PM_OFF;
- lk.st = LK_TIMER; lk.t0 = millis(); lk.p1 = cset.pTarget; lk.p2 = lk.p1; lk.lastSec = 99;
+ lk.st = LK_TIMER; lk.t0 = millis(); lk.p1 = LEAK_TARGET_X100; lk.p2 = lk.p1; lk.lastSec = 99;
  screen = SCR_LEAKT; flipDir = 1; dirty = true; beep(1800, 80);
 }
 void lkEnd() { lk.st = LK_OFF; gotoScreen(SCR_MAIN, -1); }
