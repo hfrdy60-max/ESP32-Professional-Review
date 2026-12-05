@@ -106,22 +106,26 @@ static bool injRmtStartChannels() {
   if (rmt_new_tx_channel(&chCfg, &injRmtChan[i]) != ESP_OK) { injRmtStopChannels(); return false; }
  }
  uint64_t base = (uint64_t)esp_timer_get_time();
- uint8_t order = 0;
  for (uint8_t i = 0; i < 4; i++) {
   if (!(mask & (1U << i))) continue;
   if (rmt_enable(injRmtChan[i]) != ESP_OK) { injRmtStopChannels(); return false; }
   injRmtEnabled[i] = true;
-  injNextAt[i] = base + 2000ULL + ((uint64_t)period * order / n);
-  uint64_t firstDelay = injNextAt[i] - base;
-  if (esp_timer_start_once(injPulseTimers[i], firstDelay) != ESP_OK) { injRmtStopChannels(); return false; }
-  order++;
  }
+ // ابتدا وضعیت مشترک ثبت می‌شود؛ بعد تایمرها فعال می‌شوند تا callback زودهنگام ماسک صفر نبیند.
  injAppliedMask = mask;
  injAppliedPeriodUs = period;
  injAppliedPulseUs = pulse;
  injAppliedRpm = rpm;
  injAppliedPulse = g_pulseUs;
  injRmtFault = false;
+ uint8_t order = 0;
+ for (uint8_t i = 0; i < 4; i++) {
+  if (!(mask & (1U << i))) continue;
+  injNextAt[i] = base + 2000ULL + ((uint64_t)period * order / n);
+  uint64_t firstDelay = injNextAt[i] - base;
+  if (esp_timer_start_once(injPulseTimers[i], firstDelay) != ESP_OK) { injRmtStopChannels(); return false; }
+  order++;
+ }
  return true;
 }
 
