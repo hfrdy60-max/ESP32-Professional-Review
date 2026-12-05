@@ -1,0 +1,276 @@
+// نسخه توسعه 4.0؛ انتقال اولیه سورس 3.0 با نام‌گذاری استاندارد.
+// این نسخه هنوز برای اتصال به سخت‌افزار یا کار عملیاتی تأیید نشده است.
+// ============================================================================
+//  INJECTOR_PRO_4.0.ino : نسخه توسعه 4.0 (انتقال پایه از سورس 3.0)
+//  فایل‌ها: inj_config.h  inj_store.h  inj_pump.h  inj_calib.h  inj_ui.h  inj_ble.h  (+ fa_bitmaps.h fa_extra.h fa_umax.h)
+// ============================================================================
+#include "config.h"
+#include "storage.h"
+#include "pump.h"
+#include "calibration.h"
+#include "ui.h"
+#include "ble.h"
+
+void setup() {
+ Serial.begin(115200);
+ analogSetPinAttenuation(PIN_RES, ADC_11db);
+ analogSetPinAttenuation(PIN_VSENS, ADC_11db);
+ for (int i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
+ pinMode(PIN_PUMP, OUTPUT);  digitalWrite(PIN_PUMP, RELAY_OFF);
+ pinMode(PIN_RAIL, OUTPUT);  digitalWrite(PIN_RAIL, RELAY_OFF);
+ pinMode(PIN_BUZ, OUTPUT);   digitalWrite(PIN_BUZ, LOW);
+ pinMode(PIN_ENC_CLK, INPUT_PULLUP);
+ pinMode(PIN_ENC_DT, INPUT_PULLUP);
+ pinMode(PIN_ENC_SW, INPUT_PULLUP);
+ pinMode(PIN_BACK, INPUT_PULLUP);
+ pinMode(PIN_OK, INPUT_PULLUP);
+ pinMode(PIN_P_UP, INPUT_PULLUP);
+ pinMode(PIN_P_DN, INPUT_PULLUP);
+ Wire.begin(PIN_SDA, PIN_SCL);
+ Wire.setClock(400000);
+ if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+  Serial.println("OLED not found");
+  for (;;) { beep(500, 200); delay(800); }
+ }
+ display.cp437(true);
+ loadCfg();
+ loadCustoms();
+ authLoad();
+ calLoadAll();     // تنظیمات، نقاط، مرحله‌ها و جدول ضرایب از NVS؛ جدول ریز PCHIP یک‌بار ساخته می‌شود
+ pumpInit();
+ bleInit();
+ esp_timer_create_args_t ta = {};
+ ta.callback = &injCb;
+ ta.name = "inj";
+ esp_timer_create(&ta, &injTimer);
+ encState = ((digitalRead(PIN_ENC_CLK) << 1) | digitalRead(PIN_ENC_DT)) & 0x03;
+ attachInterrupt(digitalPinToInterrupt(PIN_ENC_CLK), encISR, CHANGE);
+ attachInterrupt(digitalPinToInterrupt(PIN_ENC_DT),  encISR, CHANGE);
+ for (uint8_t f = 0; f < 16; f++) {
+  display.clearDisplay();
+  drawInjV(34, f);
+  drawInjV(94, f + 3);
+  display.display();
+  if (f == 0) beep(2000, 60);
+  delay(110);
+ }
+ screen = SCR_MAIN;
+ flipDir = 1;
+}
+void loop() {
+ pumpTick();
+ if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   // دمای بالا: توقف کامل تا خنک‌شدن
+ serialPoll();
+ bleProcess();
+ calSafetyTick(ENABLE_BLE && bleConnected);
+ lkTick();
+ alarmBeepTick();
+ int  d       = encDelta();
+ bool encPress = btnPressed(btnEnc);
+ bool okBtn    = btnPressed(btnOk) || blePressOK;
+ bool ok       = encPress || okBtn;
+ bool back     = btnPressed(btnBack) || blePressBack;
+ blePressOK = false; blePressBack = false;
+ if (ok || back || d) authTouch(0);
+ static uint32_t lastDraw = 0, lastAnim = 0;
+ switch (screen) {
+  case SCR_MAIN:
+   if (d) moveCard(mainIdx, ACT_COUNT, d);
+   if (ok) {
+    beep(2200, 20);
+    switch (mainIdx) {
+     case ACT_SETTINGS: setIdx = 0; gotoScreen(SCR_SETTINGS, 1); break;
+     case ACT_RES:
+      if (runResistance()) { resFromWash = false; gotoScreen(SCR_RES, 1); } else gotoScreen(SCR_MAIN, -1);
+      break;
+     case ACT_MANUAL:   startWizard(1); break;
+     case ACT_SINGLE:   if (sg.inj > cfg.cyl) sg.inj = cfg.cyl; startWizard(2); break;
+     case ACT_ULTRA:    startWizard(3); break;
+     case ACT_UMAX:     umaxBegin(); break;
+     default:           curTest = actTest[mainIdx]; gotoScreen(SCR_CONFIRM, 1); break;
+    }
+   }
+   break;
+  case SCR_PARAM: {
+   uint8_t id = wizSeq[wizIdx];
+   if (d) { long mn, mx, st; pRange(id, mn, mx, st); pSet(id, pGet(id) + (long)d * st); dirty = true; }
+   if (ok) {
+    beep(2200, 20);
+    if (wizIdx + 1 < wizLen) { wizIdx++; flipDir = 1; dirty = true; }
+    else {
+     saveAll();
+     if (wizKind == 0) gotoScreen(paramRet, -1);
+     else { curTest = (wizKind == 1) ? TST_MANUAL : (wizKind == 2) ? TST_SINGLE : TST_ULTRA; gotoScreen(SCR_CONFIRM, 1); }
+    }
+   }
+   if (back) {
+    beep(1500, 20);
+    if (wizIdx > 0) { wizIdx--; flipDir = -1; dirty = true; }
+    else { saveAll(); gotoScreen(wizKind == 0 ? paramRet : SCR_MAIN, -1); }
+   }
+  } break;
+  case SCR_SETTINGS:
+   if (d) moveCard(setIdx, SET_N, d);
+   if (ok) {
+    beep(2200, 20);
+    if (setIdx == 0)      startOneParam(P_CFG_CYL, SCR_SETTINGS);
+    else if (setIdx == 1) startOneParam(P_CFG_TIME, SCR_SETTINGS);
+    else if (setIdx == 2 || setIdx == 3) { cwSel = setIdx - 2; cIdx = 0; curStepEdit = 0; gotoScreen(SCR_CEDIT, 1); }
+    else if (setIdx == 4) startPinFlow(PA_PUMPCTL);   // «کنترل پمپ» فعال/غیرفعال: با رمز؛ همان لحظه در حافظه ثبت می‌شود
+    else if (setIdx == 5) startPinFlow(PA_CAL);       // کالیبراسیون: با رمز
+    else if (setIdx == 6) startPinFlow(PA_FAC);       // تنظیمات کارخانه: با رمز
+    else { saveAll(); gotoScreen(SCR_MAIN, -1); }
+   }
+   if (back) { beep(1500, 20); saveAll(); gotoScreen(SCR_MAIN, -1); }
+   break;
+  case SCR_PIN:
+   pinUiLoop(d, ok, back);
+   break;
+  case SCR_CEDIT:
+   if (d) moveSel(cIdx, C_COUNT, d);
+   if (ok) {
+    beep(2200, 20);
+    if (cIdx == C_COUNT - 1) { saveAll(); gotoScreen(SCR_SETTINGS, -1); }
+    else startOneParam(cIds[cIdx], SCR_CEDIT);
+   }
+   if (back) { beep(1500, 20); saveAll(); gotoScreen(SCR_SETTINGS, -1); }
+   break;
+  case SCR_CONFIRM:
+   if (ok) beginTest();
+   else if (back) {
+    beep(1500, 20);
+    if (curTest == TST_MANUAL) wizardResume(1);
+    else if (curTest == TST_SINGLE) wizardResume(2);
+    else if (curTest == TST_ULTRA) wizardResume(3);
+    else gotoScreen(SCR_MAIN, -1);
+   }
+   break;
+  case SCR_RES: {
+   // شستشوی خودکار: OK (تأیید) در هر حالت شستشو را شروع می‌کند، حتی اگر انژکتوری قطع/خراب باشد
+   bool autoGo = resFromWash && resAllOk && WASH_AUTOSTART_IF_OK;
+   if (ok) {
+    if (resFromWash) { resFromWash = false; launchTest(); }
+    else { beep(1500, 20); gotoScreen(SCR_MAIN, -1); }
+   } else if (back) {
+    resFromWash = false; beep(1500, 20); gotoScreen(SCR_MAIN, -1);
+   } else if (autoGo && millis() - resShownAt >= 3000) {
+    resFromWash = false; launchTest();
+   } else if (autoGo && millis() - lastDraw >= 100) {
+    dirty = true; lastDraw = millis();
+   }
+  } break;
+  case SCR_RUN: {
+   uint32_t el = millis() - testStart;
+   if (back) { pauseRun(el); break; }
+   if (curTest == TST_LIVE) {
+    if (d) {
+     if (liveSel == 0)      live.rpm   = constrain((int)live.rpm + d * 50, 300, 6500);
+     else if (liveSel == 1) live.pulse = constrain((int)live.pulse + d * 100, 500, 20000);
+     else {
+      int32_t nt = (int32_t)testTotal + d * 10000, mt = (int32_t)el + 10000;
+      if (nt < mt) nt = mt;
+      if (nt > 3600000) nt = 3600000;
+      testTotal = nt;
+     }
+     lastSig = 0xFFFFFFFF;
+    }
+    if (ok) { liveSel = (liveSel + 1) % 3; beep(2200, 20); lastSig = 0xFFFFFFFF; }
+   } else if (ok) {
+    if (curTest == TST_LEAK) { stopAll(); lkBegin(); break; }   // OK در تست نشتی: پمپ خاموش، 10 ثانیه تایمر، ثبت افت فشار
+    uint32_t nb = nextBoundary(el);
+    if (nb == 0) beep(800, 40);
+    else if (nb >= testTotal) { finishTest(true, testTotal); break; }
+    else { testStart -= (nb - el); el = nb; beep(2200, 30); lastSig = 0xFFFFFFFF; }
+   }
+   if (el >= testTotal) { finishTest(true, testTotal); break; }
+   uint32_t rpm, pulse; bool inject;
+   profile(curTest, el, testTotal, rpm, pulse, inject);
+   g_rpm = rpm; g_pulseUs = pulse;
+   pumpMode = (curTest == TST_ULTRA) ? PM_OFF : (inject ? PM_WORK : PM_LEAK);
+   pumpButtons();
+   if (inject != injOn) { injOn = inject; if (inject) injStart(); else injStop(); }
+   bool leakPhase = !inject;
+   uint32_t lp = leakPhaseMs();
+   uint32_t remain;
+   if (lp > 0 && el < lp) remain = (lp - el + 999) / 1000;
+   else remain = (testTotal - el + 999) / 1000;
+   telRemain = remain;
+   uint32_t rpmShown = (rpm + 5) / 10 * 10, pulseShown = usToTenthsMs(pulse);
+   stepInfo(el);
+   uint32_t sig = remain * 2654435761UL ^ rpmShown * 40503UL ^ pulseShown * 97UL ^ (leakPhase ? 1 : 0) ^ ((uint32_t)runStepNo << 20) ^ ((uint32_t)liveSel << 26) ^ ((uint32_t)(pumpOfs + 64) << 12)
+    ^ ((uint32_t)(pumpCur + 0.5f) << 4) ^ ((uint32_t)alarmFlags << 16) ^ ((uint32_t)((animF / 12) & 1) << 30);
+   if (sig != lastSig && millis() - lastDraw >= 150) {
+    drawRun(el, rpmShown, pulseShown, remain, leakPhase);
+    drawAlarmOverlay();
+    display.display();
+    lastSig = sig; lastDraw = millis();
+   }
+   break;
+  }
+  case SCR_PAUSE:
+   if (back) finishTest(false, lastEl);
+   else if (ok) resumeRun();
+   break;
+  case SCR_DONE:
+   if (ok || back) { beep(1800, 25); gotoScreen(SCR_MAIN, -1); }
+   break;
+  case SCR_UMAX:
+   pumpButtons();
+   umaxLoop(back, ok);
+   break;
+  case SCR_CAL:
+   if (calStage == 0) calMenuLoop(d, ok, back);
+   else calRunLoop(d, encPress, okBtn, back);
+   break;
+  case SCR_QC:
+   qcLoop(d, ok, back);
+   break;
+  case SCR_LEAKT:
+   leakLoop(d, ok, back);
+   break;
+  case SCR_FACTORY: {
+   bool held = btnOk.state || btnEnc.state;
+   if (!held) { facArmed = true; facHold = 0; }
+   else if (facArmed) {
+    if (!facHold) facHold = millis();
+    if (millis() - facHold >= 2000) {
+     calFactoryReset();
+     beep(2000, 80);
+     display.clearDisplay(); drawFaCenter(NB_CLRD, 24); display.display(); delay(900);
+     facHold = 0; facArmed = false;
+     gotoScreen(SCR_SETTINGS, -1);
+     break;
+    }
+   }
+   if (back) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
+   dirty = true;
+  } break;
+ }
+ if (screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) {
+  pumpMode = PM_OFF;
+  digitalWrite(PIN_RAIL, RELAY_OFF);
+ }
+ if (millis() - lastAnim >= 60) {
+  lastAnim = millis();
+  animF++;
+  if (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_PARAM || screen == SCR_CEDIT || screen == SCR_PIN ||
+    screen == SCR_PAUSE || screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_FACTORY || screen == SCR_QC || screen == SCR_LEAKT) dirty = true;
+  else if ((alarmFlags && screen != SCR_RUN) || blePassKey) dirty = true;   // چشمک‌زدن هشدار / رمز جفت‌سازی
+ }
+ if (dirty && screen != SCR_RUN) {
+  if (flipDir != 0) {
+   memcpy(bufOld, display.getBuffer(), 1024);
+   renderCurrent();
+   memcpy(bufNew, display.getBuffer(), 1024);
+   flipAnimate(flipDir);
+   flipDir = 0;
+  } else {
+   renderCurrent();
+   display.display();
+  }
+  dirty = false;
+ }
+ if (cfgPending && millis() - cfgPendingAt > 2000 && screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) { cfgPending = false; saveCfg(); }
+ bleTick();
+ delay(1);
+}
