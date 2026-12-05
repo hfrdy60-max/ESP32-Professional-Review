@@ -622,7 +622,7 @@ bool runResistanceMask(uint8_t mask) {
    // سرویس سنسورها و ارتباط در طول dwell؛ STOP و خطاهای ایمنی بدون انتظار برای پایان کل تست پردازش می‌شوند.
    pumpTick(); serialPoll(); bleProcess(); bleTick(); beepTick();
    if (bleStopPending) resAbort = true;
-   if (voltageLowLatch || ntcFaultShutdown || deadTripped || alarmOverLatch || injRmtFault) { aborted = true; break; }
+   if (resAbort || voltageLowLatch || ntcFaultShutdown || deadTripped || alarmOverLatch || injRmtFault) { aborted = true; break; }
    liveT = adcToTenths(readResMv());
    drawMeasuring(i, ord, cnt, liveT, millis() - t0);
    // اتصال کوتاه شدید: اندازه‌گیری را فوراً متوقف کن.
