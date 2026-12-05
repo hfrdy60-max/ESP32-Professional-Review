@@ -10,6 +10,23 @@ static bool     injOpen[4]  = {false, false, false, false};
 static uint32_t injNext[4]  = {0, 0, 0, 0};
 static uint32_t injClose[4] = {0, 0, 0, 0};
 static bool     injStarted  = false;
+
+// وضعیت سنسورها و تایمرهای ایمنی — تعریف سراسری
+float tempC = 25.0f;
+float supplyV = 12.0f;
+bool tempOk = false;
+bool voltOk = false;
+uint8_t tempBad = 0;
+uint32_t tempSampleAt = 0;
+uint32_t ntcFaultAt = 0;
+bool ntcFaultShutdown = false;
+bool voltageLowLatch = false;
+uint32_t voltageLowAt = 0;
+float tHistT[13];
+uint32_t tHistMs[13];
+uint8_t tHistN = 0;
+uint32_t tHistAt = 0;
+
 // لبه‌های انژکتور دقیق: تایمر چند µs زودتر بیدار می‌شود و تا لحظه‌ی دقیق منتظر می‌ماند
 const uint32_t INJ_SPIN_US = 120;
 static void injCb(void *) {
