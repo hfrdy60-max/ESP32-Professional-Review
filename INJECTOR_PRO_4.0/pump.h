@@ -214,8 +214,9 @@ void injStart() {
 
 void injStop() {
  g_run = false;
- (void)injRmtStopChannels();
- injRmtReconfiguring = false;
+ bool stopped = injRmtStopChannels();
+ // در timeout، وضعیت reconfiguring را فعال نگه دار تا callback نتواند تایمر تازه‌ای مسلح کند.
+ if (stopped) { portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = false; portEXIT_CRITICAL(&injRmtMux); }
 }
 
 // ===================== NTC 10K B3950 و پایش دما =====================
