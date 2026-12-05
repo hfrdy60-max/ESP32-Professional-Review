@@ -220,6 +220,8 @@ void calLoadAll() {
 // تنظیمات کارخانه: کالیبراسیون پاک می‌شود؛ رمز و «کنترل پمپ» دست نمی‌خورد
 void calFactoryReset() {
  calPrefs.begin("injcal3", false); calPrefs.clear(); calPrefs.end();
+ prefs.begin("inj", false); prefs.remove("l5pct"); prefs.remove("l5ok"); prefs.end();
+ leak5BarDuty = 15.0f; leak5BarCalibrated = false;
  calDefaultSet(); calDefaultGrid(); calN = 0; memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
  calAutoGen(1500, 8000, 1000, 6000, 12);
  calRebuildTable();
