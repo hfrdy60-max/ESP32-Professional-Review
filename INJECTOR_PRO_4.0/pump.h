@@ -58,8 +58,7 @@ static void injPulseTimerCb(void *arg) {
 
  rmt_transmit_config_t txCfg = {};
  txCfg.loop_count = 0;          // هر تراکنش فقط یک پالس؛ زمان‌بندی تکرار با esp_timer
- txCfg.eot_level = 0;
- txCfg.queue_nonblocking = true;
+ // آخرین فاز نماد RMT سطح LOW است؛ درایور نسخه 5.1 این سطح را حفظ می‌کند.
  esp_err_t err = rmt_transmit(injRmtChan[i], injRmtEncoder, &injPulseSymbol[i], sizeof(rmt_symbol_word_t), &txCfg);
  if (err != ESP_OK) { injRmtFault = true; injPulseCallbackBusy = false; return; }
 
