@@ -59,12 +59,14 @@ void setup() {
  flipDir = 1;
 }
 void loop() {
- static bool voltageStopHandled = false, ntcStopHandled = false;
+ static bool voltageStopHandled = false, ntcStopHandled = false, deadStopHandled = false;
  pumpTick();
  if (voltageLowLatch && !voltageStopHandled) { voltageStopHandled = true; emergencyStop(); }
  if (!voltageLowLatch) voltageStopHandled = false;
  if (ntcFaultShutdown && !ntcStopHandled) { ntcStopHandled = true; emergencyStop(); }
  if (!ntcFaultShutdown) ntcStopHandled = false;
+ if (deadTripped && !deadStopHandled) { deadStopHandled = true; emergencyStop(); }
+ if (!deadTripped) deadStopHandled = false;
  if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();  // خارج از محدوده جدول: توقف کامل، نه استفاده از مقدار لبه
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   // دمای بالا: توقف کامل تا خنک‌شدن
  serialPoll();
