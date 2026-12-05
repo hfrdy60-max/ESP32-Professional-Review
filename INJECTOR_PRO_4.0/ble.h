@@ -105,7 +105,7 @@ static uint16_t txFree() { return (uint16_t)((txT - txH - 1 + sizeof(txq)) % siz
 static void bleTxService() {
  static uint32_t last = 0;
  if (!bleConnected || !bleTx) { txT = txH; return; }
- if (txT == txH || millis() - last < 6) return;
+ if (txT == txH || millis() - last < 10) return;
  last = millis();
  uint8_t buf[20]; size_t m = 0;
  while (m < 20 && txT != txH) { buf[m++] = (uint8_t)txq[txT]; txT = (uint16_t)((txT + 1) % sizeof(txq)); }
