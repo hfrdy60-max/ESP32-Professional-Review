@@ -269,6 +269,8 @@ void loop() {
     screen == SCR_PAUSE || screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_FACTORY || screen == SCR_QC || screen == SCR_LEAKT) dirty = true;
   else if ((alarmFlags && screen != SCR_RUN) || blePassKey) dirty = true;   // چشمک‌زدن هشدار / رمز جفت‌سازی
  }
+ if (dirty && flipAnimActive) flipAnimActive = false;
+ flipAnimateTick();
  if (dirty && screen != SCR_RUN) {
   if (flipDir != 0) {
    memcpy(bufOld, display.getBuffer(), 1024);
