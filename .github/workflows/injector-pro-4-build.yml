@@ -9,6 +9,7 @@ on:
     branches: [development]
     paths:
       - "INJECTOR_PRO_4.0/**"
+      - "BLE_BOARD_TEST/**"
       - ".github/workflows/injector-pro-4-build.yml"
   workflow_dispatch:
 
@@ -33,3 +34,6 @@ jobs:
 
       - name: Compile INJECTOR PRO 4.0 for ESP32 Dev Module
         run: arduino-cli compile --warnings all --fqbn esp32:esp32:esp32 INJECTOR_PRO_4.0
+
+      - name: Compile standalone BLE board test
+        run: arduino-cli compile --warnings all --fqbn esp32:esp32:esp32 BLE_BOARD_TEST
