@@ -230,7 +230,13 @@ void pumpTick() {
  bool dh = (pumpMode != PM_OFF && pumpCur > 1.0f && !injOn && now > pumpPrimeUntil);
  if (!dh) deadStart = 0;
  else if (!deadStart) deadStart = now;
- else if (now - deadStart > (uint32_t)cset.deadheadSec * 1000UL) deadTripped = true;
+ else {
+  // سقف قطعی بدون مصرف: 30s در حالت عادی و 60s در تست نشتی؛ تنظیم کالیبراسیون فقط می‌تواند کوتاه‌تر کند.
+  uint32_t hardLimitSec = (pumpMode == PM_LEAK) ? 60UL : 30UL;
+  uint32_t configuredSec = cset.deadheadSec;
+  uint32_t effectiveLimitSec = (configuredSec < hardLimitSec) ? configuredSec : hardLimitSec;
+  if (now - deadStart >= effectiveLimitSec * 1000UL) deadTripped = true;
+ }
  if (pumpMode == PM_OFF) { deadTripped = false; deadStart = 0; }
  float target = pumpCompute();
  uint8_t a = 0;
