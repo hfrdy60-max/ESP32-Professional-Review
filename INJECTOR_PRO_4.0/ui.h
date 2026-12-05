@@ -470,7 +470,7 @@ void stepInfo(uint32_t el) {
 enum PrepOwner : uint8_t { PREP_OWNER_NONE = 0, PREP_OWNER_TEST = 1, PREP_OWNER_UMAX = 2 };
 bool testPrepActive = false;
 uint8_t testPrepStage = 0, testPrepOwner = PREP_OWNER_NONE, testPrepMask = 0, testPrepReturnMode = PM_OFF;
-uint32_t testPrepAt = 0, testPrepDrawAt = 0;
+uint32_t testPrepAt = 0, testPrepOpenAt = 0, testPrepDrawAt = 0;
 void stopAll() {
  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0;
  injStop();
@@ -1257,9 +1257,9 @@ bool testPrepTick(bool back) {
  uint32_t elapsed = millis() - testPrepAt;
  if (testPrepStage == 1 && elapsed >= TEST_PREP_PUMP_MS) {
   for (uint8_t i = 0; i < 4; i++) if (testPrepMask & (1U << i)) digitalWrite(INJ_PINS[i], HIGH);
-  testPrepStage = 2;
+  testPrepStage = 2; testPrepOpenAt = millis();
  }
- if (testPrepStage == 2 && elapsed >= TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS) {
+ if (testPrepStage == 2 && (uint32_t)(millis() - testPrepOpenAt) >= TEST_PREP_OPEN_MS) {
   for (uint8_t i = 0; i < 4; i++) digitalWrite(INJ_PINS[i], LOW);
   digitalWrite(PIN_RAIL, RELAY_OFF);
   pumpMode = testPrepReturnMode;
