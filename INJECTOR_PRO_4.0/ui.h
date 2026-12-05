@@ -546,64 +546,51 @@ static int8_t askHighRes(uint8_t idx, uint16_t tenths) {
 // و پمپ مصرف آن را در محاسبه نادیده بگیرد (از طریق injEnMask).
 bool runResistanceMask(uint8_t mask) {
  stopAll();
- resAbort = false; resBusy = true;
+ resAbort = false; resBusy = true; resMeasured = false;
  uint8_t n = cfg.cyl, cnt = 0;
  for (uint8_t i = 0; i < n; i++) if ((mask >> i) & 1) cnt++;
  resAllOk = true;
  if (cnt == 0) { resBusy = false; return true; }
+
+ // ابتدا مجوز کانال‌های مورد آزمون را پاک کن؛ در صورت لغو/خطا نیز fail-safe می‌مانند.
+ injEnMask &= (uint8_t)~mask;
  for (uint8_t i = 0; i < 4; i++) if ((mask >> i) & 1) { resTenths[i] = 0; resStatus[i] = RS_OPEN; }
- uint8_t enNew = injEnMask, ord = 0;
+ uint8_t enNew = 0, ord = 0;
  for (uint8_t i = 0; i < n; i++) {
   if (!((mask >> i) & 1)) continue;
-  bool confirmed = false, declined = false, aborted = false, shortHit = false;
+  bool aborted = false, shortHit = false;
   digitalWrite(INJ_PINS[i], HIGH);
   uint32_t t0 = millis();
   uint16_t liveT = 0;
   while (millis() - t0 < RES_DWELL_MS) {
    liveT = adcToTenths(readResMv());
    drawMeasuring(i, ord, cnt, liveT, millis() - t0);
-   // اتصال کوتاه: فوراً قطع کن تا درایور آسیب نبیند
+   // اتصال کوتاه شدید: اندازه‌گیری را فوراً متوقف کن.
    if (liveT < 10 && millis() - t0 > 60) { shortHit = true; break; }
-   // مقاومت زیاد (ولی نه قطع): پالس را قطع کن و تأیید بگیر
-   if (!confirmed && liveT > RES_CONFIRM_X10 && liveT <= 1000 && millis() - t0 > 60) {
-    int8_t a = askHighRes(i, liveT);
-    if (a < 0) { aborted = true; break; }
-    if (a == 0) { declined = true; break; }
-    confirmed = true; digitalWrite(INJ_PINS[i], HIGH); t0 = millis();
-   }
    bool a = btnPressed(btnOk), b = btnPressed(btnEnc);
    if (a || b) break;
    if (btnPressed(btnBack)) { aborted = true; break; }
   }
-  if (aborted) { digitalWrite(INJ_PINS[i], LOW); stopAll(); resBusy = false; beep(700, 120); return false; }
-  if (declined) {
-   digitalWrite(INJ_PINS[i], LOW);
-   resTenths[i] = liveT; resStatus[i] = RS_BAD; resAllOk = false; enNew &= (uint8_t)~(1 << i);
-   delay(40); ord++;
-   continue;
+  if (aborted) {
+   digitalWrite(INJ_PINS[i], LOW); stopAll(); resBusy = false;
+   beep(700, 120); return false;
   }
   if (shortHit) {
    digitalWrite(INJ_PINS[i], LOW);
-   resTenths[i] = liveT; resStatus[i] = RS_SHORT; resAllOk = false; enNew &= (uint8_t)~(1 << i);
-   delay(40); ord++;
-   continue;
+   resTenths[i] = liveT; resStatus[i] = RS_SHORT; resAllOk = false;
+   delay(40); ord++; continue;
   }
   uint32_t acc = 0;
   for (int k = 0; k < 4; k++) { acc += readResMv(); delay(2); }
   digitalWrite(INJ_PINS[i], LOW);
   resTenths[i] = adcToTenths(acc / 4);
   resStatus[i] = classify(resTenths[i]);
-  if (resStatus[i] != RS_OK) resAllOk = false;
-  if (resStatus[i] == RS_OPEN) enNew &= (uint8_t)~(1 << i);
-  else if (resStatus[i] == RS_BAD && !confirmed) {   // مقاومت غیرعادی ولی کمتر از 17 اهم: او هم تأیید می‌خواهد
-   int8_t a = askHighRes(i, resTenths[i]);
-   if (a < 0) { stopAll(); resBusy = false; beep(700, 120); return false; }
-   if (a == 1) enNew |= (uint8_t)(1 << i); else enNew &= (uint8_t)~(1 << i);
-  } else enNew |= (uint8_t)(1 << i);
+  if (resStatus[i] == RS_OK) enNew |= (uint8_t)(1 << i);
+  else resAllOk = false; // تمام مقادیر خارج از 9.0–17.0Ω مسدود می‌شوند؛ هیچ تأیید دستی وجود ندارد.
   delay(40);
   ord++;
  }
- injEnMask = (uint8_t)((injEnMask & ~mask) | (enNew & mask));
+ injEnMask |= (uint8_t)(enNew & mask);
  resMeasured = true; resBusy = false;
  bleSendf("RESEN,%u", injEnMask);
  if (resAllOk) beep(2000, 80); else beep(600, 300);
@@ -618,6 +605,7 @@ bool runResistance() {
 }
 void launchTest() {
  if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return; }
+ if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
  if (isCustom(curTest)) cwSel = (curTest == TST_CUSTOM2) ? 1 : 0;
  if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
  else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
@@ -644,11 +632,14 @@ void launchTest() {
  screen = SCR_RUN; flipDir = 0; dirty = false;
 }
 void beginTest() {
- if (curTest == TST_CLEAN) {
-  if (runResistance()) { resFromWash = true; gotoScreen(SCR_RES, 1); }
-  else gotoScreen(SCR_MAIN, -1);
+ // پیش از شروع هر آزمون، تمام انژکتورهای تعریف‌شده دوباره از نظر مقاومت بررسی می‌شوند.
+ // فقط کانال‌های 9.0 تا 17.0 اهم در injEnMask مجاز خواهند شد.
+ if (runResistance()) {
+  resFromWash = true;
+  gotoScreen(SCR_RES, 1);
  } else {
-  launchTest();
+  resFromWash = false;
+  gotoScreen(SCR_MAIN, -1);
  }
 }
 void pauseRun(uint32_t el) {
@@ -1261,6 +1252,7 @@ void umaxBegin() {
   return;
  }
  beep(1800, 80);
+ injEnMask = 0; resMeasured = false; // UMAX نیز از مرحله مقاومت R1 شروع می‌کند؛ مجوز قبلی معتبر نیست.
  umMask = (uint8_t)((1 << cfg.cyl) - 1); umDirty = 0; umT0 = millis();
  stopAll(); umPumpOn = false;
  pumpOfs = 0; pumpOfsLock = false;
@@ -1281,8 +1273,8 @@ void umaxLoop(bool back, bool ok) {
    umPumpOn = false;
    if (!okr) { umaxEnd(false); break; }
    sendRes(ph == UP_R1 ? 1 : ph == UP_R2 ? 2 : 3, m);
-   if (ph == UP_R1) {   // انژکتور اتصال کوتاه از همه مراحل شستشو حذف می‌شود
-    for (uint8_t i = 0; i < 4; i++) if (((m >> i) & 1) && resStatus[i] == RS_SHORT) umMask &= (uint8_t)~(1 << i);
+   if (ph == UP_R1) {   // فقط انژکتورهای High-Z تأییدشده (9.0–17.0Ω) وارد مراحل بعد می‌شوند.
+    umMask &= injEnMask;
     if (umMask == 0) { umaxEnd(false); break; }
    }
    umGoto(ph == UP_R1 ? UP_LEAK : ph == UP_R2 ? UP_WASH_B : UP_VALVE3);
