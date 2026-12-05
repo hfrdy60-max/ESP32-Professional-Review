@@ -35,6 +35,8 @@ static bool injRmtEnabled[4] = {false, false, false, false};
 static bool injRmtCoreReady = false;
 static volatile bool injRmtReconfiguring = false;
 static volatile bool injPulseCallbackBusy = false;
+static portMUX_TYPE injRmtMux = portMUX_INITIALIZER_UNLOCKED;
+static const uint32_t INJ_RMT_STOP_TIMEOUT_MS = 100;
 volatile bool injRmtFault = false;
 static uint64_t injNextAt[4] = {0, 0, 0, 0};
 static uint32_t injAppliedPeriodUs = 0, injAppliedPulseUs = 0;
@@ -44,11 +46,17 @@ static rmt_symbol_word_t injPulseSymbol[4];
 
 static void injPulseTimerCb(void *arg) {
  uint8_t i = (uint8_t)(uintptr_t)arg;
- if (i >= 4 || !g_run || injRmtReconfiguring || !injRmtEnabled[i] || !injRmtChan[i] || !(injAppliedMask & (1U << i))) return;
+ if (i >= 4) return;
+ portENTER_CRITICAL(&injRmtMux);
+ if (!g_run || injRmtReconfiguring || !injRmtEnabled[i] || !injRmtChan[i] || !(injAppliedMask & (1U << i))) {
+  portEXIT_CRITICAL(&injRmtMux); return;
+ }
  injPulseCallbackBusy = true;
- if (!g_run || injRmtReconfiguring || !injRmtEnabled[i] || !injRmtChan[i]) { injPulseCallbackBusy = false; return; }
+ rmt_channel_handle_t channel = injRmtChan[i];
+ uint32_t pulse = injAppliedPulseUs, period = injAppliedPeriodUs;
+ portEXIT_CRITICAL(&injRmtMux);
 
- uint32_t pulse = injAppliedPulseUs;
+
  if (pulse < 1) pulse = 1;
  if (pulse > 32767) pulse = 32767;
  injPulseSymbol[i].duration0 = pulse;
@@ -59,16 +67,16 @@ static void injPulseTimerCb(void *arg) {
  rmt_transmit_config_t txCfg = {};
  txCfg.loop_count = 0;          // هر تراکنش فقط یک پالس؛ زمان‌بندی تکرار با esp_timer
  // آخرین فاز نماد RMT سطح LOW است؛ درایور نسخه 5.1 این سطح را حفظ می‌کند.
- esp_err_t err = rmt_transmit(injRmtChan[i], injRmtEncoder, &injPulseSymbol[i], sizeof(rmt_symbol_word_t), &txCfg);
+ esp_err_t err = rmt_transmit(channel, injRmtEncoder, &injPulseSymbol[i], sizeof(rmt_symbol_word_t), &txCfg);
  if (err != ESP_OK) { injRmtFault = true; injPulseCallbackBusy = false; return; }
 
  uint64_t now = (uint64_t)esp_timer_get_time();
- injNextAt[i] += injAppliedPeriodUs;
- if (injNextAt[i] <= now) injNextAt[i] = now + injAppliedPeriodUs;
+ injNextAt[i] += period;
+ if (injNextAt[i] <= now) injNextAt[i] = now + period;
  uint64_t waitUs = injNextAt[i] - now;
  if (waitUs < 1) waitUs = 1;
  if (esp_timer_start_once(injPulseTimers[i], waitUs) != ESP_OK) injRmtFault = true;
- injPulseCallbackBusy = false;
+ portENTER_CRITICAL(&injRmtMux); injPulseCallbackBusy = false; portEXIT_CRITICAL(&injRmtMux);
 }
 
 bool injRmtInit() {
@@ -88,10 +96,20 @@ bool injRmtInit() {
  return true;
 }
 
-static void injRmtStopChannels() {
- injRmtReconfiguring = true;
+static bool injRmtStopChannels() {
+ portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = true; portEXIT_CRITICAL(&injRmtMux);
  for (uint8_t i = 0; i < 4; i++) if (injPulseTimers[i]) esp_timer_stop(injPulseTimers[i]);
- while (injPulseCallbackBusy) delayMicroseconds(10);
+ uint32_t waitStart = millis();
+ while (true) {
+  portENTER_CRITICAL(&injRmtMux); bool busy = injPulseCallbackBusy; portEXIT_CRITICAL(&injRmtMux);
+  if (!busy) break;
+  if ((uint32_t)(millis() - waitStart) >= INJ_RMT_STOP_TIMEOUT_MS) {
+   g_run = false; injRmtFault = true;
+   for (uint8_t k = 0; k < 4; k++) { pinMode(INJ_PINS[k], OUTPUT); digitalWrite(INJ_PINS[k], LOW); }
+   return false; // handleها حذف نمی‌شوند تا callback به منبع آزادشده دسترسی نداشته باشد.
+  }
+  delay(1); // انتظار محدود همراه yield
+ }
  for (uint8_t i = 0; i < 4; i++) {
   if (injRmtEnabled[i] && injRmtChan[i]) rmt_disable(injRmtChan[i]);
   injRmtEnabled[i] = false;
@@ -99,11 +117,11 @@ static void injRmtStopChannels() {
   pinMode(INJ_PINS[i], OUTPUT);
   digitalWrite(INJ_PINS[i], LOW);
  }
- injAppliedMask = 0;
- injAppliedPeriodUs = 0;
- injAppliedPulseUs = 0;
- injAppliedRpm = 0;
- injAppliedPulse = 0;
+ portENTER_CRITICAL(&injRmtMux);
+ injAppliedMask = 0; injAppliedPeriodUs = 0; injAppliedPulseUs = 0;
+ injAppliedRpm = 0; injAppliedPulse = 0;
+ portEXIT_CRITICAL(&injRmtMux);
+ return true;
 }
 
 static bool injRmtStartChannels() {
@@ -130,27 +148,26 @@ static bool injRmtStartChannels() {
   chCfg.trans_queue_depth = 1;
   chCfg.flags.with_dma = false;
   chCfg.flags.invert_out = false;
-  if (rmt_new_tx_channel(&chCfg, &injRmtChan[i]) != ESP_OK) { injRmtStopChannels(); return false; }
+  if (rmt_new_tx_channel(&chCfg, &injRmtChan[i]) != ESP_OK) { (void)injRmtStopChannels(); return false; }
  }
  uint64_t base = (uint64_t)esp_timer_get_time();
  for (uint8_t i = 0; i < 4; i++) {
   if (!(mask & (1U << i))) continue;
-  if (rmt_enable(injRmtChan[i]) != ESP_OK) { injRmtStopChannels(); return false; }
+  if (rmt_enable(injRmtChan[i]) != ESP_OK) { (void)injRmtStopChannels(); return false; }
   injRmtEnabled[i] = true;
  }
  // ابتدا وضعیت مشترک ثبت می‌شود؛ بعد تایمرها فعال می‌شوند تا callback زودهنگام ماسک صفر نبیند.
- injAppliedMask = mask;
- injAppliedPeriodUs = period;
- injAppliedPulseUs = pulse;
- injAppliedRpm = rpm;
- injAppliedPulse = g_pulseUs;
+ portENTER_CRITICAL(&injRmtMux);
+ injAppliedMask = mask; injAppliedPeriodUs = period; injAppliedPulseUs = pulse;
+ injAppliedRpm = rpm; injAppliedPulse = g_pulseUs;
+ portEXIT_CRITICAL(&injRmtMux);
  injRmtFault = false;
  uint8_t order = 0;
  for (uint8_t i = 0; i < 4; i++) {
   if (!(mask & (1U << i))) continue;
   injNextAt[i] = base + 2000ULL + ((uint64_t)period * order / n);
   uint64_t firstDelay = injNextAt[i] - base;
-  if (esp_timer_start_once(injPulseTimers[i], firstDelay) != ESP_OK) { injRmtStopChannels(); return false; }
+  if (esp_timer_start_once(injPulseTimers[i], firstDelay) != ESP_OK) { (void)injRmtStopChannels(); return false; }
   order++;
  }
  injRmtReconfiguring = false;  // قبل از اولین زمان‌بندی، callback اجازه‌ی اجرای پالس دارد
@@ -159,11 +176,23 @@ static bool injRmtStartChannels() {
 
 void injRmtUpdate() {
  if (!g_run) return;
- uint32_t rpm = g_rpm;
- uint32_t pulse = g_pulseUs;
+ uint32_t rpm = g_rpm, pulse = g_pulseUs;
  uint8_t mask = g_mask & 0x0F;
- if (rpm == injAppliedRpm && pulse == injAppliedPulse && mask == injAppliedMask) return;
- injRmtStopChannels();
+ // تغییر RPM/پالس فقط پارامترهای callback را عوض می‌کند؛ کانال RMT بی‌جهت بازسازی نمی‌شود.
+ if (mask == injAppliedMask) {
+  uint32_t safeRpm = rpm < 100 ? 100 : rpm;
+  uint32_t period = 120000000UL / safeRpm;
+  uint32_t maxPulse = (period / 10U) * 8U;
+  if (maxPulse > 32767U) maxPulse = 32767U;
+  if (pulse > maxPulse) pulse = maxPulse;
+  if (pulse < 1) pulse = 1;
+  portENTER_CRITICAL(&injRmtMux);
+  injAppliedRpm = rpm; injAppliedPulse = g_pulseUs;
+  injAppliedPeriodUs = period; injAppliedPulseUs = pulse;
+  portEXIT_CRITICAL(&injRmtMux);
+  return;
+ }
+ if (!injRmtStopChannels()) { injRmtFault = true; g_run = false; return; }
  if (!injRmtStartChannels()) { injRmtFault = true; g_run = false; }
  else injRmtReconfiguring = false;
 }
@@ -184,7 +213,7 @@ void injStart() {
 
 void injStop() {
  g_run = false;
- injRmtStopChannels();
+ (void)injRmtStopChannels();
  injRmtReconfiguring = false;
 }
 
@@ -295,10 +324,9 @@ float pumpCompute() {
 }
 void pumpHardOff() { pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; PUMP_WRITE(0); }
 void pumpTick();
-void pumpPrime() {   // استارت نرم (مثل نسخه‌ی قبل: کوتاه و بلوکه‌کننده)
- pumpPrimeUntil = millis() + PUMP_PRIME_MS + 200; deadStart = 0;
- uint32_t t0 = millis();
- while (millis() - t0 < PUMP_PRIME_MS) { pumpTick(); delay(5); }
+void pumpPrime() {   // زمان استارت ثبت می‌شود؛ ramp و حفاظت در pumpTick ادامه می‌یابد.
+ pumpPrimeUntil = millis() + PUMP_PRIME_MS + 200;
+ deadStart = 0;
 }
 void pumpInit() {
  PUMP_ATTACH(); PUMP_WRITE(0);
