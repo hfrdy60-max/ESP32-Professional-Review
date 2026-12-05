@@ -192,7 +192,7 @@ uint8_t cwSel = 0;
 #define custom customs[cwSel]
 uint8_t curStepEdit = 0;
 // ---- وضعیت مشترک بین هدرها
-enum Screen : uint8_t { SCR_MAIN, SCR_SETTINGS, SCR_PARAM, SCR_CEDIT, SCR_CONFIRM, SCR_RES, SCR_RUN, SCR_PAUSE, SCR_DONE, SCR_UMAX, SCR_CAL, SCR_FACTORY, SCR_PIN, SCR_QC, SCR_LEAKT };
+enum Screen : uint8_t { SCR_MAIN, SCR_SETTINGS, SCR_PARAM, SCR_CEDIT, SCR_CONFIRM, SCR_RES, SCR_RUN, SCR_PAUSE, SCR_DONE, SCR_UMAX, SCR_CAL, SCR_FACTORY, SCR_PIN, SCR_QC, SCR_LEAKT, SCR_COIL };
 uint8_t  screen = SCR_MAIN;
 uint8_t  mainIdx = 0, setIdx = 0, cIdx = 0;
 uint8_t  curTest = 0;
