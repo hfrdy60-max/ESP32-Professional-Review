@@ -665,7 +665,11 @@ bool runResistance() {
 // آزمون مستقل سلامت سیم‌پیچ: اندازه‌گیری اولیه، دو پله تحریک گروهی و اندازه‌گیری مجدد تکی.
 static const uint32_t COIL_TEST_RPM = 6000;       // دوره هر کانال 20ms
 static const uint32_t COIL_TEST_STAGE_MS = 5000; // هر پله 5 ثانیه
-static bool coilPulseStage(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
+static bool coilTaskActive = false, coilPulseActive = false, coilPulseAborted = false;
+static volatile bool coilCancelRequested = false;
+static uint8_t coilTaskStage = 0, coilTaskMask = 0, coilTaskPct = 0;
+static uint32_t coilPulseAt = 0, coilPulseDrawAt = 0;
+static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
  // قفل ایمنی مستقل: فقط کانال‌های مجاز با نتیجه RS_OK و مقاومت 9.0 تا 17.0 اهم پالس می‌گیرند.
  uint8_t safeMask = 0;
  for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
@@ -678,45 +682,77 @@ static bool coilPulseStage(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
  g_mask = mask; g_rpm = COIL_TEST_RPM; g_pulseUs = pulseUs;
  injOn = true; injStart();
  if (injRmtFault || !g_run) { injOn = false; injStop(); digitalWrite(PIN_RAIL, RELAY_OFF); return false; }
- uint32_t t0 = millis(), lastDraw = 0;
- bool aborted = false;
- while (millis() - t0 < COIL_TEST_STAGE_MS) {
-  pumpTick(); serialPoll(); bleProcess(); bleTick();
-  if (injRmtFault || !g_run || !injOn || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { aborted = true; break; }
-  bool back = btnPressed(btnBack) || blePressBack; blePressBack = false;
-  if (back) { aborted = true; break; }
-  if (millis() - lastDraw >= 120) {
-   lastDraw = millis(); display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
-   drawSmall(4, 20, pct == 15 ? "LOW PULSE 15%" : "MID PULSE 25%");
-   uint32_t elapsed = millis() - t0; int w = (int)(100UL * min(elapsed, COIL_TEST_STAGE_MS) / COIL_TEST_STAGE_MS);
-   display.drawRect(14, 43, 100, 9, WHITE); display.fillRect(15, 44, min(w, 98), 7, WHITE);
-   drawSmall(4, 54, "BACK = CANCEL"); display.display();
-  }
-  delay(2);
- }
- injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
- // injStop خروجی RMT را خاموش و پایه‌ها را LOW می‌کند؛ برای اندازه‌گیری مجدد به delay ثابت نیاز نیست.
- return !aborted;
+ coilTaskMask = mask; coilTaskPct = pct; coilPulseAt = millis(); coilPulseDrawAt = 0;
+ coilPulseActive = true; coilPulseAborted = false; dirty = true;
+ return true;
 }
-
+static void drawCoilProgress() {
+ display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
+ drawSmall(4, 20, coilTaskPct == 15 ? "LOW PULSE 15%" : "MID PULSE 25%");
+ uint32_t elapsed = min((uint32_t)(millis() - coilPulseAt), COIL_TEST_STAGE_MS);
+ int w = (int)(100UL * elapsed / COIL_TEST_STAGE_MS);
+ display.drawRect(14, 43, 100, 9, WHITE); display.fillRect(15, 44, min(w, 98), 7, WHITE);
+ drawSmall(4, 54, "BACK = CANCEL");
+}
+static bool coilPulseTick() {
+ if (!coilPulseActive) return true;
+ bool back = btnPressed(btnBack) || blePressBack; blePressBack = false;
+ if (coilCancelRequested || bleStopPending || back || injRmtFault || !g_run || !injOn ||
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
+  coilPulseAborted = true; coilPulseActive = false;
+  injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+  return true;
+ }
+ uint32_t now = millis();
+ if ((uint32_t)(now - coilPulseAt) >= COIL_TEST_STAGE_MS) {
+  coilPulseActive = false; injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+  dirty = true; return true;
+ }
+ if (!coilPulseDrawAt || (uint32_t)(now - coilPulseDrawAt) >= 120U) {
+  coilPulseDrawAt = now; dirty = true;
+ }
+ return false;
+}
+static void coilTaskFail() {
+ coilPulseActive = false; coilTaskActive = false; coilCancelRequested = false;
+ injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+ resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250);
+}
 void coilHealthRun() {
  const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || injRmtFault) { beep(600, 300); return; }
- screen = SCR_MAIN; resFromWash = false;
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || injRmtFault || coilTaskActive) { beep(600, 300); return; }
+ resFromWash = false; coilCancelRequested = false;
  display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
  drawSmall(4, 25, "INITIAL RESISTANCE"); drawSmall(4, 52, "BACK = CANCEL"); display.display();
  if (!runResistanceMask(configuredMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
- uint8_t testMask = (uint8_t)(injEnMask & configuredMask);
- if (!testMask) { resAllOk = false; sendRes(0, configuredMask); gotoScreen(SCR_RES, 1); return; }
- if (!coilPulseStage(testMask, 3000, 15)) { stopAll(); resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250); return; }
- if (!runResistanceMask(testMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
- testMask &= injEnMask;
- if (testMask && !coilPulseStage(testMask, 5000, 25)) { stopAll(); resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250); return; }
- if (testMask && !runResistanceMask(testMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
- resAllOk = true;
- for (uint8_t i = 0; i < cfg.cyl; i++) if (resStatus[i] != RS_OK) resAllOk = false;
- sendRes(0, configuredMask); resFromWash = false;
- gotoScreen(SCR_RES, 1);
+ coilTaskMask = (uint8_t)(injEnMask & configuredMask);
+ if (!coilTaskMask) { resAllOk = false; sendRes(0, configuredMask); gotoScreen(SCR_RES, 1); return; }
+ coilTaskStage = 1; coilTaskActive = true; screen = SCR_COIL; flipDir = 0; dirty = true;
+ if (!coilPulseStart(coilTaskMask, 3000, 15)) { coilTaskFail(); return; }
+}
+void coilHealthTick() {
+ if (!coilTaskActive) return;
+ if (coilCancelRequested) { coilTaskFail(); return; }
+ if (!coilPulseTick()) return;
+ if (coilPulseAborted) { coilTaskFail(); return; }
+ if (coilTaskStage == 1) {
+  if (!runResistanceMask(coilTaskMask)) { coilTaskFail(); return; }
+  coilTaskMask &= injEnMask;
+  if (!coilTaskMask) { coilTaskStage = 3; }
+  else {
+   coilTaskStage = 2;
+   if (!coilPulseStart(coilTaskMask, 5000, 25)) { coilTaskFail(); return; }
+   return;
+  }
+ }
+ if (coilTaskStage == 2 || coilTaskStage == 3) {
+  if (coilTaskStage == 2 && !runResistanceMask(coilTaskMask)) { coilTaskFail(); return; }
+  resAllOk = true;
+  for (uint8_t i = 0; i < cfg.cyl; i++) if (resStatus[i] != RS_OK) resAllOk = false;
+  sendRes(0, (uint8_t)((1U << cfg.cyl) - 1U));
+  resFromWash = false; coilTaskActive = false; coilCancelRequested = false;
+  screen = SCR_RES; flipDir = 1; dirty = true;
+ }
 }
 
 void launchTest() {
