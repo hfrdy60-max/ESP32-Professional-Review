@@ -618,7 +618,10 @@ bool runResistanceMask(uint8_t mask) {
   digitalWrite(INJ_PINS[i], HIGH);
   uint32_t t0 = millis();
   uint16_t liveT = 0;
-  while (millis() - t0 < RES_DWELL_MS) {
+  while ((uint32_t)(millis() - t0) < RES_DWELL_MS) {
+   // سرویس سنسورها و ارتباط در طول dwell؛ STOP و خطاهای ایمنی بدون انتظار برای پایان کل تست پردازش می‌شوند.
+   pumpTick(); serialPoll(); bleProcess(); bleTick(); beepTick();
+   if (voltageLowLatch || ntcFaultShutdown || deadTripped || alarmOverLatch || injRmtFault) { aborted = true; break; }
    liveT = adcToTenths(readResMv());
    drawMeasuring(i, ord, cnt, liveT, millis() - t0);
    // اتصال کوتاه شدید: اندازه‌گیری را فوراً متوقف کن.
@@ -634,7 +637,7 @@ bool runResistanceMask(uint8_t mask) {
   if (shortHit) {
    digitalWrite(INJ_PINS[i], LOW);
    resTenths[i] = liveT; resStatus[i] = RS_SHORT; resAllOk = false;
-   delay(40); ord++; continue;
+   ord++; continue;
   }
   uint32_t acc = 0;
   for (int k = 0; k < 4; k++) { acc += readResMv(); delay(2); }
@@ -643,7 +646,6 @@ bool runResistanceMask(uint8_t mask) {
   resStatus[i] = classify(resTenths[i]);
   if (resStatus[i] == RS_OK) enNew |= (uint8_t)(1 << i);
   else resAllOk = false; // تمام مقادیر خارج از 9.0–17.0Ω مسدود می‌شوند؛ هیچ تأیید دستی وجود ندارد.
-  delay(40);
   ord++;
  }
  injEnMask |= (uint8_t)(enNew & mask);
@@ -692,7 +694,7 @@ static bool coilPulseStage(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
   delay(2);
  }
  injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
- delay(250); // خاموشی کامل پیش از اندازه‌گیری مجدد
+ // injStop خروجی RMT را خاموش و پایه‌ها را LOW می‌کند؛ برای اندازه‌گیری مجدد به delay ثابت نیاز نیست.
  return !aborted;
 }
 
@@ -795,7 +797,7 @@ void finishTest(bool ok, uint32_t elMs) {
  stopAll();
  if (curTest == TST_LIVE) { live.sec = constrain(testTotal / 1000, 10, 3600); saveCfg(); }
  doneOk = ok;
- if (ok) { beep(2000, 100); delay(60); beep(2500, 160); } else beep(700, 200);
+ if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
 }
 void drawMain() {
@@ -1428,7 +1430,7 @@ void umaxBegin() {
   display.clearDisplay();
   drawFaCenter(UM_M_CONN, 24);
   display.display();
-  beep(600, 200); delay(1200);
+  beep(600, 200);
   dirty = true;
   return;
  }
