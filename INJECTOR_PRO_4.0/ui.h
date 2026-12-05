@@ -642,7 +642,7 @@ static bool coilPulseStage(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
   bool back = btnPressed(btnBack) || blePressBack; blePressBack = false;
   if (back) { aborted = true; break; }
   if (millis() - lastDraw >= 120) {
-   lastDraw = millis(); display.clearDisplay(); drawFa(FA_T_COIL, 124, 0); display.drawFastHLine(0, 15, 128, WHITE);
+   lastDraw = millis(); display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
    drawSmall(4, 20, pct == 10 ? "LOW PULSE 10%" : "MID PULSE 20%");
    uint32_t elapsed = millis() - t0; int w = (int)(100UL * min(elapsed, COIL_TEST_STAGE_MS) / COIL_TEST_STAGE_MS);
    display.drawRect(14, 43, 100, 9, WHITE); display.fillRect(15, 44, min(w, 98), 7, WHITE);
@@ -659,7 +659,7 @@ void coilHealthRun() {
  const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
  if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || injRmtFault) { beep(600, 300); return; }
  screen = SCR_MAIN; resFromWash = false;
- display.clearDisplay(); drawFa(FA_T_COIL, 124, 0); display.drawFastHLine(0, 15, 128, WHITE);
+ display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
  drawSmall(4, 25, "INITIAL RESISTANCE"); drawSmall(4, 52, "BACK = CANCEL"); display.display();
  if (!runResistanceMask(configuredMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
  uint8_t testMask = (uint8_t)(injEnMask & configuredMask);
