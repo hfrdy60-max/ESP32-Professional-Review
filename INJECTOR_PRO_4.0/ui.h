@@ -480,7 +480,7 @@ static bool heldRepeat(Btn &b, uint32_t &tNext) {
  if (b.state && millis() > tNext) { tNext = millis() + 120; return true; }
  return false;
 }
-// دکمه‌های +/-: هر بار فشردن 5 درصد (مطلق) به درصد کار پمپ اضافه/کم می‌کند؛ کالیبراسیون دست نمی‌خورد
+// دکمه‌های +/-: هر بار فشردن 3 درصد (مطلق) به درصد کار پمپ اضافه/کم می‌کند؛ کالیبراسیون دست نمی‌خورد
 void pumpButtons() {
  bool up = btnPressed(btnPUp), dn = btnPressed(btnPDn);
  if (!up && !dn) return;
