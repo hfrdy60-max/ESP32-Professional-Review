@@ -114,9 +114,12 @@ void drawDropShape(int x, int y) {
  display.fillCircle(x, y, 3, WHITE);
  display.fillTriangle(x, y - 7, x - 3, y - 1, x + 3, y - 1, WHITE);
 }
-enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_UMAX, ACT_RES, ACT_LEAK, ACT_SWEEP, ACT_LIVE, ACT_FULL, ACT_SINGLE, ACT_CUSTOM1, ACT_CUSTOM2, ACT_SETTINGS, ACT_COUNT };
+enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_UMAX, ACT_RES, ACT_LEAK, ACT_SWEEP, ACT_LIVE, ACT_FULL, ACT_SINGLE, ACT_CUSTOM1, ACT_CUSTOM2, ACT_SETTINGS, ACT_COIL, ACT_COUNT };
 void drawCardIcon(uint8_t act, int f) {
  switch (act) {
+  case ACT_COIL:
+   for (int i = 0; i < 4; i++) { int x = 29 + i * 23; display.drawRoundRect(x, 12, 14, 25, 3, WHITE); display.drawFastHLine(x + 3, 18, 8, WHITE); display.drawFastHLine(x + 3, 24, 8, WHITE); display.drawFastHLine(x + 3, 30, 8, WHITE); display.drawFastVLine(x + 7, 37, 8, WHITE); }
+   break;
   case ACT_SETTINGS:
    drawGear(50, 29, 11, 8, f * 9);
    drawGear(80, 21, 7, 6, 18 - f * 12);
@@ -395,10 +398,10 @@ bool     resAllOk = false;
 bool     resFromWash = false;
 uint32_t resShownAt = 0;
 const FaImg *mainItems[ACT_COUNT] = {
- &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_SWEEP, &FA_T_LIVE, &FA_T_FULL, &FA_T_SINGLE, &FA_T_CUSTOM, &FA_T_CUSTOM, &FA_M_SETTINGS
+ &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_SWEEP, &FA_T_LIVE, &FA_T_FULL, &FA_T_SINGLE, &FA_T_CUSTOM, &FA_T_CUSTOM, &FA_M_SETTINGS, &FA_T_COIL
 };
-const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0 };
-const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, -1, TST_LEAK, TST_SWEEP, TST_LIVE, TST_FULL, -1, TST_CUSTOM, TST_CUSTOM2, -1 };
+const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0 };
+const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, -1, TST_LEAK, TST_SWEEP, TST_LIVE, TST_FULL, -1, TST_CUSTOM, TST_CUSTOM2, -1, -1 };
 const FaImg *setItems[6] = { &FA_S_CYL, &FA_S_TIME, &FA_T_CUSTOM, &FA_T_CUSTOM, &UM_C_TITLE, &FA_S_BACK };
 const uint8_t C_COUNT = 7;
 const FaImg *cItems[C_COUNT] = { &FA_C_LEAK, &FA_C_STEPS, &FA_C_STEP, &FA_L_RPM, &FA_L_PULSE, &FA_C_TIMES, &FA_S_BACK };
@@ -622,6 +625,56 @@ bool runResistance() {
  if (r) sendRes(0, 0x0F);
  return r;
 }
+// آزمون مستقل سلامت سیم‌پیچ: اندازه‌گیری اولیه، دو پله تحریک گروهی و اندازه‌گیری مجدد تکی.
+static const uint32_t COIL_TEST_RPM = 6000;       // دوره هر کانال 20ms
+static const uint32_t COIL_TEST_STAGE_MS = 3000; // هر پله فقط 3 ثانیه
+static bool coilPulseStage(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
+ if (!mask) return false;
+ stopAll(); pumpMode = PM_OFF; pumpHardOff();
+ g_mask = mask; g_rpm = COIL_TEST_RPM; g_pulseUs = pulseUs;
+ injOn = true; injStart();
+ if (injRmtFault || !g_run) { injOn = false; injStop(); digitalWrite(PIN_RAIL, RELAY_OFF); return false; }
+ uint32_t t0 = millis(), lastDraw = 0;
+ bool aborted = false;
+ while (millis() - t0 < COIL_TEST_STAGE_MS) {
+  pumpTick(); serialPoll(); bleProcess(); bleTick();
+  if (injRmtFault || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { aborted = true; break; }
+  bool back = btnPressed(btnBack) || blePressBack; blePressBack = false;
+  if (back) { aborted = true; break; }
+  if (millis() - lastDraw >= 120) {
+   lastDraw = millis(); display.clearDisplay(); drawFa(FA_T_COIL, 124, 0); display.drawFastHLine(0, 15, 128, WHITE);
+   drawSmall(4, 20, pct == 10 ? "LOW PULSE 10%" : "MID PULSE 20%");
+   uint32_t elapsed = millis() - t0; int w = (int)(100UL * min(elapsed, COIL_TEST_STAGE_MS) / COIL_TEST_STAGE_MS);
+   display.drawRect(14, 43, 100, 9, WHITE); display.fillRect(15, 44, min(w, 98), 7, WHITE);
+   drawSmall(4, 54, "BACK = CANCEL"); display.display();
+  }
+  delay(2);
+ }
+ injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+ delay(250); // خاموشی کامل پیش از اندازه‌گیری مجدد
+ return !aborted;
+}
+
+void coilHealthRun() {
+ const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || injRmtFault) { beep(600, 300); return; }
+ screen = SCR_MAIN; resFromWash = false;
+ display.clearDisplay(); drawFa(FA_T_COIL, 124, 0); display.drawFastHLine(0, 15, 128, WHITE);
+ drawSmall(4, 25, "INITIAL RESISTANCE"); drawSmall(4, 52, "BACK = CANCEL"); display.display();
+ if (!runResistanceMask(configuredMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
+ uint8_t testMask = (uint8_t)(injEnMask & configuredMask);
+ if (!testMask) { resAllOk = false; sendRes(0, configuredMask); gotoScreen(SCR_RES, 1); return; }
+ if (!coilPulseStage(testMask, 2000, 10)) { stopAll(); resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250); return; }
+ if (!runResistanceMask(testMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
+ testMask &= injEnMask;
+ if (testMask && !coilPulseStage(testMask, 4000, 20)) { stopAll(); resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250); return; }
+ if (testMask && !runResistanceMask(testMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
+ resAllOk = true;
+ for (uint8_t i = 0; i < cfg.cyl; i++) if (resStatus[i] != RS_OK) resAllOk = false;
+ sendRes(0, configuredMask); resFromWash = false;
+ gotoScreen(SCR_RES, 1);
+}
+
 void launchTest() {
  if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return; }
  if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
