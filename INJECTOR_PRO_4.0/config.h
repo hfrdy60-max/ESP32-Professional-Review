@@ -91,7 +91,7 @@ const uint8_t INJ_PINS[4] = {25, 26, 27, 14};
 const uint8_t PIN_PUMP = 32, PIN_BUZ = 13, PIN_RAIL = 15, PIN_RES = 34;
 // پمپ: PWM روی گیت ماسفت (پین 32) | دکمه‌های فشار | NTC و ولتاژ تغذیه
 const uint8_t PIN_P_UP = 16, PIN_P_DN = 17;   // دکمه فشار + و - (به GND)
-const uint8_t PIN_VSENS = 33;   // تقسیم‌ولتاژ 100k/22k
+const uint8_t PIN_VSENS = 33;   // تقسیم‌ولتاژ 39K/10K + خازن 100nF به GND
 const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
 const int ENC_DIR = 1;
 const int ENC_STEPS = 4;
