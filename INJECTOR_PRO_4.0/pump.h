@@ -279,7 +279,13 @@ float pumpCompute() {
  pumpOor = false;
  pumpQ = pumpQNow();
  if (pumpMode == PM_OFF) return 0.0f;
- if (pumpMode == PM_MANUAL) { pumpBase = pumpManualPct; pumpHaveTbl = true; return constrain(pumpManualPct, 0.0f, 100.0f); }
+ if (pumpMode == PM_LEAK5) {
+  pumpBase = leak5BarDuty;
+  pumpHaveTbl = leak5BarCalibrated;
+  pumpOor = !leak5BarCalibrated;
+  return leak5BarCalibrated ? constrain(leak5BarDuty, 0.0f, 100.0f) : 0.0f;
+ }
+ if (pumpMode == PM_MANUAL || pumpMode == PM_LEAKCAL) { pumpBase = pumpManualPct; pumpHaveTbl = true; return constrain(pumpManualPct, 0.0f, 100.0f); }
  float pct;
  if (!pumpCtl) { pct = pumpLastDuty; pumpHaveTbl = true; }
  else pct = calPumpPct(pumpMode == PM_LEAK ? 0.0f : pumpQ, pumpMode == PM_LEAK, &pumpOor, &pumpHaveTbl);
@@ -320,7 +326,7 @@ void pumpTick() {
  else if (!deadStart) deadStart = now;
  else {
   // سقف قطعی بدون مصرف: 30s در حالت عادی و 60s در تست نشتی؛ تنظیم کالیبراسیون فقط می‌تواند کوتاه‌تر کند.
-  uint32_t hardLimitSec = (pumpMode == PM_LEAK) ? 60UL : 30UL;
+  uint32_t hardLimitSec = (pumpMode == PM_LEAK || pumpMode == PM_LEAK5 || pumpMode == PM_LEAKCAL) ? 60UL : 30UL;
   uint32_t configuredSec = cset.deadheadSec;
   uint32_t effectiveLimitSec = (configuredSec < hardLimitSec) ? configuredSec : hardLimitSec;
   if (now - deadStart >= effectiveLimitSec * 1000UL) deadTripped = true;
@@ -333,7 +339,7 @@ void pumpTick() {
  if (deadTripped) a |= AL_DEAD;
  if (supplyV < 9.0f || voltageLowLatch) a |= AL_LOWV;
  if (pumpMode != PM_OFF && pumpOor) a |= AL_OOR;
- if (pumpMode != PM_OFF && pumpMode != PM_MANUAL && pumpCtl && !pumpHaveTbl) a |= AL_NOCAL;
+ if (pumpMode != PM_OFF && pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL && pumpCtl && !pumpHaveTbl) a |= AL_NOCAL;
  if (phoneLostFlag) a |= AL_PHONE;
  alarmFlags = a;
  if (alarmOverLatch || deadTripped || voltageLowLatch || ntcFaultShutdown) { target = 0.0f; pumpCur = 0.0f; }
