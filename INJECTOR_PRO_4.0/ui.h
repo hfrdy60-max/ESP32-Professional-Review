@@ -641,6 +641,7 @@ bool runResistanceMask(uint8_t mask) {
    bool a = btnPressed(btnOk), b = btnPressed(btnEnc);
    if (a || b) break;
    if (btnPressed(btnBack)) { aborted = true; break; }
+   delay(1); // واگذاری CPU به BLE/RTOS در dwell اندازه‌گیری
   }
   if (aborted) {
    digitalWrite(INJ_PINS[i], LOW); stopAll(); resBusy = false;
