@@ -8,8 +8,6 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Preferences.h>
-#include <OneWire.h>
-#include <DallasTemperature.h>
 #include "esp_timer.h"
 #include "esp_system.h"
 #define ENABLE_BLE 0   // Wokwi = 0 (دستورها از طریق سریال)  |  دستگاه واقعی = 1 (بلوتوث برای کالیبراسیون از گوشی)
@@ -28,8 +26,8 @@
 struct Btn   { uint8_t pin; bool state; uint32_t t; };
 struct Step  { uint16_t rpm; uint16_t pulse; };
 struct CStep { uint16_t rpm; uint16_t pulse; uint16_t sec; };
-// ---- پین جدید: سنسور دمای DS18B20 (دیتا + مقاومت 4.7k به 3.3V) ؛ ولتاژ تغذیه: تقسیم‌کننده 100k/22k روی PIN_VSENS
-const uint8_t PIN_DS = 2;
+// NTC 10K B3950: 3.3V -> مقاومت ثابت 10K -> GPIO35 -> NTC -> GND
+const uint8_t PIN_NTC = 35;
 // ---- کالیبراسیون
 const uint8_t  CAL_MAXPTS   = 100;      // حداکثر نقطه‌های جدول مصرف ← توان
 const uint8_t  CAL_MAXSTEPS = 100;      // حداکثر مرحله‌ها
@@ -61,10 +59,10 @@ const float    PUMP_DEF_WORK = 70.0f;     // اگر کالیبره نشده
 const float    PUMP_DEF_LEAK = 85.0f;
 const int8_t   PUMP_OFS_MAX  = 30;
 const int8_t   PUMP_OFS_STEP = 5;         // هر بار فشردن + / - : 5 درصد
-const float VSENS_K = (100.0f + 22.0f) / 22.0f;
+const float VSENS_K = (39.0f + 10.0f) / 10.0f; // تقسیم مقاومتی 39K بالا / 10K پایین
 const float V_ASSUMED = 12.0f, V_MIN_VALID = 5.0f;
 enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3 };
-enum AlarmBit : uint8_t { AL_OVER = 1, AL_SENSOR = 2, AL_DEAD = 4, AL_OOR = 8, AL_NOCAL = 16, AL_PHONE = 32 };
+enum AlarmBit : uint8_t { AL_OVER = 1, AL_SENSOR = 2, AL_DEAD = 4, AL_OOR = 8, AL_NOCAL = 16, AL_PHONE = 32, AL_LOWV = 64 };
 // ---- ساختارهای ذخیره
 struct CalPt      { float q; float pct; uint8_t v10; uint8_t step; uint8_t w; uint8_t n; };   // n = تعداد انژکتور فعال هنگام ثبت (0 = نامشخص/ترکیبی)            // نقطه: مصرف (cc/min) ← توان (%)
 struct CalStepDef { uint16_t rpm; uint16_t pulse; uint8_t mask; uint8_t pad; };
