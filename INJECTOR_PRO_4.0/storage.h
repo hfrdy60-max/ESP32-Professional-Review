@@ -3,6 +3,15 @@
 Preferences prefs;
 bool  pumpCtl = true;                          // کنترل پمپ: true = بر اساس کالیبراسیون | false = توان ثابت (آخرین توان)
 float pumpLastDuty = 70.0f, pumpLastSaved = 70.0f;   // آخرین درصد کار پمپ (ثابت‌شده در حافظه)
+float leak5BarDuty = 15.0f;                          // duty مستقل برای رسیدن دستی به 5.00 bar
+bool leak5BarCalibrated = false;                     // تا تأیید اپراتور با گیج، تست نشتی 5bar مجاز نیست
+void saveLeak5BarCalibration() {
+ prefs.begin("inj", false);
+ prefs.putFloat("l5pct", constrain(leak5BarDuty, 0.0f, 100.0f));
+ prefs.putBool("l5ok", true);
+ prefs.end();
+ leak5BarCalibrated = true;
+}
 void pumpSaveLast() {
  if (fabsf(pumpLastDuty - pumpLastSaved) < 0.5f) return;
  prefs.begin("inj", false); prefs.putFloat("plast", pumpLastDuty); prefs.end();
@@ -66,6 +75,8 @@ void loadCfg() {
  pumpCtl       = prefs.getBool("pctl", true);
  pumpLastDuty  = constrain(prefs.getFloat("plast", 70.0f), 0.0f, 100.0f);
  pumpLastSaved = pumpLastDuty;
+ leak5BarDuty = constrain(prefs.getFloat("l5pct", 15.0f), 0.0f, 100.0f);
+ leak5BarCalibrated = prefs.getBool("l5ok", false);
  prefs.remove("stats");   // پاک کردن آمار/تاریخچه قدیمی از حافظه
  prefs.end();
 }
