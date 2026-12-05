@@ -38,9 +38,15 @@ static BLEServer *bleServer = nullptr;
 static char txq[4096];
 static volatile uint16_t txH = 0, txT = 0;
 class BleSrvCb : public BLEServerCallbacks {
- void onConnect(BLEServer *) override { bleConnected = true; bleConnAt = millis(); bleAuthedOnce = false; authClear(AUTH_BLE); stOn = false; bleLostEvent = false; }
+ void onConnect(BLEServer *) override {
+  bleConnected = true; bleConnAt = millis(); bleAuthedOnce = false;
+  bleDisconnectGraceActive = false; bleDisconnectAt = 0; bleLostEvent = false;
+  phoneLostFlag = false; authClear(AUTH_BLE); stOn = false;
+ }
  void onDisconnect(BLEServer *) override {
-  bleConnected = false; bleNeedAdv = true; bleDiscAt = millis(); bleLostEvent = true; authClear(AUTH_BLE); stOn = false;
+  bleConnected = false; bleNeedAdv = true; bleDiscAt = millis();
+  bleDisconnectAt = millis(); bleDisconnectGraceActive = true; bleLostEvent = true;
+  authClear(AUTH_BLE); stOn = false;
   lbuf[AUTH_BLE].len = 0; lbuf[AUTH_BLE].over = false; blePassKey = 0;
  }
 };
@@ -141,13 +147,23 @@ void emergencyStop() {
  injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false;
  digitalWrite(PIN_RAIL, RELAY_OFF);  // در هر نوع توقف اضطراری، ریل سوخت نیز قطع شود
 }
-// ---- سیاست قطع ارتباط: برنامه‌های زمان‌دار ادامه می‌دهند؛ LIVE ، چک سریع و کالیبراسیون (فرمان از گوشی) متوقف یا ایمن می‌شوند
+// ---- سیاست قطع ارتباط گوشی: خروجی‌ها حداکثر 10 ثانیه ادامه می‌دهند؛ اتصال مجدد در این مهلت بدون توقف چرخه پذیرفته می‌شود.
+static bool bleCycleActive() {
+ return injOn || pumpMode != PM_OFF || resBusy || calSessActive() ||
+        screen == SCR_RUN || screen == SCR_PAUSE || screen == SCR_UMAX ||
+        screen == SCR_QC || screen == SCR_LEAKT;
+}
 static void linkLossTick() {
- if (!bleLostEvent) return;
- bleLostEvent = false;
- if (calSessActive() && cs.src == 1) calPause();
- if (screen == SCR_QC) qcEnd();
- if (screen == SCR_RUN && curTest == TST_LIVE) finishTest(false, millis() - testStart);
+ if (bleLostEvent) bleLostEvent = false;  // فقط ثبت رویداد؛ در بازه‌ی مجاز چرخه متوقف نمی‌شود
+ if (!bleDisconnectGraceActive) return;
+ if (bleConnected) { bleDisconnectGraceActive = false; bleDisconnectAt = 0; phoneLostFlag = false; return; }
+ if ((uint32_t)(millis() - bleDisconnectAt) < 10000UL) return;
+ bleDisconnectGraceActive = false;
+ bleDisconnectAt = 0;
+ if (bleCycleActive()) {
+  phoneLostFlag = true;
+  emergencyStop();  // پس از 10 ثانیه بدون اتصال مجدد، همه خروجی‌ها و ریل قطع می‌شوند
+ }
 }
 void bleProcess() {
  while (bleErrLong) { bleErrLong--; bleSendf("ERR,LONG"); }
