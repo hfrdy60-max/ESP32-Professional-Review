@@ -143,10 +143,12 @@ void emergencyStop() {
  pumpHardOff();
  pumpOfsLock = false;
  digitalWrite(PIN_RAIL, RELAY_OFF);  // در هر نوع توقف اضطراری، ریل سوخت نیز قطع شود
+ testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE;
 
  beep(900, 200);
  if (calSessActive()) calSessStop();
- if (screen == SCR_UMAX) umaxEnd(false);
+ if (screen == SCR_CAL && calStage == 2) leakCalCancel();
+ else if (screen == SCR_UMAX) umaxEnd(false);
  else if (screen == SCR_QC) qcEnd();
  else if (screen == SCR_LEAKT) lkEnd();
  else if (screen == SCR_RUN) finishTest(false, millis() - testStart);
@@ -335,7 +337,8 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "STOP")) {   // توقف کامل از هر حالت
   resAbort = true; resAns = 2;
-  if (screen == SCR_RES) { resFromWash = false; gotoScreen(SCR_MAIN, -1); }
+  if (screen == SCR_CAL && calStage == 2) leakCalCancel();
+  else if (screen == SCR_RES) { resFromWash = false; gotoScreen(SCR_MAIN, -1); }
   else if (screen == SCR_UMAX) umaxEnd(false);
   else if (screen == SCR_CAL && calSessActive()) calSessStop();
   else if (screen == SCR_QC) qcEnd();
@@ -498,7 +501,8 @@ void bleCmd(char *line) {
  }
  // ---------- تست افت فشار و چک سریع
  else if (!strcmp(c, "LEAKGO")) {
-  if (screen == SCR_RUN && curTest == TST_LEAK) { stopAll(); lkBegin(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN");
+  if (screen == SCR_RUN && curTest == TST_LEAK && !testPrepActive && leak5BarCalibrated) { stopAll(); lkBegin(); bleSendf("OK"); }
+  else bleSendf("ERR,NOTRUN");
  }
  else if (!strcmp(c, "LEAKP1") && n >= 2) { if (screen == SCR_LEAKT && lk.st == LK_TIMER) { lkSetP1((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "LEAKP2") && n >= 2) { if (screen == SCR_LEAKT && lk.st == LK_P2) { lkSetP2((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
