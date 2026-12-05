@@ -11,9 +11,13 @@
 #include <Preferences.h>
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #define ENABLE_BLE 1   // Wokwi = 0 (دستورها از طریق سریال)  |  دستگاه واقعی = 1 (بلوتوث برای کالیبراسیون از گوشی)
 #define CAL_DEBUG 1    // 1 = دلیل رد‌شدن ثبت نقطه و وضعیت کالیبراسیون را در Serial Monitor چاپ می‌کند
 #define CAL_STRICT 0   // 1 = شرط‌های سخت ثبت نقطه (ولتاژ ±0.3V، دما ±3C، پایداری دما، سنسور سالم، ۳۰ ثانیه) | 0 = حالت شبیه‌ساز: شرط‌ها فقط هشدارند و ۳ ثانیه تثبیت کافی است
+#define MEM_DEBUG 1   // گزارش دوره‌ای Heap و Stack برای ممیزی منابع
 #define SIM_ANALOG 0   // حالت پیش‌فرض سخت‌افزار واقعی ESP32-WROOM؛ برای Wokwi دستی 1 شود
 #if ENABLE_BLE
 #include <BLEDevice.h>
