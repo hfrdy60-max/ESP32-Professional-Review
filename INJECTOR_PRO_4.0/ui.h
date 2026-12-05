@@ -737,6 +737,7 @@ void coilHealthRun() {
  display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
  drawSmall(4, 25, "INITIAL RESISTANCE"); drawSmall(4, 52, "BACK = CANCEL"); display.display();
  if (!runResistanceMask(configuredMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
+ if (coilCancelRequested || bleStopPending || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { coilTaskFail(); return; }
  coilTaskMask = (uint8_t)(injEnMask & configuredMask);
  if (!coilTaskMask) { resAllOk = false; sendRes(0, configuredMask); gotoScreen(SCR_RES, 1); return; }
  coilTaskStage = 1; coilTaskActive = true; screen = SCR_COIL; flipDir = 0; dirty = true;
@@ -749,6 +750,7 @@ void coilHealthTick() {
  if (coilPulseAborted) { coilTaskFail(); return; }
  if (coilTaskStage == 1) {
   if (!runResistanceMask(coilTaskMask)) { coilTaskFail(); return; }
+  if (coilCancelRequested || bleStopPending || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { coilTaskFail(); return; }
   coilTaskMask &= injEnMask;
   if (!coilTaskMask) { coilTaskStage = 3; }
   else {
@@ -759,6 +761,7 @@ void coilHealthTick() {
  }
  if (coilTaskStage == 2 || coilTaskStage == 3) {
   if (coilTaskStage == 2 && !runResistanceMask(coilTaskMask)) { coilTaskFail(); return; }
+  if (coilCancelRequested || bleStopPending || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { coilTaskFail(); return; }
   resAllOk = true;
   for (uint8_t i = 0; i < cfg.cyl; i++) if (resStatus[i] != RS_OK) resAllOk = false;
   sendRes(0, (uint8_t)((1U << cfg.cyl) - 1U));
