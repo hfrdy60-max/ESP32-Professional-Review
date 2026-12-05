@@ -139,6 +139,7 @@ void emergencyStop() {
  else if (screen == SCR_RUN) finishTest(false, millis() - testStart);
  else if (screen == SCR_PAUSE) finishTest(false, lastEl);
  injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false;
+ digitalWrite(PIN_RAIL, RELAY_OFF);  // در هر نوع توقف اضطراری، ریل سوخت نیز قطع شود
 }
 // ---- سیاست قطع ارتباط: برنامه‌های زمان‌دار ادامه می‌دهند؛ LIVE ، چک سریع و کالیبراسیون (فرمان از گوشی) متوقف یا ایمن می‌شوند
 static void linkLossTick() {
