@@ -627,8 +627,15 @@ bool runResistance() {
 }
 // آزمون مستقل سلامت سیم‌پیچ: اندازه‌گیری اولیه، دو پله تحریک گروهی و اندازه‌گیری مجدد تکی.
 static const uint32_t COIL_TEST_RPM = 6000;       // دوره هر کانال 20ms
-static const uint32_t COIL_TEST_STAGE_MS = 3000; // هر پله فقط 3 ثانیه
+static const uint32_t COIL_TEST_STAGE_MS = 5000; // هر پله 5 ثانیه
 static bool coilPulseStage(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
+ // قفل ایمنی مستقل: فقط کانال‌های مجاز با نتیجه RS_OK و مقاومت 9.0 تا 17.0 اهم پالس می‌گیرند.
+ uint8_t safeMask = 0;
+ for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
+  uint8_t bit = (uint8_t)(1U << i);
+  if ((mask & injEnMask & bit) && resStatus[i] == RS_OK && resTenths[i] >= 90 && resTenths[i] <= 170) safeMask |= bit;
+ }
+ mask &= safeMask;
  if (!mask) return false;
  stopAll(); pumpMode = PM_OFF; pumpHardOff();
  g_mask = mask; g_rpm = COIL_TEST_RPM; g_pulseUs = pulseUs;
@@ -643,7 +650,7 @@ static bool coilPulseStage(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
   if (back) { aborted = true; break; }
   if (millis() - lastDraw >= 120) {
    lastDraw = millis(); display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
-   drawSmall(4, 20, pct == 10 ? "LOW PULSE 10%" : "MID PULSE 20%");
+   drawSmall(4, 20, pct == 15 ? "LOW PULSE 15%" : "MID PULSE 25%");
    uint32_t elapsed = millis() - t0; int w = (int)(100UL * min(elapsed, COIL_TEST_STAGE_MS) / COIL_TEST_STAGE_MS);
    display.drawRect(14, 43, 100, 9, WHITE); display.fillRect(15, 44, min(w, 98), 7, WHITE);
    drawSmall(4, 54, "BACK = CANCEL"); display.display();
@@ -664,10 +671,10 @@ void coilHealthRun() {
  if (!runResistanceMask(configuredMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
  uint8_t testMask = (uint8_t)(injEnMask & configuredMask);
  if (!testMask) { resAllOk = false; sendRes(0, configuredMask); gotoScreen(SCR_RES, 1); return; }
- if (!coilPulseStage(testMask, 2000, 10)) { stopAll(); resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250); return; }
+ if (!coilPulseStage(testMask, 3000, 15)) { stopAll(); resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250); return; }
  if (!runResistanceMask(testMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
  testMask &= injEnMask;
- if (testMask && !coilPulseStage(testMask, 4000, 20)) { stopAll(); resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250); return; }
+ if (testMask && !coilPulseStage(testMask, 5000, 25)) { stopAll(); resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250); return; }
  if (testMask && !runResistanceMask(testMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
  resAllOk = true;
  for (uint8_t i = 0; i < cfg.cyl; i++) if (resStatus[i] != RS_OK) resAllOk = false;
