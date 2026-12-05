@@ -28,13 +28,31 @@ bool btnPressed(Btn &b) {
  }
  return false;
 }
-// بوق غیرمسدودکننده با صف کوتاه؛ تولید موج در beepTick و بدون delay انجام می‌شود.
+// صف بوق غیرمسدودکننده؛ تولید فرکانس با PWM سخت‌افزاری LEDC، نه حلقه‌ی delayMicroseconds.
 struct BeepItem { uint16_t freq, ms; };
 static BeepItem beepQueue[4];
 static uint8_t beepHead = 0, beepTail = 0;
-static bool beepActive = false, beepLevel = false;
-static uint32_t beepStartedAt = 0, beepNextToggleUs = 0, beepHalfPeriodUs = 500;
+static bool beepActive = false;
+static uint32_t beepStartedAt = 0;
 static uint16_t beepDurationMs = 0;
+static const uint8_t BUZ_CH = 1; // کانال جدا از PWM پمپ (کانال 0 در Core 2.x)
+void beepInit() {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+ ledcAttach(PIN_BUZ, 2000, 8);
+ ledcWriteTone(PIN_BUZ, 0);
+#else
+ ledcSetup(BUZ_CH, 2000, 8);
+ ledcAttachPin(PIN_BUZ, BUZ_CH);
+ ledcWriteTone(BUZ_CH, 0);
+#endif
+}
+static void beepTone(uint16_t freq) {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+ ledcWriteTone(PIN_BUZ, freq);
+#else
+ ledcWriteTone(BUZ_CH, freq);
+#endif
+}
 void beep(uint16_t freq, uint16_t ms) {
  if (!freq || !ms) return;
  uint8_t next = (uint8_t)((beepHead + 1U) & 3U);
@@ -42,21 +60,14 @@ void beep(uint16_t freq, uint16_t ms) {
  beepQueue[beepHead] = {freq, ms}; beepHead = next;
 }
 void beepTick() {
- uint32_t nowMs = millis(), nowUs = micros();
- if (beepActive && (uint32_t)(nowMs - beepStartedAt) >= beepDurationMs) {
-  digitalWrite(PIN_BUZ, LOW); beepActive = false; beepLevel = false;
+ uint32_t now = millis();
+ if (beepActive && (uint32_t)(now - beepStartedAt) >= beepDurationMs) {
+  beepTone(0); beepActive = false;
  }
- if (!beepActive) {
-  if (beepTail == beepHead) { digitalWrite(PIN_BUZ, LOW); return; }
+ if (!beepActive && beepTail != beepHead) {
   BeepItem item = beepQueue[beepTail]; beepTail = (uint8_t)((beepTail + 1U) & 3U);
-  beepHalfPeriodUs = max(1UL, 500000UL / item.freq);
-  beepDurationMs = item.ms; beepStartedAt = nowMs; beepNextToggleUs = nowUs;
-  beepLevel = false; beepActive = true;
- }
- if ((int32_t)(nowUs - beepNextToggleUs) >= 0) {
-  beepLevel = !beepLevel; digitalWrite(PIN_BUZ, beepLevel ? HIGH : LOW);
-  beepNextToggleUs += beepHalfPeriodUs;
-  if ((int32_t)(nowUs - beepNextToggleUs) > (int32_t)beepHalfPeriodUs * 4) beepNextToggleUs = nowUs + beepHalfPeriodUs;
+  beepDurationMs = item.ms; beepStartedAt = now; beepActive = true;
+  beepTone(item.freq);
  }
 }
 void drawFa(const FaImg &im, int16_t xRight, int16_t y, uint16_t col = WHITE) {
