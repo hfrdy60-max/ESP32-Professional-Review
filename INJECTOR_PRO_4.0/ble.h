@@ -1,0 +1,515 @@
+#pragma once
+// inj_ble.h : بلوتوث (Nordic UART) یا سریال؛ دستورهای کالیبراسیون از گوشی با رمز
+// ---- ورودی خط‌به‌خط (بلوتوث و سریال جدا از هم)، صف فرمان، ارسال بدون قفل‌کردن حلقه‌ی اصلی
+static volatile bool bleNeedAdv = false;
+static volatile uint32_t bleDiscAt = 0;
+struct LineQ { char s[96]; uint8_t src; };
+static LineQ bleQ[16];
+static volatile uint8_t bleQH = 0, bleQT = 0;
+static portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
+struct LineBuf { char s[96]; uint8_t len; bool over; };
+static LineBuf lbuf[3];                      // اندیس = منبع (AUTH_BLE / AUTH_SER)
+static volatile uint8_t bleErrLong = 0, bleErrFull = 0;   // خطاهای ورودی؛ حلقه‌ی اصلی به گوشی گزارش می‌دهد
+static uint8_t cmdSrc = AUTH_SER;            // منبع فرمانی که الان اجرا می‌شود
+static bool bleAuthedOnce = false;
+static uint32_t bleConnAt = 0;
+static void bleFeedSrc(uint8_t src, char c) {
+ LineBuf &b = lbuf[src];
+ if (c == '\n' || c == '\r') {
+  if (b.over) { b.over = false; b.len = 0; bleErrLong++; return; }   // خط بلند کلاً دور ریخته می‌شود (بریده‌شده اجرا نمی‌شود)
+  if (!b.len) return;
+  b.s[b.len] = 0;
+  portENTER_CRITICAL(&bleMux);
+  uint8_t nx = (bleQH + 1) % 16;
+  if (nx != bleQT) { strcpy(bleQ[bleQH].s, b.s); bleQ[bleQH].src = src; bleQH = nx; } else bleErrFull++;
+  portEXIT_CRITICAL(&bleMux);
+  b.len = 0;
+ } else if (b.len < sizeof(b.s) - 1) b.s[b.len++] = c;
+ else b.over = true;
+}
+static void bleFeed(char c) { bleFeedSrc(AUTH_SER, c); }   // سریال
+#if ENABLE_BLE
+#define BLE_SECURE 1   // 1 = جفت‌سازی با رمز عددی روی OLED و رمزنگاری اتصال (اگر کامپایل مشکل داد 0 کنید)
+#define NUS_SVC "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
+#define NUS_RX  "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
+#define NUS_TX  "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
+static BLECharacteristic *bleTx = nullptr;
+static BLEServer *bleServer = nullptr;
+static char txq[4096];
+static volatile uint16_t txH = 0, txT = 0;
+class BleSrvCb : public BLEServerCallbacks {
+ void onConnect(BLEServer *) override { bleConnected = true; bleConnAt = millis(); bleAuthedOnce = false; authClear(AUTH_BLE); stOn = false; bleLostEvent = false; }
+ void onDisconnect(BLEServer *) override {
+  bleConnected = false; bleNeedAdv = true; bleDiscAt = millis(); bleLostEvent = true; authClear(AUTH_BLE); stOn = false;
+  lbuf[AUTH_BLE].len = 0; lbuf[AUTH_BLE].over = false; blePassKey = 0;
+ }
+};
+class BleRxCb : public BLECharacteristicCallbacks {
+ void onWrite(BLECharacteristic *c) override {
+  auto v = c->getValue();
+  for (size_t i = 0; i < v.length(); i++) bleFeedSrc(AUTH_BLE, (char)v[i]);
+ }
+};
+#if BLE_SECURE
+class BleSecCb : public BLESecurityCallbacks {
+ uint32_t onPassKeyRequest() override { return 0; }
+ void onPassKeyNotify(uint32_t pk) override { blePassKey = pk; blePassAt = millis(); dirty = true; }
+ bool onConfirmPIN(uint32_t) override { return true; }
+ bool onSecurityRequest() override { return true; }
+ void onAuthenticationComplete(esp_ble_auth_cmpl_t) override { blePassKey = 0; dirty = true; }
+};
+#endif
+void bleInit() {
+ BLEDevice::init("INJ-WASH");
+#if BLE_SECURE
+ BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT_MITM);
+ BLEDevice::setSecurityCallbacks(new BleSecCb());
+#endif
+ bleServer = BLEDevice::createServer();
+ bleServer->setCallbacks(new BleSrvCb());
+ BLEService *svc = bleServer->createService(NUS_SVC);
+ bleTx = svc->createCharacteristic(NUS_TX, BLECharacteristic::PROPERTY_NOTIFY);
+ bleTx->addDescriptor(new BLE2902());
+ BLECharacteristic *rx = svc->createCharacteristic(NUS_RX, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+ rx->setCallbacks(new BleRxCb());
+#if BLE_SECURE
+ rx->setAccessPermissions(ESP_GATT_PERM_WRITE_ENCRYPTED);
+ BLESecurity *sec = new BLESecurity();
+ sec->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);
+ sec->setCapability(ESP_IO_CAP_OUT);              // دستگاه رمز 6 رقمی را روی OLED نشان می‌دهد، گوشی وارد می‌کند
+ sec->setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
+#endif
+ svc->start();
+ BLEAdvertising *adv = BLEDevice::getAdvertising();
+ adv->addServiceUUID(NUS_SVC);
+ adv->setScanResponse(true);
+ BLEDevice::startAdvertising();
+}
+static uint16_t txFree() { return (uint16_t)((txT - txH - 1 + sizeof(txq)) % sizeof(txq)); }
+// هر بار حداکثر یک تکه‌ی 20 بایتی (بدون delay داخل حلقه‌ی اصلی)
+static void bleTxService() {
+ static uint32_t last = 0;
+ if (!bleConnected || !bleTx) { txT = txH; return; }
+ if (txT == txH || millis() - last < 6) return;
+ last = millis();
+ uint8_t buf[20]; size_t m = 0;
+ while (m < 20 && txT != txH) { buf[m++] = (uint8_t)txq[txT]; txT = (uint16_t)((txT + 1) % sizeof(txq)); }
+ bleTx->setValue(buf, m);
+ bleTx->notify();
+}
+void bleSend(const char *s) {
+ if (!bleConnected || !bleTx) return;
+ size_t n = strlen(s);
+ bool tele = (s[0] == 'T' && s[1] == ',') || !strncmp(s, "ST,", 3) || !strncmp(s, "CS,", 3) || !strncmp(s, "LK,", 3) || !strncmp(s, "QC,", 3);
+ uint32_t t0 = millis();
+ while (txFree() < n) {                     // پر شدن صف: تله‌متری دور ریخته می‌شود، پاسخ‌ها منتظر می‌مانند (با ادامه‌ی ایمنی پمپ)
+  if (tele || millis() - t0 > 2000) return;
+  bleTxService(); pumpTick(); delay(1);
+ }
+ for (size_t i = 0; i < n; i++) { txq[txH] = s[i]; txH = (uint16_t)((txH + 1) % sizeof(txq)); }
+}
+#else
+void bleInit() {}
+static void bleTxService() {}
+void bleSend(const char *s) { Serial.print(s); }   // بدون BLE: پاسخ‌ها روی سریال
+#endif
+bool linkUp() { return bleConnected || serialLink; }
+void bleSendf(const char *fmt, ...) {
+ if (!linkUp()) return;
+ char b[160];
+ va_list ap; va_start(ap, fmt);
+ vsnprintf(b, sizeof(b) - 2, fmt, ap);
+ va_end(ap);
+ strcat(b, "\n");
+ bleSend(b);
+ if (ENABLE_BLE && serialLink) Serial.print(b);
+}
+void sendRes(uint8_t phase, uint8_t mask) {
+ bleSendf("RES,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", phase, mask,
+  resTenths[0], resTenths[1], resTenths[2], resTenths[3],
+  resStatus[0], resStatus[1], resStatus[2], resStatus[3]);
+}
+// ---- توقف اضطراری (دمای بالا): همه‌چیز متوقف می‌شود و تا خنک‌شدن تست جدید شروع نمی‌شود
+void emergencyStop() {
+ beep(900, 200);
+ if (calSessActive()) calSessStop();
+ if (screen == SCR_UMAX) umaxEnd(false);
+ else if (screen == SCR_QC) qcEnd();
+ else if (screen == SCR_LEAKT) lkEnd();
+ else if (screen == SCR_RUN) finishTest(false, millis() - testStart);
+ else if (screen == SCR_PAUSE) finishTest(false, lastEl);
+ injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false;
+}
+// ---- سیاست قطع ارتباط: برنامه‌های زمان‌دار ادامه می‌دهند؛ LIVE ، چک سریع و کالیبراسیون (فرمان از گوشی) متوقف یا ایمن می‌شوند
+static void linkLossTick() {
+ if (!bleLostEvent) return;
+ bleLostEvent = false;
+ if (calSessActive() && cs.src == 1) calPause();
+ if (screen == SCR_QC) qcEnd();
+ if (screen == SCR_RUN && curTest == TST_LIVE) finishTest(false, millis() - testStart);
+}
+void bleProcess() {
+ while (bleErrLong) { bleErrLong--; bleSendf("ERR,LONG"); }
+ while (bleErrFull) { bleErrFull--; bleSendf("ERR,QFULL"); }
+ for (uint8_t k = 0; k < 2 && bleQT != bleQH; k++) {   // حداکثر 2 فرمان در هر دور حلقه
+  char tmp[96]; uint8_t src;
+  portENTER_CRITICAL(&bleMux);
+  strcpy(tmp, bleQ[bleQT].s); src = bleQ[bleQT].src;
+  bleQT = (bleQT + 1) % 16;
+  portEXIT_CRITICAL(&bleMux);
+  cmdSrc = src;
+  bleCmd(tmp);
+ }
+ linkLossTick();
+}
+void serialPoll() {
+ while (Serial.available()) {
+  char c = (char)Serial.read();
+  if (!serialLink) { serialLink = true; if (!bleConnected) telOn = false; }   // از سریال: تله‌متری پیش‌فرض خاموش (TEL,1 روشن می‌کند)
+  bleFeedSrc(AUTH_SER, c);
+ }
+}
+static bool calIdle();
+static bool idleScr() { return screen == SCR_MAIN || screen == SCR_DONE || screen == SCR_CONFIRM; }
+static int8_t testByName(const char *s) {
+ if (!strcmp(s, "FULL"))    return TST_FULL;
+ if (!strcmp(s, "SWEEP"))   return TST_SWEEP;
+ if (!strcmp(s, "LEAK"))    return TST_LEAK;
+ if (!strcmp(s, "CLEAN"))   return TST_CLEAN;
+ if (!strcmp(s, "MANUAL"))  return TST_MANUAL;
+ if (!strcmp(s, "CUSTOM1")) return TST_CUSTOM;
+ if (!strcmp(s, "CUSTOM2")) return TST_CUSTOM2;
+ if (!strcmp(s, "ULTRA"))   return TST_ULTRA;
+ if (!strcmp(s, "SINGLE"))  return TST_SINGLE;
+ if (!strcmp(s, "LIVE"))    return TST_LIVE;
+ return -1;
+}
+static bool bleSetKey(const char *k, long v) {
+ if      (!strcmp(k, "cyl"))    cfg.cyl = constrain(v, 1, 4);
+ else if (!strcmp(k, "time"))   cfg.timeSec = constrain(v, 10, 600);
+ else if (!strcmp(k, "mrpm"))   man.rpm = constrain(v, 300, 6500);
+ else if (!strcmp(k, "mpulse")) man.pulse = constrain(v, 500, 20000);
+ else if (!strcmp(k, "mtime"))  man.timeSec = constrain(v, 10, 900);
+ else if (!strcmp(k, "sinj"))   sg.inj = constrain(v, 1, cfg.cyl);
+ else if (!strcmp(k, "srpm"))   sg.rpm = constrain(v, 300, 6500);
+ else if (!strcmp(k, "spulse")) sg.pulse = constrain(v, 500, 20000);
+ else if (!strcmp(k, "stime"))  sg.sec = constrain(v, 10, 900);
+ else if (!strcmp(k, "lrpm"))   live.rpm = constrain(v, 300, 6500);
+ else if (!strcmp(k, "lpulse")) live.pulse = constrain(v, 500, 20000);
+ else if (!strcmp(k, "lsec"))   live.sec = constrain(v, 10, 3600);
+ else if (!strcmp(k, "utime"))  ultraSec = constrain(v, 10, 1800);
+ else return false;
+ cfgPending = true; cfgPendingAt = millis();   // ذخیره‌ی با تأخیر 2 ثانیه (جلوگیری از فرسودگی فلش)
+ dirty = true;
+ return true;
+}
+static bool calIdle() { return idleScr() || (screen == SCR_CAL && calStage == 0); }
+// ---- وضعیت زنده برای گوشی (هر 500 میلی‌ثانیه، بعد از WATCH,1)
+static void sendStatus() {
+ uint8_t lvlNow = authLevel(AUTH_BLE); if (!lvlNow) lvlNow = authLevel(AUTH_SER);
+ uint8_t fl = (tempOk ? 1 : 0) | (voltOk ? 2 : 0) | (pumpCtl ? 4 : 0) | (tblOk ? 8 : 0) | (lvlNow >= 1 ? 16 : 0) | (lvlNow >= 2 ? 128 : 0) | (cs.paused ? 32 : 0) | (pinIsSet() ? 64 : 0);
+ bleSendf("ST,%d,%d,%u,%u,%u,%u,%u", (int)(supplyV * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(pumpCur * 10.0f + 0.5f), (unsigned)(pumpQ * 10.0f + 0.5f), alarmFlags, fl, screen);
+ if (calSessActive()) {
+  const CalStepDef &s = calSteps[calMapped()];
+  float q = calStepQ(s, supplyV);
+  bleSendf("CS,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u", cs.mode, cs.idx, calLimit(), s.rpm, s.pulse, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f),
+   (unsigned)calStabSec(), calWarnMask(), (int)cs.lastDir, cs.paused ? 1 : 0, cs.gn, (calIsDone(calMapped()) ? 1 : 0));
+ }
+ if (lk.st) bleSendf("LK,%u,%u,%d,%d,%d", lk.st, (unsigned)lkRemainSec(), (int)lk.p1, (int)lk.p2, lk.pass ? 1 : 0);
+ if (qc.st) bleSendf("QC,%u,%d,%u,%d,%d", qc.st, (int)qc.reading, (unsigned)cset.pTarget, (int)qc.diff, qc.bad ? 1 : 0);
+}
+static void sendCset() {
+ bleSendf("CSET,%d,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u", (int)(cset.qs * 10.0f + 0.5f), cset.dead[0], cset.dead[1], cset.dead[2], cset.dead[3], cset.dead[4],
+  (int)(cset.vref * 10.0f + 0.5f), (int)(cset.tref * 10.0f + 0.5f), (int)(cset.vk * 1000.0f + 0.5f), (int)(cset.tmax * 10.0f + 0.5f),
+  (int)(cset.pctMax * 10.0f + 0.5f), (int)(cset.pctMinStart * 10.0f + 0.5f), cset.deadheadSec, cset.pTarget, cset.qcTol, cset.leakLimit, cset.smooth, cset.qcStep);
+}
+// سطح دسترسی هر فرمان: 0 = بدون رمز، 1 = اپراتور (یا تکنسین)، 2 = فقط تکنسین (پیش‌فرض برای هر فرمان ناشناخته یا حساس)
+static uint8_t cmdLevel(const char *c) {
+ static const char *const l0[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STOP", "LEAKX", "PINSET"};
+ static const char *const l1[] = {"STATUS", "TEL", "WATCH", "GETCFG", "SENS", "START", "LIVE", "NEXT", "DIRTY", "PUMPOFS", "SET", "OK", "BACK", "HB", "ACK", "LEAKGO", "LEAKP1", "LEAKP2", "LEAKOK", "RESYES", "RESNO"};
+ for (size_t i = 0; i < sizeof(l0) / sizeof(l0[0]); i++) if (!strcmp(c, l0[i])) return 0;
+ for (size_t i = 0; i < sizeof(l1) / sizeof(l1[0]); i++) if (!strcmp(c, l1[i])) return 1;
+ return 2;
+}
+static bool isNum(const char *s) {
+ if (*s == '-' || *s == '+') s++;
+ if (!*s) return false;
+ for (; *s; s++) if (*s < '0' || *s > '9') return false;
+ return true;
+}
+void bleCmd(char *line) {
+ char *t[24];
+ int n = 0;
+ for (char *s = strtok(line, ","); s && n < 24; s = strtok(NULL, ",")) t[n++] = s;
+ if (!n) return;
+ for (char *p = t[0]; *p; p++) *p = toupper(*p);
+ auto L = [&](int i) -> long { return i < n ? atol(t[i]) : 0L; };
+ const char *c = t[0];
+ uint8_t who = cmdSrc;
+ uint8_t need = cmdLevel(c);
+ if (resBusy) {   // تست مقاومت منتظر جواب/در حال اجراست: فقط فرمان‌های بی‌خطر
+  static const char *const okBusy[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STOP", "RESYES", "RESNO", "STATUS", "TEL", "WATCH", "HB"};
+  bool allowed = false;
+  for (size_t i = 0; i < sizeof(okBusy) / sizeof(okBusy[0]); i++) if (!strcmp(c, okBusy[i])) allowed = true;
+  if (!allowed) { bleSendf("ERR,BUSY"); return; }
+ }
+ if (need > 0) {
+  if (!authOk(who, need)) { bleSendf(authLevel(who) ? "ERR,PERM" : "ERR,AUTH"); return; }
+  authTouch(who);
+ }
+ {  // اعتبارسنجی عددی: غیر از فرمان‌هایی که آرگومان متنی دارند، همه‌ی آرگومان‌ها باید عدد باشند
+  static const char *const txt[] = {"AUTH", "PINSET", "PINCHG", "OPPIN", "START", "SET"};
+  bool isTxt = false;
+  for (size_t i = 0; i < sizeof(txt) / sizeof(txt[0]); i++) if (!strcmp(c, txt[i])) isTxt = true;
+  bool bad = false;
+  if (!isTxt) { for (int i = 1; i < n; i++) if (!isNum(t[i])) bad = true; }
+  else if (!strcmp(c, "SET") && n >= 3 && !isNum(t[2])) bad = true;
+  if (bad) { bleSendf("ERR,ARG"); return; }
+ }
+ if (!strcmp(c, "PING")) bleSendf("PONG");
+ else if (!strcmp(c, "HELLO")) bleSendf("HI,%s,%u,%u,%u,%u,%u", FW_VER, cfg.cyl, pinIsSet(AUTH_TECH) ? 1 : 0, authLevel(who), pinIsSet(AUTH_OP) ? 1 : 0, PROTO_VER);
+ else if (!strcmp(c, "AUTH") && n >= 2) {
+  if (!pinIsSet(AUTH_TECH)) { bleSendf("ERR,NOPIN"); return; }
+  uint8_t lv = 0, r = pinTry(t[1], &lv);
+  if (r == 0) { authGrant(who, lv); if (who == AUTH_BLE) bleAuthedOnce = true; bleSendf("OK,AUTH,%u", lv); }
+  else if (r == 2) bleSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
+  else bleSendf("ERR,PIN");
+ }
+ else if (!strcmp(c, "PINSET")) { bleSendf("ERR,LOCAL"); }   // رمز تکنسین فقط روی خود دستگاه تعیین می‌شود (تنظیمات ← کالیبراسیون)
+ else if (!strcmp(c, "PINCHG") && n >= 3) {   // تغییر رمز تکنسین (حداقل 6 رقم)
+  uint8_t lv = 0, r = pinTry(t[1], &lv);
+  if (r == 2) bleSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
+  else if (r != 0 || lv != AUTH_TECH) bleSendf("ERR,PIN");
+  else if (pinStore(t[2], AUTH_TECH)) bleSendf("OK"); else bleSendf("ERR,FMT");
+ }
+ else if (!strcmp(c, "OPPIN") && n >= 2) { bleSendf(pinStore(t[1], AUTH_OP) ? "OK" : "ERR,FMT"); }   // رمز اپراتور (4 تا 6 رقم)
+ else if (!strcmp(c, "OPPINCLR")) { pinClearOp(); bleSendf("OK"); }
+ else if (!strcmp(c, "LOGOUT")) { authClear(who); bleSendf("OK"); }
+ else if (!strcmp(c, "WATCH") && n >= 2) { stOn = atoi(t[1]) != 0; bleSendf("OK"); }
+ else if (!strcmp(c, "STATUS")) sendStatus();
+ else if (!strcmp(c, "HB")) { phoneHbAt = millis(); }
+ else if (!strcmp(c, "ACK")) { bleSendf(alarmAckOver() ? "OK" : "ERR,HOT"); }
+ else if (!strcmp(c, "GETCFG")) {
+  bleSendf("CFG,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", cfg.cyl, cfg.timeSec, man.rpm, man.pulse, man.timeSec,
+   sg.inj, sg.rpm, sg.pulse, sg.sec, live.rpm, live.pulse, live.sec, ultraSec, pumpCtl ? 1 : 0);
+ }
+ else if (!strcmp(c, "SET") && n >= 3) { bleSendf(bleSetKey(t[1], atol(t[2])) ? "OK" : "ERR,KEY"); }
+ else if (!strcmp(c, "START") && n >= 2) {
+  if (alarmOverLatch) { bleSendf("ERR,HOT"); return; }
+  for (char *p = t[1]; *p; p++) *p = toupper(*p);
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!strcmp(t[1], "UMAX")) { bleSendf("OK"); umaxBegin(); }
+  else if (!strcmp(t[1], "RES")) {
+   bleSendf("OK");
+   if (runResistance()) { resFromWash = false; gotoScreen(SCR_RES, 1); } else gotoScreen(SCR_MAIN, -1);
+  } else {
+   int8_t tt = testByName(t[1]);
+   if (tt < 0) { bleSendf("ERR,TEST"); return; }
+   curTest = tt;
+   if (sg.inj > cfg.cyl) sg.inj = cfg.cyl;
+   bleSendf("OK");
+   beginTest();
+  }
+ }
+ else if (!strcmp(c, "STOP")) {   // توقف کامل از هر حالت
+  resAbort = true; resAns = 2;
+  if (screen == SCR_RES) { resFromWash = false; gotoScreen(SCR_MAIN, -1); }
+  else if (screen == SCR_UMAX) umaxEnd(false);
+  else if (screen == SCR_CAL && calSessActive()) calSessStop();
+  else if (screen == SCR_QC) qcEnd();
+  else if (screen == SCR_LEAKT) lkEnd();
+  else if (screen == SCR_RUN) finishTest(false, millis() - testStart);
+  else if (screen == SCR_PAUSE) finishTest(false, lastEl);
+  injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false;
+  bleSendf("OK");
+ }
+ else if (!strcmp(c, "LIVE") && n >= 3) {
+  long r = atol(t[1]), p = atol(t[2]);
+  if (screen == SCR_RUN && curTest == TST_LIVE) { live.rpm = constrain(r, 300, 6500); live.pulse = constrain(p, 500, 20000); lastSig = 0xFFFFFFFF; }
+  else if (screen == SCR_RUN && curTest == TST_MANUAL) { man.rpm = constrain(r, 300, 6500); man.pulse = constrain(p, 500, 20000); lastSig = 0xFFFFFFFF; }
+  else { bleSendf("ERR,NOTRUN"); return; }
+  bleSendf("OK");
+ }
+ else if (!strcmp(c, "NEXT")) { if (screen == SCR_UMAX) { umNext = true; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "DIRTY") && n >= 2) {
+  if (screen == SCR_UMAX && umPhase == UP_ASK) { umDirty = (uint8_t)atoi(t[1]) & 0x0F; umGotDirty = true; bleSendf("OK"); }
+  else bleSendf("ERR,NOTRUN");
+ }
+ else if (!strcmp(c, "PUMPOFS") && n >= 2) {
+  if ((screen == SCR_RUN || screen == SCR_UMAX) && !pumpOfsLock) { pumpOfs = (int8_t)constrain(atoi(t[1]), -(int)PUMP_OFS_MAX, (int)PUMP_OFS_MAX); lastSig = 0xFFFFFFFF; bleSendf("OK"); }
+  else bleSendf("ERR,NOTRUN");
+ }
+ else if (!strcmp(c, "SENS")) {
+  bleSendf("SENS,%d,%u,%u,%d,%u", (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (unsigned)(pumpCur * 10.0f + 0.5f), (int)pumpOfs, (tblOk ? 3 : 0) | (pumpCtl ? 4 : 0));
+ }
+ else if (!strcmp(c, "TEL") && n >= 2) { telOn = atoi(t[1]) != 0; bleSendf("OK"); }
+ else if (!strcmp(c, "PUMPCTL") && n >= 2) {
+  if (!calIdle()) bleSendf("ERR,BUSY"); else { pumpCtl = atoi(t[1]) != 0; saveCfg(); dirty = true; bleSendf("OK"); }
+ }
+ // ---------- تنظیمات کالیبراسیون
+ else if (!strcmp(c, "GETCS")) sendCset();
+ else if (!strcmp(c, "SETCS") && n >= 19) {
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  cset.qs = L(1) / 10.0f;
+  for (int i = 0; i < 5; i++) cset.dead[i] = (uint16_t)constrain(L(2 + i), 0, 60000);
+  cset.vref = L(7) / 10.0f; cset.tref = L(8) / 10.0f; cset.vk = L(9) / 1000.0f; cset.tmax = L(10) / 10.0f;
+  cset.pctMax = L(11) / 10.0f; cset.pctMinStart = L(12) / 10.0f; cset.deadheadSec = (uint16_t)constrain(L(13), 0, 60000);
+  cset.pTarget = (uint16_t)constrain(L(14), 0, 60000); cset.qcTol = (uint16_t)constrain(L(15), 0, 60000); cset.leakLimit = (uint16_t)constrain(L(16), 0, 60000);
+  cset.smooth = L(17) ? 1 : 0; cset.qcStep = (uint8_t)constrain(L(18), 0, 255);
+  calSaveSet(); calRebuildTable(); bleSendf("OK"); sendCset();
+ }
+ else if (!strcmp(c, "VCAL") && n >= 2) {   // ولتاژ واقعی با مولتی‌متر (×100) → ضریب ADC
+  float meas = L(1) / 100.0f, raw = supplyV / cset.vk;
+  if (meas < 5.0f || meas > 20.0f || raw < 1.0f) bleSendf("ERR,RANGE");
+  else { cset.vk = constrain(meas / raw, 0.5f, 2.0f); calSaveSet(); bleSendf("OK,%d", (int)(cset.vk * 1000.0f + 0.5f)); }
+ }
+ // ---------- جلسه‌ی کالیبراسیون
+ else if (!strcmp(c, "CALSTART")) {
+  if (!(calIdle() || calSessActive())) { bleSendf("ERR,BUSY"); return; }
+  if (calSessActive()) calSessStop();
+  bleSendf(calSessBegin(CM_MAIN, n >= 2 ? (uint8_t)L(1) : calCur, 0, 0, 1) ? "OK" : "ERR,NA");
+ }
+ else if (!strcmp(c, "CALGRID") && n >= 3) {
+  if (!(calIdle() || calSessActive())) { bleSendf("ERR,BUSY"); return; }
+  if (calSessActive()) calSessStop();
+  bleSendf(calSessBegin(CM_GRID, 0, (uint8_t)L(1), (uint8_t)L(2), 1) ? "OK" : "ERR,NA");
+ }
+ else if (!strcmp(c, "CALSTOP")) { if (calSessActive()) calSessStop(); bleSendf("OK"); }
+ else if (!strcmp(c, "CALNEXT"))   bleSendf(calNext(1) ? "OK" : "ERR,NA");
+ else if (!strcmp(c, "CALPREV"))   bleSendf(calPrev(1) ? "OK" : "ERR,NA");
+ else if (!strcmp(c, "CALREPEAT")) bleSendf(calRepeat(1) ? "OK" : "ERR,NA");
+ else if (!strcmp(c, "CALGOTO") && n >= 2) bleSendf(calJump((uint8_t)L(1), 1) ? "OK" : "ERR,NA");
+ else if ((!strcmp(c, "CALPCT") || !strcmp(c, "CALADJ")) && n >= 2) {
+  if (!calSessActive()) { bleSendf("ERR,NOTRUN"); return; }
+  if (cs.paused) { bleSendf("ERR,PAUSED"); return; }   // ادامه فقط با CALREPEAT
+  if (!strcmp(c, "CALPCT")) calSetAbs(L(1) / 10.0f, 1); else calAdjust(L(1) / 10.0f, 1);   // CALADJ: ±5 = گام ریز 0.5٪ ، ±50 = گام درشت 5٪
+  phoneHbAt = millis(); bleSendf("OK");
+ }
+ else if (!strcmp(c, "CALREC")) {
+  uint8_t rc = calRecord(n >= 2 && L(1) != 0);
+  if (rc == RC_OK) bleSendf("OK"); else bleSendf("ERR,REC,%u", rc);
+ }
+ // ---------- نقاط
+ else if (!strcmp(c, "PTS")) {
+  for (uint8_t i = 0; i < calN; i++) bleSendf("PT,%u,%ld,%ld,%u,%u,%u,%u", i, lroundf(calPts[i].q * 100.0f), lroundf(calPts[i].pct * 100.0f), calPts[i].v10, calPts[i].step, calPts[i].w, calPts[i].n);
+  bleSendf("PTS_END,%u", calN);
+ }
+ else if (!strcmp(c, "TBLGET")) {
+  if (!tblOk) { bleSendf("TBL_END,0,0"); return; }
+  for (int i = 0; i < 64; i++) { int k = i * (TBL_N - 1) / 63; float q = tblQ0 + (tblQ1 - tblQ0) * k / (float)(TBL_N - 1); bleSendf("TB,%d,%ld,%ld", i, lroundf(q * 100.0f), lroundf(tblPct[k] * 100.0f)); }
+  bleSendf("TBL_END,64,1");
+ }
+ else if (!strcmp(c, "PTADD") && n >= 3) {   // PTADD,q×100,pct×100[,v10[,bulk]]
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  float q = L(1) / 100.0f, p = L(2) / 100.0f;
+  if (q < 0 || q > 5000 || p < 0 || p > 100) { bleSendf("ERR,RANGE"); return; }
+  if (!calAddPoint(q, p, (uint8_t)(n >= 4 ? L(3) : 0), 255)) { bleSendf("ERR,FULL"); return; }
+  if (!(n >= 5 && L(4))) { calRebuildTable(); calSavePts(); }
+  bleSendf("OK");
+ }
+ else if (!strcmp(c, "PTSET") && n >= 4) {
+  int i = (int)L(1);
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (i < 0 || i >= calN) { bleSendf("ERR,RANGE"); return; }
+  calPts[i].q = L(2) / 100.0f; calPts[i].pct = constrain(L(3) / 100.0f, 0.0f, 100.0f); calPts[i].w = 1; calPts[i].step = 255;
+  calCommitPoints(); bleSendf("OK");
+ }
+ else if (!strcmp(c, "PTDEL") && n >= 2) {
+  int i = (int)L(1);
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (i < 0 || i >= calN) { bleSendf("ERR,RANGE"); return; }
+  calDelPoint((uint8_t)i); calCommitPoints(); bleSendf("OK");
+ }
+ else if (!strcmp(c, "PTCLR")) {
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  calN = 0; memset(calDone, 0, sizeof(calDone)); calCommitPoints(); calSaveSteps(); bleSendf("OK");
+ }
+ else if (!strcmp(c, "CALFIN")) {
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  calNormalize(); calRebuildTable(); calSavePts(); calSaveSteps(); calSaveGrid(); bleSendf("OK");
+ }
+ // ---------- مرحله‌ها
+ else if (!strcmp(c, "STP")) {
+  for (uint8_t i = 0; i < calNSteps; i++) bleSendf("SP,%u,%u,%u,%u,%u", i, calSteps[i].rpm, calSteps[i].pulse, calSteps[i].mask, calIsDone(i) ? 1 : 0);
+  bleSendf("STP_END,%u,%u", calNSteps, calCur);
+ }
+ else if (!strcmp(c, "STPSET") && n >= 5) {
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (calStepSet((uint8_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint8_t)L(4))) { calSaveSteps(); bleSendf("OK"); } else bleSendf("ERR,RANGE");
+ }
+ else if (!strcmp(c, "STPADD") && n >= 4) {
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (calStepAdd((uint16_t)L(1), (uint16_t)L(2), (uint8_t)L(3))) { if (!(n >= 5 && L(4))) calSaveSteps(); bleSendf("OK"); } else bleSendf("ERR,FULL");
+ }
+ else if (!strcmp(c, "STPDEL") && n >= 2) {
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (calStepDel((uint8_t)L(1))) { calSaveSteps(); calSavePts(); calRebuildTable(); bleSendf("OK"); } else bleSendf("ERR,RANGE");
+ }
+ else if (!strcmp(c, "STPGEN") && n >= 6) {   // STPGEN,pulseMin,pulseMax,rpmMin,rpmMax,تعداد گام
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (L(1) < 500 || L(2) > 20000 || L(1) >= L(2) || L(3) < 300 || L(4) > 6500 || L(3) > L(4) || L(5) < 2 || L(5) > CAL_MAXSTEPS - 1) { bleSendf("ERR,RANGE"); return; }
+  calAutoGen((uint16_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint16_t)L(4), (uint8_t)L(5));
+  for (uint8_t i = 0; i < calN; i++) calPts[i].step = 255;
+  calSaveSteps(); calSavePts(); bleSendf("OK,%u", calNSteps);
+ }
+ // ---------- جدول ضریب ولتاژ × دما
+ else if (!strcmp(c, "GRID")) {
+  bleSendf("GA,%d,%d,%d,%d,%d,%d", (int)lroundf(grid.vAx[0] * 10), (int)lroundf(grid.vAx[1] * 10), (int)lroundf(grid.vAx[2] * 10), (int)lroundf(grid.tAx[0] * 10), (int)lroundf(grid.tAx[1] * 10), (int)lroundf(grid.tAx[2] * 10));
+  for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) bleSendf("GF,%d,%d,%ld,%d", i, j, lroundf(grid.f[i][j] * 1000.0f), (grid.filled >> (i * 3 + j)) & 1);
+  bleSendf("GRID_END");
+ }
+ else if (!strcmp(c, "GRIDSET") && n >= 4) {
+  int i = (int)L(1), j = (int)L(2);
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (i < 0 || i > 2 || j < 0 || j > 2 || L(3) < 500 || L(3) > 1500) { bleSendf("ERR,RANGE"); return; }
+  grid.f[i][j] = L(3) / 1000.0f; grid.filled |= (uint16_t)(1 << (i * 3 + j)); calSaveGrid(); bleSendf("OK");
+ }
+ else if (!strcmp(c, "GRIDAX") && n >= 7) {
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  float v[3] = {L(1) / 10.0f, L(2) / 10.0f, L(3) / 10.0f}, tt[3] = {L(4) / 10.0f, L(5) / 10.0f, L(6) / 10.0f};
+  if (!(v[0] < v[1] && v[1] < v[2] && tt[0] < tt[1] && tt[1] < tt[2]) || v[0] < 5 || v[2] > 20 || tt[0] < -20 || tt[2] > 100) { bleSendf("ERR,RANGE"); return; }
+  for (int i = 0; i < 3; i++) { grid.vAx[i] = v[i]; grid.tAx[i] = tt[i]; }
+  calSaveGrid(); bleSendf("OK");
+ }
+ else if (!strcmp(c, "CALFAC")) {   // تنظیمات کارخانه: فقط بعد از ورود با رمز
+  if (!calIdle()) bleSendf("ERR,BUSY"); else { calFactoryReset(); bleSendf("OK"); }
+ }
+ // ---------- تست افت فشار و چک سریع
+ else if (!strcmp(c, "LEAKGO")) {
+  if (screen == SCR_RUN && curTest == TST_LEAK) { stopAll(); lkBegin(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN");
+ }
+ else if (!strcmp(c, "LEAKP1") && n >= 2) { if (screen == SCR_LEAKT && lk.st == LK_TIMER) { lkSetP1((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKP2") && n >= 2) { if (screen == SCR_LEAKT && lk.st == LK_P2) { lkSetP2((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_LEAKT) { lkOk(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKX")) { if (screen == SCR_LEAKT) lkEnd(); bleSendf("OK"); }
+ else if (!strcmp(c, "QCSTART")) { if (!calIdle()) bleSendf("ERR,BUSY"); else bleSendf(qcBegin() ? "OK" : "ERR,NOCAL"); }
+ else if (!strcmp(c, "QCP") && n >= 2) { if (screen == SCR_QC) { qcSetReading((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "OK") || !strcmp(c, "BACK")) {   // مثل دکمه‌ی دستگاه، فقط در صفحه‌های تست/نتیجه (نه منو، تنظیمات، رمز، کارخانه)
+  const uint16_t okScreens = (uint16_t)((1u << SCR_CONFIRM) | (1u << SCR_RES) | (1u << SCR_RUN) | (1u << SCR_PAUSE) | (1u << SCR_DONE) | (1u << SCR_UMAX) | (1u << SCR_QC) | (1u << SCR_LEAKT));
+  if (!((okScreens >> screen) & 1)) { bleSendf("ERR,SCREEN"); return; }
+  if (c[0] == 'O') blePressOK = true; else blePressBack = true;
+  bleSendf("OK");
+ }
+ else if (!strcmp(c, "RESYES") || !strcmp(c, "RESNO")) { if (resBusy) { resAns = (c[3] == 'Y') ? 1 : 2; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else bleSendf("ERR,CMD");
+}
+void bleTick() {
+ bleTxService();
+#if ENABLE_BLE
+ if (bleNeedAdv && millis() - bleDiscAt > 500) { bleNeedAdv = false; BLEDevice::startAdvertising(); }
+ // اتصال بی‌رمز: بعد از 30 ثانیه قطع می‌شود (جلوگیری از اشغال‌کردن تنها اتصال)
+ if (bleConnected && !bleAuthedOnce && bleServer && millis() - bleConnAt > UNAUTH_CONN_MS) { bleServer->disconnect(bleServer->getConnId()); bleConnAt = millis(); }
+#endif
+ if (!linkUp()) return;
+ if (!authOk(AUTH_BLE, 1) && !authOk(AUTH_SER, 1)) return;   // تله‌متری فقط برای نشست واردشده
+ uint32_t now = millis();
+ static uint32_t stLast = 0;
+ if (stOn && now - stLast >= 500) { stLast = now; sendStatus(); }
+ if (!telOn || now - telLastSend < 300) return;
+ telLastSend = now;
+ bool inj = (screen == SCR_RUN || screen == SCR_UMAX) && injOn;
+ bleSendf("T,%u,%u,%u,%lu,%lu,%lu,%u,%u,%d,%d,%u", screen, curTest, umPhase,
+  (unsigned long)(inj ? g_rpm : 0), (unsigned long)(inj ? g_pulseUs : 0), (unsigned long)telRemain, g_mask,
+  (unsigned)(pumpCur * 10.0f + 0.5f), (int)pumpOfs, (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f));
+}
