@@ -638,7 +638,7 @@ static bool coilPulseStage(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
  bool aborted = false;
  while (millis() - t0 < COIL_TEST_STAGE_MS) {
   pumpTick(); serialPoll(); bleProcess(); bleTick();
-  if (injRmtFault || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { aborted = true; break; }
+  if (injRmtFault || !g_run || !injOn || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { aborted = true; break; }
   bool back = btnPressed(btnBack) || blePressBack; blePressBack = false;
   if (back) { aborted = true; break; }
   if (millis() - lastDraw >= 120) {
