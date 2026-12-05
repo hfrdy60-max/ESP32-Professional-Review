@@ -50,6 +50,9 @@ const uint16_t RES_CONFIRM_X10 = 170;                // مقاومت بالات�
 const uint8_t  PIN_MIN_TECH = 6, PIN_MIN_OP = 4;     // حداقل طول رمز تکنسین / اپراتور
 const uint8_t  PROTO_VER = 2;                        // نسخه‌ی پروتکل فرمان‌ها
 const uint32_t LEAK_HOLD_MS = 10000;                 // تست افت فشار: 10 ثانیه
+const uint16_t LEAK_TARGET_X100 = 500;               // فشار مرجع تست نشتی: 5.00 bar
+const uint32_t TEST_PREP_PUMP_MS = 1000;             // پمپ یک ثانیه پیش از بازکردن انژکتورها روشن می‌شود
+const uint32_t TEST_PREP_OPEN_MS = 2000;             // بازماندن پیوسته‌ی انژکتورهای مجاز برای تخلیه هوا
 // ---- پمپ
 const uint32_t PUMP_PWM_HZ   = 20000;
 const uint8_t  PUMP_PWM_BITS = 10;
@@ -63,7 +66,7 @@ const int8_t   PUMP_OFS_MAX  = 30;
 const int8_t   PUMP_OFS_STEP = 3;         // هر بار فشردن + / - : 3 درصد         // هر بار فشردن + / - : 5 درصد
 const float VSENS_K = (39.0f + 10.0f) / 10.0f; // تقسیم مقاومتی 39K بالا / 10K پایین
 const float V_ASSUMED = 12.0f, V_MIN_VALID = 5.0f;
-enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3 };
+enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3, PM_LEAK5 = 4, PM_LEAKCAL = 5 };
 enum AlarmBit : uint8_t { AL_OVER = 1, AL_SENSOR = 2, AL_DEAD = 4, AL_OOR = 8, AL_NOCAL = 16, AL_PHONE = 32, AL_LOWV = 64 };
 // ---- ساختارهای ذخیره
 struct CalPt      { float q; float pct; uint8_t v10; uint8_t step; uint8_t w; uint8_t n; };   // n = تعداد انژکتور فعال هنگام ثبت (0 = نامشخص/ترکیبی)            // نقطه: مصرف (cc/min) ← توان (%)
