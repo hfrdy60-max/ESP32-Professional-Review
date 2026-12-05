@@ -1105,19 +1105,21 @@ void qcLoop(int d, bool ok, bool back) {
 void drawAlarmOverlay() {
  if (!alarmFlags || (screen == SCR_CAL && calStage == 1)) return;
  if ((animF / 12) % 2 != 0) return;
- const FaImg *w[5]; uint8_t n = 0;
+ const FaImg *w[6]; uint8_t n = 0;
  if (alarmFlags & AL_OVER) w[n++] = &NC_ALM_HOT;
  if (alarmFlags & AL_SENSOR) w[n++] = &NC_ALM_SENS;
  if (alarmFlags & AL_DEAD) w[n++] = &NC_ALM_DEAD;
+ if (alarmFlags & AL_LOWV) w[n++] = &NC_ALM_SENS;
  if (screen == SCR_RUN || screen == SCR_UMAX) { if (alarmFlags & AL_OOR) w[n++] = &NC_W_RANGE; if (alarmFlags & AL_NOCAL) w[n++] = &NC_W_NOCAL; }
  if (!n) return;
  display.fillRect(0, 47, 128, 17, BLACK);
  display.drawFastHLine(0, 47, 128, WHITE);
  drawFaCenter(*w[(animF / 24) % n], 48);
+ if (alarmFlags & AL_LOWV) { display.setTextSize(1); display.setTextColor(WHITE); display.setCursor(2, 56); display.print("LOW V"); }
 }
 void alarmBeepTick() {
  static uint32_t lastB = 0;
- if (!(alarmFlags & (AL_OVER | AL_SENSOR | AL_DEAD))) { lastB = 0; return; }
+ if (!(alarmFlags & (AL_OVER | AL_SENSOR | AL_DEAD | AL_LOWV))) { lastB = 0; return; }
  if (millis() - lastB > 4000) { lastB = millis(); beep(900, 120); }
 }
 
