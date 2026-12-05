@@ -138,6 +138,7 @@ void sendRes(uint8_t phase, uint8_t mask) {
 // ---- توقف اضطراری (دمای بالا): همه‌چیز متوقف می‌شود و تا خنک‌شدن تست جدید شروع نمی‌شود
 void emergencyStop() {
  // خاموش‌سازی سخت‌افزاری باید اولین کار باشد؛ هیچ بوق یا پاک‌سازی UI پیش از آن اجرا نشود.
+ bool prepWasActive = testPrepActive;
  injStop();
  injOn = false;
  pumpHardOff();
@@ -151,7 +152,7 @@ void emergencyStop() {
  else if (screen == SCR_UMAX) umaxEnd(false);
  else if (screen == SCR_QC) qcEnd();
  else if (screen == SCR_LEAKT) lkEnd();
- else if (screen == SCR_RUN) finishTest(false, millis() - testStart);
+ else if (screen == SCR_RUN) finishTest(false, prepWasActive ? 0 : millis() - testStart);
  else if (screen == SCR_PAUSE) finishTest(false, lastEl);
 }
 // ---- سیاست قطع ارتباط گوشی: خروجی‌ها حداکثر 10 ثانیه ادامه می‌دهند؛ اتصال مجدد در این مهلت بدون توقف چرخه پذیرفته می‌شود.
@@ -343,7 +344,7 @@ void bleCmd(char *line) {
   else if (screen == SCR_CAL && calSessActive()) calSessStop();
   else if (screen == SCR_QC) qcEnd();
   else if (screen == SCR_LEAKT) lkEnd();
-  else if (screen == SCR_RUN) finishTest(false, millis() - testStart);
+  else if (screen == SCR_RUN) finishTest(false, testPrepActive ? 0 : millis() - testStart);
   else if (screen == SCR_PAUSE) finishTest(false, lastEl);
   injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false;
   bleSendf("OK");
