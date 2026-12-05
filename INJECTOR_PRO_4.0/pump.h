@@ -7,6 +7,22 @@ volatile uint32_t g_rpm     = 800;
 volatile uint32_t g_pulseUs = 2500;
 volatile uint8_t  g_mask    = 0x0F;
 
+// وضعیت سنسورها و latchهای ایمنی
+float tempC = 25.0f;
+float supplyV = 12.0f;
+bool tempOk = false;
+bool voltOk = false;
+uint8_t tempBad = 0;
+uint32_t tempSampleAt = 0;
+uint32_t ntcFaultAt = 0;
+bool ntcFaultShutdown = false;
+bool voltageLowLatch = false;
+uint32_t voltageLowAt = 0;
+float tHistT[13];
+uint32_t tHistMs[13];
+uint8_t tHistN = 0;
+uint32_t tHistAt = 0;
+
 static rmt_channel_handle_t injRmtChan[4] = {nullptr, nullptr, nullptr, nullptr};
 static rmt_encoder_handle_t injRmtEncoder = nullptr;
 static esp_timer_handle_t injPulseTimers[4] = {nullptr, nullptr, nullptr, nullptr};
