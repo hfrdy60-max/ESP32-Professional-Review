@@ -1005,8 +1005,11 @@ void drawSettings() {
  }
 }
 // تنظیمات کارخانه: نگه داشتن OK به مدت 2 ثانیه کالیبراسیون را پاک می‌کند
+static bool facMessageActive = false;
+static uint32_t facMessageAt = 0;
 void drawFactory() {
  display.clearDisplay();
+ if (facMessageActive) { drawFaCenter(NB_CLRD, 24); return; }
  drawFaCenter(NB_CLRQ, 4);
  drawFaCenter(NB_HOLD, 24);
  display.drawRect(14, 46, 100, 10, WHITE);
@@ -1377,7 +1380,7 @@ void umaxEnd(bool ok) {
  umPhase = UP_OFF;
  bleSendf("UM_END,%u", ok ? 1 : 0);
  doneOk = ok;
- if (ok) { beep(2000, 100); delay(60); beep(2500, 160); } else beep(700, 200);
+ if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
 }
 void drawTestPrep() {
