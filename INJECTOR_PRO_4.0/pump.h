@@ -23,6 +23,11 @@ uint32_t tHistMs[13];
 uint8_t tHistN = 0;
 uint32_t tHistAt = 0;
 
+// اعلان توابعی که پیاده‌سازی آن‌ها در calibration.h قرار دارد
+bool calibrationValid();
+float calcQ(uint32_t rpm, uint32_t pulseUs, uint8_t nAct, float v);
+float calPumpPct(float q, bool leak, bool *oor, bool *have);
+
 static rmt_channel_handle_t injRmtChan[4] = {nullptr, nullptr, nullptr, nullptr};
 static rmt_encoder_handle_t injRmtEncoder = nullptr;
 static esp_timer_handle_t injPulseTimers[4] = {nullptr, nullptr, nullptr, nullptr};
