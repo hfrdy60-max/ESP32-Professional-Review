@@ -240,6 +240,9 @@ void loop() {
   case SCR_LEAKT:
    leakLoop(d, ok, back);
    break;
+  case SCR_COIL:
+   if (back) coilCancelRequested = true;
+   break;
   case SCR_FACTORY: {
    bool held = btnOk.state || btnEnc.state;
    if (!held) { facArmed = true; facHold = 0; }
@@ -258,7 +261,8 @@ void loop() {
    dirty = true;
   } break;
  }
- if (screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) {
+ coilHealthTick();
+ if (screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC && screen != SCR_COIL) {
   pumpMode = PM_OFF;
   digitalWrite(PIN_RAIL, RELAY_OFF);
  }
