@@ -1,0 +1,31 @@
+name: INJECTOR PRO 4.0 compile
+
+on:
+  push:
+    branches: [development]
+    paths:
+      - "INJECTOR_PRO_4.0/**"
+      - ".github/workflows/injector-pro-4-build.yml"
+  workflow_dispatch:
+
+jobs:
+  compile-esp32:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Update package indexes
+        run: arduino-cli core update-index
+
+      - name: Install ESP32 Arduino core
+        run: arduino-cli core install esp32:esp32@3.0.7
+
+      - name: Install display libraries
+        run: arduino-cli lib install "Adafruit SSD1306"
+
+      - name: Compile INJECTOR PRO 4.0 for ESP32 Dev Module
+        run: arduino-cli compile --warnings all --fqbn esp32:esp32:esp32 INJECTOR_PRO_4.0
