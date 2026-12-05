@@ -21,6 +21,7 @@ void setup() {
  pinMode(PIN_PUMP, OUTPUT);  digitalWrite(PIN_PUMP, RELAY_OFF);
  pinMode(PIN_RAIL, OUTPUT);  digitalWrite(PIN_RAIL, RELAY_OFF);
  pinMode(PIN_BUZ, OUTPUT);   digitalWrite(PIN_BUZ, LOW);
+ beepInit();
  pinMode(PIN_ENC_CLK, INPUT_PULLUP);
  pinMode(PIN_ENC_DT, INPUT_PULLUP);
  pinMode(PIN_ENC_SW, INPUT_PULLUP);
