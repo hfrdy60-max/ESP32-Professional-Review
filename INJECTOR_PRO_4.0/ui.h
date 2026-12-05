@@ -469,10 +469,10 @@ void stepInfo(uint32_t el) {
 }
 enum PrepOwner : uint8_t { PREP_OWNER_NONE = 0, PREP_OWNER_TEST = 1, PREP_OWNER_UMAX = 2 };
 bool testPrepActive = false;
-uint8_t testPrepStage = 0, testPrepOwner = PREP_OWNER_NONE, testPrepMask = 0, testPrepReturnMode = PM_OFF;
+uint8_t testPrepStage = 0, testPrepOwner = PREP_OWNER_NONE, testPrepMask = 0, testPrepRunMask = 0, testPrepReturnMode = PM_OFF;
 uint32_t testPrepAt = 0, testPrepOpenAt = 0, testPrepDrawAt = 0;
 void stopAll() {
- testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0;
+ testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;
  injStop();
  injOn = false;
  pumpHardOff();
@@ -480,10 +480,11 @@ void stopAll() {
  pumpSaveLast();   // آخرین توان پمپ (فقط اگر تغییر کرده باشد) در حافظه
 }
 bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
+ uint8_t runMask = (uint8_t)(g_mask & injEnMask & 0x0F);
  mask &= (uint8_t)(injEnMask & 0x0F);
- if (!mask) return false;
+ if (!mask || !runMask) return false;
  stopAll();
- testPrepMask = mask; g_mask = mask;
+ testPrepMask = mask; testPrepRunMask = runMask; g_mask = mask;
  for (uint8_t i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
  // ریل از ابتدا فعال می‌شود تا رله پیش از بازشدن انژکتورها فرصت وصل‌شدن داشته باشد.
  digitalWrite(PIN_RAIL, RELAY_ON);
@@ -647,7 +648,8 @@ void launchTest() {
   profile(curTest, 0, testTotal, r0, p0, i0);
   returnMode = i0 ? PM_WORK : PM_LEAK;
  }
- if (!testPrepStart(g_mask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
+ uint8_t purgeMask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
+ if (!testPrepStart(purgeMask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
  testStart = 0;
  lastSig = 0xFFFFFFFF;
  screen = SCR_RUN; flipDir = 0; dirty = true;
@@ -1216,7 +1218,8 @@ void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
  umPhase = ph; umDur = dur; g_mask = mask & injEnMask;
  injOn = false;
  if (ph == UP_FLOW1) {
-  if (!testPrepStart(g_mask, PM_WORK, PREP_OWNER_UMAX)) { umaxEnd(false); return; }
+  uint8_t purgeMask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
+  if (!testPrepStart(purgeMask, PM_WORK, PREP_OWNER_UMAX)) { umaxEnd(false); return; }
   umPumpOn = true;
   return;
  }
@@ -1266,7 +1269,8 @@ bool testPrepTick(bool back) {
   pumpOfsLock = (testPrepReturnMode == PM_LEAK5);
   pumpOfs = 0;
   uint8_t owner = testPrepOwner;
-  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0;
+  g_mask = testPrepRunMask;
+  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;
   if (owner == PREP_OWNER_UMAX) { umPumpOn = true; umStart = millis(); }
   else { testStart = millis(); lastSig = 0xFFFFFFFF; }
   dirty = true;
