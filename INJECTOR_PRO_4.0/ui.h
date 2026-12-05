@@ -624,7 +624,7 @@ bool runResistance() {
 void launchTest() {
  if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return; }
  if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
- if (curTest == TST_LEAK && !leak5BarCalibrated) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
+ if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
  if (isCustom(curTest)) cwSel = (curTest == TST_CUSTOM2) ? 1 : 0;
  if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
  else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
@@ -656,7 +656,7 @@ void beginTest() {
  // تست نشتی از آزمون مقاومت عبور نمی‌کند؛ اما برای بازکردن اولیه فقط به مجوز مقاومت قبلی و سالم نیاز دارد.
  if (curTest == TST_LEAK) {
   uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
-  if (!leak5BarCalibrated || !resMeasured || !(injEnMask & expected)) {
+  if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax || !resMeasured || !(injEnMask & expected)) {
    beep(600, 400); resFromWash = false; gotoScreen(SCR_MAIN, -1); return;
   }
   resFromWash = false;
@@ -1325,7 +1325,7 @@ void umTimedTick() {
 }
 void umaxBegin() {
  if (startBlocked()) return;
- if (!leak5BarCalibrated) { beep(600, 350); return; }
+ if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); return; }
  if (ENABLE_BLE && !bleConnected) {
   display.clearDisplay();
   drawFaCenter(UM_M_CONN, 24);
