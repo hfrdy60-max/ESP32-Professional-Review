@@ -39,11 +39,8 @@ void setup() {
  authLoad();
  calLoadAll();     // تنظیمات، نقاط، مرحله‌ها و جدول ضرایب از NVS؛ جدول ریز PCHIP یک‌بار ساخته می‌شود
  pumpInit();
+ if (!injRmtInit()) Serial.println("RMT INIT FAILED: injector outputs will remain disabled");
  bleInit();
- esp_timer_create_args_t ta = {};
- ta.callback = &injCb;
- ta.name = "inj";
- esp_timer_create(&ta, &injTimer);
  encState = ((digitalRead(PIN_ENC_CLK) << 1) | digitalRead(PIN_ENC_DT)) & 0x03;
  attachInterrupt(digitalPinToInterrupt(PIN_ENC_CLK), encISR, CHANGE);
  attachInterrupt(digitalPinToInterrupt(PIN_ENC_DT),  encISR, CHANGE);
@@ -59,8 +56,11 @@ void setup() {
  flipDir = 1;
 }
 void loop() {
- static bool voltageStopHandled = false, ntcStopHandled = false, deadStopHandled = false;
+ static bool voltageStopHandled = false, ntcStopHandled = false, deadStopHandled = false, injFaultHandled = false;
  pumpTick();
+ injRmtUpdate();
+ if (injRmtFault && !injFaultHandled) { injFaultHandled = true; emergencyStop(); }
+ if (!injRmtFault) injFaultHandled = false;
  if (voltageLowLatch && !voltageStopHandled) { voltageStopHandled = true; emergencyStop(); }
  if (!voltageLowLatch) voltageStopHandled = false;
  if (ntcFaultShutdown && !ntcStopHandled) { ntcStopHandled = true; emergencyStop(); }
