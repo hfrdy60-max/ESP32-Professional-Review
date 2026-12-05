@@ -92,6 +92,7 @@ void loop() {
      case ACT_RES:
       if (runResistance()) { resFromWash = false; gotoScreen(SCR_RES, 1); } else gotoScreen(SCR_MAIN, -1);
       break;
+     case ACT_COIL: coilHealthRun(); break;
      case ACT_MANUAL:   startWizard(1); break;
      case ACT_SINGLE:   if (sg.inj > cfg.cyl) sg.inj = cfg.cyl; startWizard(2); break;
      case ACT_ULTRA:    startWizard(3); break;
