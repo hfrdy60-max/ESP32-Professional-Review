@@ -1,105 +1,158 @@
 #pragma once
+#include <driver/rmt_tx.h>
 // inj_pump.h : تایمر دقیق انژکتور، سنسورها (DS18B20 و ولتاژ)، پمپ PWM و ایمنی
+// ===================== تولید پالس چهار انژکتور با RMT =====================
 volatile bool     g_run     = false;
 volatile uint32_t g_rpm     = 800;
 volatile uint32_t g_pulseUs = 2500;
 volatile uint8_t  g_mask    = 0x0F;
-static esp_timer_handle_t injTimer = nullptr;
-static portMUX_TYPE injMux = portMUX_INITIALIZER_UNLOCKED;
-static bool     injOpen[4]  = {false, false, false, false};
-static uint32_t injNext[4]  = {0, 0, 0, 0};
-static uint32_t injClose[4] = {0, 0, 0, 0};
-static bool     injStarted  = false;
 
-// وضعیت سنسورها و تایمرهای ایمنی — تعریف سراسری
-float tempC = 25.0f;
-float supplyV = 12.0f;
-bool tempOk = false;
-bool voltOk = false;
-uint8_t tempBad = 0;
-uint32_t tempSampleAt = 0;
-uint32_t ntcFaultAt = 0;
-bool ntcFaultShutdown = false;
-bool voltageLowLatch = false;
-uint32_t voltageLowAt = 0;
-float tHistT[13];
-uint32_t tHistMs[13];
-uint8_t tHistN = 0;
-uint32_t tHistAt = 0;
+static rmt_channel_handle_t injRmtChan[4] = {nullptr, nullptr, nullptr, nullptr};
+static rmt_encoder_handle_t injRmtEncoder = nullptr;
+static esp_timer_handle_t injPulseTimers[4] = {nullptr, nullptr, nullptr, nullptr};
+static bool injRmtEnabled[4] = {false, false, false, false};
+static bool injRmtCoreReady = false;
+volatile bool injRmtFault = false;
+static uint64_t injNextAt[4] = {0, 0, 0, 0};
+static uint32_t injAppliedPeriodUs = 0, injAppliedPulseUs = 0;
+static uint32_t injAppliedRpm = 0, injAppliedPulse = 0;
+static uint8_t injAppliedMask = 0;
+static rmt_symbol_word_t injPulseSymbol[4];
 
-// لبه‌های انژکتور دقیق: تایمر چند µs زودتر بیدار می‌شود و تا لحظه‌ی دقیق منتظر می‌ماند
-const uint32_t INJ_SPIN_US = 120;
-static void injCb(void *) {
- for (uint8_t guard = 0; guard < 6; guard++) {
-  bool rearm = false;
-  int32_t minDelta = 20000;
-  uint32_t now = 0;
-  portENTER_CRITICAL(&injMux);
-  if (g_run) {
-   now = (uint32_t)esp_timer_get_time();
-   uint32_t rpm = g_rpm;  if (rpm < 100) rpm = 100;
-   uint8_t  mask = g_mask;
-   uint32_t period = 120000000UL / rpm;
-   uint32_t pulse  = g_pulseUs;
-   uint32_t maxPulse = (period / 10) * 8;
-   if (pulse > maxPulse) pulse = maxPulse;
-   if (!injStarted) {
-    int n = 0;
-    for (int i = 0; i < 4; i++) if ((mask >> i) & 1) n++;
-    if (n < 1) n = 1;
-    int k = 0;
-    for (int i = 0; i < 4; i++) {
-     injOpen[i] = false;
-     if ((mask >> i) & 1) { injNext[i] = now + 2000 + (uint32_t)((uint64_t)period * k / n); k++; }
-    }
-    injStarted = true;
-   }
-   for (int i = 0; i < 4; i++) {
-    if (!((mask >> i) & 1)) { digitalWrite(INJ_PINS[i], LOW); injOpen[i] = false; continue; }
-    if (injOpen[i] && (int32_t)(now - injClose[i]) >= 0) { digitalWrite(INJ_PINS[i], LOW); injOpen[i] = false; }
-    if (!injOpen[i] && (int32_t)(now - injNext[i]) >= 0) {
-     digitalWrite(INJ_PINS[i], HIGH);
-     injOpen[i] = true;
-     injClose[i] = now + pulse;
-     injNext[i] += period;
-     if ((int32_t)(now - injNext[i]) > 0) injNext[i] = now + period;
-    }
-    uint32_t tt = injOpen[i] ? injClose[i] : injNext[i];
-    int32_t dl = (int32_t)(tt - now);
-    if (dl < minDelta) minDelta = dl;
-   }
-   if (minDelta < 20) minDelta = 20;
-   rearm = true;
-  }
-  portEXIT_CRITICAL(&injMux);
-  if (!rearm) return;
-  if (minDelta > (int32_t)INJ_SPIN_US + 40) { esp_timer_start_once(injTimer, (uint64_t)(minDelta - INJ_SPIN_US)); return; }
-  uint32_t tEvt = now + (uint32_t)minDelta;
-  while ((int32_t)(tEvt - (uint32_t)esp_timer_get_time()) > 0) { }
- }
- esp_timer_start_once(injTimer, 20);
+static void injPulseTimerCb(void *arg) {
+ uint8_t i = (uint8_t)(uintptr_t)arg;
+ if (i >= 4 || !g_run || !injRmtEnabled[i] || !injRmtChan[i] || !(injAppliedMask & (1U << i))) return;
+
+ uint32_t pulse = injAppliedPulseUs;
+ if (pulse < 1) pulse = 1;
+ if (pulse > 32767) pulse = 32767;
+ injPulseSymbol[i].duration0 = pulse;
+ injPulseSymbol[i].level0 = 1;
+ injPulseSymbol[i].duration1 = 1;
+ injPulseSymbol[i].level1 = 0;
+
+ rmt_transmit_config_t txCfg = {};
+ txCfg.loop_count = 0;          // هر تراکنش فقط یک پالس؛ زمان‌بندی تکرار با esp_timer
+ txCfg.eot_level = 0;
+ txCfg.queue_nonblocking = true;
+ esp_err_t err = rmt_transmit(injRmtChan[i], injRmtEncoder, &injPulseSymbol[i], sizeof(rmt_symbol_word_t), &txCfg);
+ if (err != ESP_OK) { injRmtFault = true; return; }
+
+ uint64_t now = (uint64_t)esp_timer_get_time();
+ injNextAt[i] += injAppliedPeriodUs;
+ if (injNextAt[i] <= now) injNextAt[i] = now + injAppliedPeriodUs;
+ uint64_t waitUs = injNextAt[i] - now;
+ if (waitUs < 1) waitUs = 1;
+ if (esp_timer_start_once(injPulseTimers[i], waitUs) != ESP_OK) injRmtFault = true;
 }
+
+bool injRmtInit() {
+ rmt_copy_encoder_config_t encCfg = {};
+ if (rmt_new_copy_encoder(&encCfg, &injRmtEncoder) != ESP_OK) return false;
+
+ static const char *timerNames[4] = {"inj1_rmt", "inj2_rmt", "inj3_rmt", "inj4_rmt"};
+ for (uint8_t i = 0; i < 4; i++) {
+  esp_timer_create_args_t ta = {};
+  ta.callback = &injPulseTimerCb;
+  ta.arg = (void *)(uintptr_t)i;
+  ta.dispatch_method = ESP_TIMER_TASK;
+  ta.name = timerNames[i];
+  if (esp_timer_create(&ta, &injPulseTimers[i]) != ESP_OK) return false;
+ }
+ injRmtCoreReady = true;
+ return true;
+}
+
+static void injRmtStopChannels() {
+ for (uint8_t i = 0; i < 4; i++) if (injPulseTimers[i]) esp_timer_stop(injPulseTimers[i]);
+ for (uint8_t i = 0; i < 4; i++) {
+  if (injRmtEnabled[i] && injRmtChan[i]) rmt_disable(injRmtChan[i]);
+  injRmtEnabled[i] = false;
+  if (injRmtChan[i]) { rmt_del_channel(injRmtChan[i]); injRmtChan[i] = nullptr; }
+  pinMode(INJ_PINS[i], OUTPUT);
+  digitalWrite(INJ_PINS[i], LOW);
+ }
+ injAppliedMask = 0;
+ injAppliedPeriodUs = 0;
+ injAppliedPulseUs = 0;
+ injAppliedRpm = 0;
+ injAppliedPulse = 0;
+}
+
+static bool injRmtStartChannels() {
+ if (!injRmtCoreReady || !injRmtEncoder) return false;
+ uint8_t mask = g_mask & 0x0F;
+ uint8_t n = (uint8_t)__builtin_popcount(mask);
+ if (!n) return false;
+
+ uint32_t rpm = g_rpm;
+ if (rpm < 100) rpm = 100;
+ uint32_t period = 120000000UL / rpm;
+ uint32_t pulse = g_pulseUs;
+ uint32_t maxPulse = (period / 10U) * 8U;
+ if (maxPulse > 32767U) maxPulse = 32767U;
+ if (pulse > maxPulse) pulse = maxPulse;
+ if (pulse < 1) pulse = 1;
+
+ for (uint8_t i = 0; i < 4; i++) {
+  rmt_tx_channel_config_t chCfg = {};
+  chCfg.clk_src = RMT_CLK_SRC_DEFAULT;
+  chCfg.gpio_num = (gpio_num_t)INJ_PINS[i];
+  chCfg.mem_block_symbols = 64;
+  chCfg.resolution_hz = 1000000;
+  chCfg.trans_queue_depth = 1;
+  chCfg.flags.with_dma = false;
+  chCfg.flags.invert_out = false;
+  if (rmt_new_tx_channel(&chCfg, &injRmtChan[i]) != ESP_OK) { injRmtStopChannels(); return false; }
+ }
+ uint64_t base = (uint64_t)esp_timer_get_time();
+ uint8_t order = 0;
+ for (uint8_t i = 0; i < 4; i++) {
+  if (!(mask & (1U << i))) continue;
+  if (rmt_enable(injRmtChan[i]) != ESP_OK) { injRmtStopChannels(); return false; }
+  injRmtEnabled[i] = true;
+  injNextAt[i] = base + 2000ULL + ((uint64_t)period * order / n);
+  uint64_t firstDelay = injNextAt[i] - base;
+  if (esp_timer_start_once(injPulseTimers[i], firstDelay) != ESP_OK) { injRmtStopChannels(); return false; }
+  order++;
+ }
+ injAppliedMask = mask;
+ injAppliedPeriodUs = period;
+ injAppliedPulseUs = pulse;
+ injAppliedRpm = rpm;
+ injAppliedPulse = g_pulseUs;
+ injRmtFault = false;
+ return true;
+}
+
+void injRmtUpdate() {
+ if (!g_run) return;
+ uint32_t rpm = g_rpm;
+ uint32_t pulse = g_pulseUs;
+ uint8_t mask = g_mask & 0x0F;
+ if (rpm == injAppliedRpm && pulse == injAppliedPulse && mask == injAppliedMask) return;
+ injRmtStopChannels();
+ if (!injRmtStartChannels()) { injRmtFault = true; g_run = false; }
+}
+
 void injStart() {
  digitalWrite(PIN_RAIL, RELAY_ON);
  delay(40);
- esp_timer_stop(injTimer);
- portENTER_CRITICAL(&injMux);
- injStarted = false;
  g_run = true;
- portEXIT_CRITICAL(&injMux);
- esp_timer_start_once(injTimer, 200);
+ injRmtFault = false;
+ if (!injRmtStartChannels()) {
+  g_run = false;
+  injRmtStopChannels();
+  digitalWrite(PIN_RAIL, RELAY_OFF);
+  injRmtFault = true;
+ }
 }
+
 void injStop() {
- esp_timer_stop(injTimer);
- portENTER_CRITICAL(&injMux);
- g_run = false; injStarted = false;
- for (int i = 0; i < 4; i++) { digitalWrite(INJ_PINS[i], LOW); injOpen[i] = false; }
- portEXIT_CRITICAL(&injMux);
+ g_run = false;
+ injRmtStopChannels();
 }
-// ===================== سنسورها: دما (DS18B20) و ولتاژ تغذیه =====================
-bool calibrationValid();
-float calcQ(uint32_t rpm, uint32_t pulseUs, uint8_t nAct, float v);
-float calPumpPct(float q, bool leak, bool *oor, bool *have);
+
 // ===================== NTC 10K B3950 و پایش دما =====================
 // مدار مورد انتظار: 3.3V -- مقاومت ثابت 10K -- GPIO35 -- NTC 10K B3950 -- GND
 void tempInit() {
