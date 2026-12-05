@@ -132,6 +132,7 @@ const uint32_t UM_LEAK_PUMP_MAX_MS = 180000;
 // ---- Bluetooth
 const char *FW_VER = "4.1-dev";
 volatile bool bleConnected = false;
+volatile bool bleStopPending = false; // توقف فوری latch شده از callback ورودی
 bool blePressOK = false, blePressBack = false;
 enum { RS_OK = 0, RS_BAD = 1, RS_OPEN = 2, RS_SHORT = 3 };
 // فقط انژکتور High-Z با مقاومت 9.0 تا 17.0 اهم مجاز به دریافت پالس است.
