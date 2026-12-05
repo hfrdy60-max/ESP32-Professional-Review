@@ -115,11 +115,15 @@ static bool injRmtStopChannels() {
   delay(1); // انتظار محدود همراه yield
  }
  for (uint8_t i = 0; i < 4; i++) {
-  if (injRmtEnabled[i] && injRmtChan[i]) rmt_disable(injRmtChan[i]);
-  injRmtEnabled[i] = false;
-  if (injRmtChan[i]) { rmt_del_channel(injRmtChan[i]); injRmtChan[i] = nullptr; }
-  pinMode(INJ_PINS[i], OUTPUT);
-  digitalWrite(INJ_PINS[i], LOW);
+  if (injRmtEnabled[i] && injRmtChan[i]) {
+   if (rmt_disable(injRmtChan[i]) != ESP_OK) { injRmtFault = true; return false; }
+   injRmtEnabled[i] = false;
+  }
+  if (injRmtChan[i]) {
+   if (rmt_del_channel(injRmtChan[i]) != ESP_OK) { injRmtFault = true; return false; }
+   injRmtChan[i] = nullptr;
+  }
+  pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW);
  }
  portENTER_CRITICAL(&injRmtMux);
  injAppliedMask = 0; injAppliedPeriodUs = 0; injAppliedPulseUs = 0;
