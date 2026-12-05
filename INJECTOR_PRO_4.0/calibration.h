@@ -139,7 +139,22 @@ void calNormalize() {
 }
 bool calNearExisting(float q) { for (uint8_t i = 0; i < calN; i++) if (fabsf(calPts[i].q - q) < mergeTol(q)) return true; return false; }
 bool calAddPoint(float q, float pct, uint8_t v10, uint8_t step, uint8_t n = 0) {
- if (calN >= CAL_MAXPTS && !calNearExisting(q)) return false;
+ if (!(q >= 0.0f && q <= 5000.0f && pct >= 0.0f && pct <= 100.0f)) return false;
+ // در ظرفیت کامل، نقطه‌ی نزدیک در همان خانه ادغام می‌شود؛ نوشتن خارج از آرایه ممنوع است.
+ if (calN >= CAL_MAXPTS) {
+  int8_t found = -1;
+  for (uint8_t i = 0; i < calN; i++) if (fabsf(calPts[i].q - q) < mergeTol(q)) { found = (int8_t)i; break; }
+  if (found < 0) return false;
+  CalPt &a = calPts[(uint8_t)found];
+  uint16_t wa = a.w ? a.w : 1, wb = 1;
+  a.q = (a.q * wa + q * wb) / (wa + wb);
+  a.pct = (a.pct * wa + pct * wb) / (wa + wb);
+  a.w = (uint8_t)min(255, (int)(wa + wb)); a.v10 = v10;
+  if (a.n != n) a.n = 0;
+  if (step < a.step) a.step = step;
+  calNormalize();
+  return true;
+ }
  calPts[calN].q = q; calPts[calN].pct = pct; calPts[calN].v10 = v10; calPts[calN].step = step; calPts[calN].w = 1; calPts[calN].n = n;
  calN++;
  calNormalize();
