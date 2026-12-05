@@ -692,7 +692,7 @@ static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
  stopAll(); pumpMode = PM_OFF; pumpHardOff();
  g_mask = mask; g_rpm = COIL_TEST_RPM; g_pulseUs = pulseUs;
  injOn = true; injStart();
- if (injRmtFault || !g_run) { injOn = false; injStop(); digitalWrite(PIN_RAIL, RELAY_OFF); return false; }
+ if (injRmtFault || (!g_run && !injStartPending)) { injOn = false; injStop(); digitalWrite(PIN_RAIL, RELAY_OFF); return false; }
  coilTaskMask = mask; coilTaskPct = pct; coilPulseAt = millis(); coilPulseDrawAt = 0;
  coilPulseActive = true; coilPulseAborted = false; dirty = true;
  return true;
@@ -708,7 +708,7 @@ static void drawCoilProgress() {
 static bool coilPulseTick() {
  if (!coilPulseActive) return true;
  bool back = btnPressed(btnBack) || blePressBack; blePressBack = false;
- if (coilCancelRequested || bleStopPending || back || injRmtFault || !g_run || !injOn ||
+ if (coilCancelRequested || bleStopPending || back || injRmtFault || (!g_run && !injStartPending) || !injOn ||
      alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
   coilPulseAborted = true; coilPulseActive = false;
   injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
