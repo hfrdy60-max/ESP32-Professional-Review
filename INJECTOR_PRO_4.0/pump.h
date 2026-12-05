@@ -349,6 +349,7 @@ void pumpTick() {
  if (dt > 0.2f) dt = 0.2f;
  pumpLastT = now;
  tempTick(); voltTick();
+ if (!pumpPwmReady) { pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; pumpOor = true; }
  // افت ولتاژ: زیر 9.0V به مدت پیوسته 3s توقف؛ بازیابی فقط بالاتر از 9.5V
  if (supplyV < 9.0f) {
   if (!voltageLowAt) voltageLowAt = now;
@@ -398,6 +399,7 @@ void pumpTick() {
 // تا وقتی دما بالاست هیچ تستی شروع نمی‌شود
 bool alarmAckOver() { return !alarmOverLatch; }
 bool startBlocked() {
+ if (!pumpPwmReady) { beep(600, 300); return true; }
  if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown) { beep(600, 300); return true; }
  if (!calibrationValid()) { Serial.println("START BLOCKED: valid pump calibration required"); beep(600, 300); return true; }
  return false;
