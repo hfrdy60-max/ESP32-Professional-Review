@@ -644,6 +644,7 @@ bool runResistanceMask(uint8_t mask) {
   }
   if (aborted) {
    digitalWrite(INJ_PINS[i], LOW); stopAll(); resBusy = false;
+   if (bleStopPending) bleStopPending = false;
    beep(700, 120); return false;
   }
   if (shortHit) {
@@ -725,7 +726,7 @@ static bool coilPulseTick() {
  return false;
 }
 static void coilTaskFail() {
- coilPulseActive = false; coilTaskActive = false; coilCancelRequested = false;
+ coilPulseActive = false; coilTaskActive = false; coilCancelRequested = false; bleStopPending = false;
  injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
  resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250);
 }
