@@ -169,6 +169,7 @@ void loop() {
    }
   } break;
   case SCR_RUN: {
+   if (testPrepActive) { testPrepTick(back); break; }
    uint32_t el = millis() - testStart;
    if (back) { pauseRun(el); break; }
    if (curTest == TST_LIVE) {
@@ -195,7 +196,7 @@ void loop() {
    uint32_t rpm, pulse; bool inject;
    profile(curTest, el, testTotal, rpm, pulse, inject);
    g_rpm = rpm; g_pulseUs = pulse;
-   pumpMode = (curTest == TST_ULTRA) ? PM_OFF : (inject ? PM_WORK : PM_LEAK);
+   pumpMode = (curTest == TST_ULTRA) ? PM_OFF : (curTest == TST_LEAK ? PM_LEAK5 : (inject ? PM_WORK : PM_LEAK));
    pumpButtons();
    if (inject != injOn) { injOn = inject; if (inject) injStart(); else injStop(); }
    bool leakPhase = !inject;
@@ -229,6 +230,7 @@ void loop() {
    break;
   case SCR_CAL:
    if (calStage == 0) calMenuLoop(d, ok, back);
+   else if (calStage == 2) leakCalLoop(d, encPress, okBtn, back);
    else calRunLoop(d, encPress, okBtn, back);
    break;
   case SCR_QC:
