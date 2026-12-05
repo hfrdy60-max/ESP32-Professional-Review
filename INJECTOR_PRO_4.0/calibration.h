@@ -115,7 +115,10 @@ float calCorr() {
 // خروجی نهایی: pumpPercent = جدول(Q_total) × corrFactor(V,T)
 float calPumpPct(float q, bool leak, bool *oor, bool *have) {
  float b = calLookup(q, oor);
- if (b < 0.0f) { *have = false; *oor = false; return leak ? PUMP_DEF_LEAK : PUMP_DEF_WORK; }
+ if (b < 0.0f || *oor) {
+  *have = false;
+  return 0.0f; // نبود جدول یا خروج از محدوده: فرمان پمپ صفر؛ بدون درصد پیش‌فرض/مقدار لبه
+ }
  *have = true;
  return constrain(b * calCorr(), 0.0f, 100.0f);
 }
