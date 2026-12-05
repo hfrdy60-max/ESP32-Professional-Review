@@ -292,12 +292,13 @@ void voltSample() {
 }
 void voltTick() { uint32_t n = millis(); if (n - vAt < 40) return; vAt = n; voltSample(); }   // میانگین متحرک 16 نمونه؛ پمپ روشن = ولتاژ زیر بار
 // ===================== پمپ: PWM آزاد (feedforward) =====================
+static bool pumpPwmReady = false;
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-#define PUMP_ATTACH() ledcAttach(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS)
-#define PUMP_WRITE(d) ledcWrite(PIN_PUMP, (d))
+#define PUMP_ATTACH() (pumpPwmReady = ledcAttach(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS))
+#define PUMP_WRITE(d) do { if (pumpPwmReady) ledcWrite(PIN_PUMP, (d)); } while (0)
 #else
-#define PUMP_ATTACH() do { ledcSetup(PUMP_CH, PUMP_PWM_HZ, PUMP_PWM_BITS); ledcAttachPin(PIN_PUMP, PUMP_CH); } while (0)
-#define PUMP_WRITE(d) ledcWrite(PUMP_CH, (d))
+#define PUMP_ATTACH() do { double actualHz = ledcSetup(PUMP_CH, PUMP_PWM_HZ, PUMP_PWM_BITS); if (actualHz > 0.0) { ledcAttachPin(PIN_PUMP, PUMP_CH); pumpPwmReady = true; } } while (0)
+#define PUMP_WRITE(d) do { if (pumpPwmReady) ledcWrite(PUMP_CH, (d)); } while (0)
 #endif
 uint8_t pumpMode = PM_OFF;
 float   pumpCur = 0.0f, pumpManualPct = 0.0f, pumpBase = 0.0f, pumpOutPct = 0.0f, pumpQ = 0.0f;
@@ -329,14 +330,16 @@ float pumpCompute() {
  pumpBase = pct;
  return constrain(pct + (pumpOfsLock ? 0 : (int)pumpOfs), 0.0f, 100.0f);
 }
-void pumpHardOff() { pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; PUMP_WRITE(0); }
+void pumpHardOff() { pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; if (pumpPwmReady) PUMP_WRITE(0); else { pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); } }
 void pumpTick();
 void pumpPrime() {   // زمان استارت ثبت می‌شود؛ ramp و حفاظت در pumpTick ادامه می‌یابد.
  pumpPrimeUntil = millis() + PUMP_PRIME_MS + 200;
  deadStart = 0;
 }
 void pumpInit() {
- PUMP_ATTACH(); PUMP_WRITE(0);
+ PUMP_ATTACH();
+ if (!pumpPwmReady) { pumpCtl = false; pumpOor = true; pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); Serial.println("FATAL: pump LEDC attach failed; pump locked OFF"); }
+ PUMP_WRITE(0);
  for (int i = 0; i < 16; i++) voltSample();
  tempInit();
 }
