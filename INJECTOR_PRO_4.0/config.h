@@ -41,6 +41,7 @@ const float    CAL_V_WARN = 0.3f;                    // هشدار جابه‌ج
 const float    CAL_TSLOPE_MAX = 0.2f;                // درجه بر دقیقه
 const float    PCT_FINE = 0.5f, PCT_COARSE = 5.0f;   // گام انکودر / گام دکمه‌ی درشت در کالیبراسیون
 const uint32_t PHONE_HB_TIMEOUT_MS = 6000;           // قطع ضربان گوشی هنگام فرمان پمپ
+const uint32_t BLE_LOSS_GRACE_MS = 10000;             // مهلت بازگشت ارتباط BLE پیش از توقف چرخه
 const uint32_t AUTH_IDLE_MS = 300000;                // انقضای نشست تکنسین: 5 دقیقه بی‌کاری
 const uint32_t AUTH_IDLE_OP_MS = 900000;             // انقضای نشست اپراتور: 15 دقیقه
 const uint32_t UNAUTH_CONN_MS = 30000;               // اتصال بلوتوثی که 30 ثانیه رمز نزند قطع می‌شود
