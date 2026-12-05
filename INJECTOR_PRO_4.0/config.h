@@ -133,12 +133,18 @@ uint8_t classify(uint16_t tenths) {
  if ((tenths >= 15 && tenths <= 55) || (tenths >= 100 && tenths <= 180)) return RS_OK;
  return RS_BAD;
 }
-// ورودی: میلی‌ولت (analogReadMilliVolts؛ خود ESP32 غیرخطی بودن ADC را اصلاح می‌کند)
+// اهم‌سنج: 3.3V -> 100Ω -> نقطه اندازه‌گیری -> انژکتور -> GND
+// نقطه اندازه‌گیری از طریق 1kΩ به GPIO34 وصل است؛ 1kΩ جزو تقسیم ولتاژ محاسباتی نیست.
+// ورودی: میلی‌ولت خوانده‌شده با analogReadMilliVolts؛ خروجی: دهم اهم.
+const float RES_PULLUP_OHMS = 100.0f;
+const float RES_SUPPLY_MV = 3300.0f;
 uint16_t adcToTenths(uint32_t mv) {
- float f = mv / 3300.0f;
- if (f < 0.0f) f = 0.0f;
- if (f > 1.0f) f = 1.0f;
- return (uint16_t)(0.65f * powf(400.0f, f) * 10.0f + 0.5f);
+ if (mv >= (uint32_t)RES_SUPPLY_MV) return 65535; // نزدیک ریل: مدار باز/خارج از محدوده
+ float denominator = RES_SUPPLY_MV - (float)mv;
+ if (denominator <= 0.0f) return 65535;
+ float resistance = RES_PULLUP_OHMS * (float)mv / denominator;
+ if (resistance >= 6553.5f) return 65535; // جلوگیری از سرریز دهم‌اهم
+ return (uint16_t)(resistance * 10.0f + 0.5f);
 }
 // 9 نمونه، مرتب‌سازی، میانگین 5 نمونه وسط (حذف نمونه‌های پرت)
 uint32_t readResMv() {
