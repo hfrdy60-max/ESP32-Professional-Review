@@ -115,8 +115,11 @@ static void bleTxService() {
 void bleSend(const char *s) {
  if (!bleConnected || !bleTx || !s || !*s) return;
  size_t n = strlen(s);
+ bool telemetry = (s[0] == 'T' && s[1] == ',') || !strncmp(s, "ST,", 3) || !strncmp(s, "CS,", 3) || !strncmp(s, "LK,", 3) || !strncmp(s, "QC,", 3);
+ // تله‌متری حق مصرف آخرین 512 بایت صف را ندارد؛ برای پاسخ فرمان‌ها ظرفیت رزرو می‌شود.
+ size_t reserve = telemetry ? 512U : 0U;
  // ارسال non-blocking؛ پیام یا کامل وارد صف می‌شود یا کامل رد می‌شود.
- if (n >= sizeof(txq) || txFree() < n) {
+ if (n >= sizeof(txq) || txFree() < n + reserve) {
   if (txDropped < 65535U) txDropped++;
   return;
  }
