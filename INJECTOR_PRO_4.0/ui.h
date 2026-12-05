@@ -30,7 +30,7 @@ bool btnPressed(Btn &b) {
 }
 // صف بوق غیرمسدودکننده؛ تولید فرکانس با PWM سخت‌افزاری LEDC، نه حلقه‌ی delayMicroseconds.
 struct BeepItem { uint16_t freq, ms; };
-static BeepItem beepQueue[4];
+static BeepItem beepQueue[8];
 static uint8_t beepHead = 0, beepTail = 0;
 static bool beepActive = false;
 static uint32_t beepStartedAt = 0;
@@ -55,7 +55,7 @@ static void beepTone(uint16_t freq) {
 }
 void beep(uint16_t freq, uint16_t ms) {
  if (!freq || !ms) return;
- uint8_t next = (uint8_t)((beepHead + 1U) & 3U);
+ uint8_t next = (uint8_t)((beepHead + 1U) & 7U);
  if (next == beepTail) return;
  beepQueue[beepHead] = {freq, ms}; beepHead = next;
 }
@@ -65,7 +65,7 @@ void beepTick() {
   beepTone(0); beepActive = false;
  }
  if (!beepActive && beepTail != beepHead) {
-  BeepItem item = beepQueue[beepTail]; beepTail = (uint8_t)((beepTail + 1U) & 3U);
+  BeepItem item = beepQueue[beepTail]; beepTail = (uint8_t)((beepTail + 1U) & 7U);
   beepDurationMs = item.ms; beepStartedAt = now; beepActive = true;
   beepTone(item.freq);
  }
