@@ -16,7 +16,7 @@ static void memoryDiagTick() {
 #if MEM_DEBUG
  static uint32_t lastAt = 0;
  uint32_t now = millis();
- if ((uint32_t)(now - lastAt) >= 10000U) {
+ if (!serialLink && (uint32_t)(now - lastAt) >= 10000U) {
   lastAt = now;
   if (Serial.availableForWrite() < 96) return; // لاگ منابع نباید loop را به‌خاطر UART متوقف کند.
   UBaseType_t stackWords = uxTaskGetStackHighWaterMark(NULL);
