@@ -68,7 +68,7 @@ static void injPulseTimerCb(void *arg) {
  txCfg.loop_count = 0;          // هر تراکنش فقط یک پالس؛ زمان‌بندی تکرار با esp_timer
  // آخرین فاز نماد RMT سطح LOW است؛ درایور نسخه 5.1 این سطح را حفظ می‌کند.
  esp_err_t err = rmt_transmit(channel, injRmtEncoder, &injPulseSymbol[i], sizeof(rmt_symbol_word_t), &txCfg);
- if (err != ESP_OK) { injRmtFault = true; injPulseCallbackBusy = false; return; }
+ if (err != ESP_OK) { injRmtFault = true; portENTER_CRITICAL(&injRmtMux); injPulseCallbackBusy = false; portEXIT_CRITICAL(&injRmtMux); return; }
 
  uint64_t now = (uint64_t)esp_timer_get_time();
  injNextAt[i] += period;
@@ -82,15 +82,16 @@ static void injPulseTimerCb(void *arg) {
 bool injRmtInit() {
  rmt_copy_encoder_config_t encCfg = {};
  if (rmt_new_copy_encoder(&encCfg, &injRmtEncoder) != ESP_OK) return false;
-
  static const char *timerNames[4] = {"inj1_rmt", "inj2_rmt", "inj3_rmt", "inj4_rmt"};
  for (uint8_t i = 0; i < 4; i++) {
   esp_timer_create_args_t ta = {};
-  ta.callback = &injPulseTimerCb;
-  ta.arg = (void *)(uintptr_t)i;
-  ta.dispatch_method = ESP_TIMER_TASK;
-  ta.name = timerNames[i];
-  if (esp_timer_create(&ta, &injPulseTimers[i]) != ESP_OK) return false;
+  ta.callback = &injPulseTimerCb; ta.arg = (void *)(uintptr_t)i;
+  ta.dispatch_method = ESP_TIMER_TASK; ta.name = timerNames[i];
+  if (esp_timer_create(&ta, &injPulseTimers[i]) != ESP_OK) {
+   for (uint8_t j = 0; j < i; j++) { if (injPulseTimers[j]) esp_timer_delete(injPulseTimers[j]); injPulseTimers[j] = nullptr; }
+   rmt_del_encoder(injRmtEncoder); injRmtEncoder = nullptr;
+   return false;
+  }
  }
  injRmtCoreReady = true;
  return true;
