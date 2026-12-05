@@ -11,6 +11,7 @@
 #include "ui.h"
 #include "ble.h"
 
+bool displayReady = false;
 void setup() {
  Serial.begin(115200);
  analogSetPinAttenuation(PIN_RES, ADC_11db);
@@ -29,11 +30,9 @@ void setup() {
  pinMode(PIN_P_DN, INPUT_PULLUP);
  Wire.begin(PIN_SDA, PIN_SCL);
  Wire.setClock(400000);
- if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-  Serial.println("OLED not found");
-  for (;;) { beep(500, 200); delay(800); }
- }
- display.cp437(true);
+ displayReady = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+ if (!displayReady) Serial.println("FATAL: OLED not found; outputs locked OFF, BLE/serial diagnostics remain available.");
+ if (displayReady) display.cp437(true);
  loadCfg();
  loadCustoms();
  authLoad();
@@ -44,13 +43,12 @@ void setup() {
  encState = ((digitalRead(PIN_ENC_CLK) << 1) | digitalRead(PIN_ENC_DT)) & 0x03;
  attachInterrupt(digitalPinToInterrupt(PIN_ENC_CLK), encISR, CHANGE);
  attachInterrupt(digitalPinToInterrupt(PIN_ENC_DT),  encISR, CHANGE);
- for (uint8_t f = 0; f < 16; f++) {
-  display.clearDisplay();
-  drawInjV(34, f);
-  drawInjV(94, f + 3);
-  display.display();
-  if (f == 0) beep(2000, 60);
-  delay(110);
+ if (displayReady) {
+  for (uint8_t f = 0; f < 16; f++) {
+   display.clearDisplay(); drawInjV(34, f); drawInjV(94, f + 3); display.display();
+   if (f == 0) beep(2000, 60);
+   delay(20);
+  }
  }
  screen = SCR_MAIN;
  flipDir = 1;
@@ -58,6 +56,7 @@ void setup() {
 void loop() {
  static bool voltageStopHandled = false, ntcStopHandled = false, deadStopHandled = false, injFaultHandled = false;
  pumpTick();
+ beepTick();
  injRmtUpdate();
  if (injRmtFault && !injFaultHandled) { injFaultHandled = true; emergencyStop(); }
  if (!injRmtFault) injFaultHandled = false;
@@ -71,6 +70,7 @@ void loop() {
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   // دمای بالا: توقف کامل تا خنک‌شدن
  serialPoll();
  bleProcess();
+ if (!displayReady) { pumpHardOff(); injStop(); bleTxService(); delay(10); return; }
  calSafetyTick(ENABLE_BLE && bleConnected);
  lkTick();
  alarmBeepTick();
