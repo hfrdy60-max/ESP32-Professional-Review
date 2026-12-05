@@ -4,6 +4,7 @@
 //  inj_config.h : کتابخانه‌ها، پین‌ها، ثابت‌ها، ساختارها و وضعیت مشترک
 // ============================================================================
 #include <Arduino.h>
+#include <driver/gpio.h>
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
