@@ -21,10 +21,20 @@ static void bleFeedSrc(uint8_t src, char c) {
   if (b.over) { b.over = false; b.len = 0; if (bleErrLong < 255) bleErrLong++; return; }   // خط بلند کلاً دور ریخته می‌شود (بریده‌شده اجرا نمی‌شود)
   if (!b.len) return;
   b.s[b.len] = 0;
-  if (!strcmp(b.s, "STOP")) bleStopPending = true; // توقف فوری هنگام دریافت فرمان
+  bool isStop = !strcmp(b.s, "STOP");
+  if (isStop) bleStopPending = true; // توقف فوری هنگام دریافت فرمان
   portENTER_CRITICAL(&bleMux);
-  uint8_t nx = (bleQH + 1) % 16;
-  if (nx != bleQT) { strcpy(bleQ[bleQH].s, b.s); bleQ[bleQH].src = src; bleQH = nx; } else if (bleErrFull < 255) bleErrFull++;
+  if (isStop) {
+   // STOP همیشه اولویت دارد: فرمان‌های معطل قبلی حذف می‌شوند تا توقف پشت صف نماند.
+   bleQT = bleQH;
+   strcpy(bleQ[bleQH].s, b.s);
+   bleQ[bleQH].src = src;
+   bleQH = (uint8_t)((bleQH + 1U) % 16U);
+  } else {
+   uint8_t nx = (uint8_t)((bleQH + 1U) % 16U);
+   if (nx != bleQT) { strcpy(bleQ[bleQH].s, b.s); bleQ[bleQH].src = src; bleQH = nx; }
+   else if (bleErrFull < 255) bleErrFull++;
+  }
   portEXIT_CRITICAL(&bleMux);
   b.len = 0;
  } else if (b.len < sizeof(b.s) - 1) b.s[b.len++] = c;
