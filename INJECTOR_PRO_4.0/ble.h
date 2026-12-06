@@ -150,11 +150,12 @@ void sendRes(uint8_t phase, uint8_t mask) {
 void emergencyStop() {
  // خاموش‌سازی سخت‌افزاری باید اولین کار باشد؛ هیچ بوق یا پاک‌سازی UI پیش از آن اجرا نشود.
  bool prepWasActive = testPrepActive;
+ // قطع پمپ و ریل پیش از انتظار احتمالی RMT؛ مسیر توقف پمپ به Timeout انژکتورها وابسته نمی‌ماند.
+ pumpHardOff();
+ digitalWrite(PIN_RAIL, RELAY_OFF);
  injStop();
  injOn = false;
- pumpHardOff();
  pumpOfsLock = false;
- digitalWrite(PIN_RAIL, RELAY_OFF);  // در هر نوع توقف اضطراری، ریل سوخت نیز قطع شود
  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE;
 
  beep(900, 200);
