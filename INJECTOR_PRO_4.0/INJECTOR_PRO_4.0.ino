@@ -184,20 +184,7 @@ void loop() {
    if (testPrepActive) { testPrepTick(back); break; }
    uint32_t el = millis() - testStart;
    if (back) { pauseRun(el); break; }
-   if (curTest == TST_LIVE) {
-    if (d) {
-     if (liveSel == 0)      live.rpm   = constrain((int)live.rpm + d * 50, 300, 6500);
-     else if (liveSel == 1) live.pulse = constrain((int)live.pulse + d * 100, 500, 20000);
-     else {
-      int32_t nt = (int32_t)testTotal + d * 10000, mt = (int32_t)el + 10000;
-      if (nt < mt) nt = mt;
-      if (nt > 3600000) nt = 3600000;
-      testTotal = nt;
-     }
-     lastSig = 0xFFFFFFFF;
-    }
-    if (ok) { liveSel = (liveSel + 1) % 3; beep(2200, 20); lastSig = 0xFFFFFFFF; }
-   } else if (ok) {
+   if (ok) {
     if (curTest == TST_LEAK) { stopAll(); lkBegin(); break; }   // OK در تست نشتی: پمپ خاموش، 10 ثانیه تایمر، ثبت افت فشار
     uint32_t nb = nextBoundary(el);
     if (nb == 0) beep(800, 40);
@@ -219,7 +206,7 @@ void loop() {
    telRemain = remain;
    uint32_t rpmShown = (rpm + 5) / 10 * 10, pulseShown = usToTenthsMs(pulse);
    stepInfo(el);
-   uint32_t sig = remain * 2654435761UL ^ rpmShown * 40503UL ^ pulseShown * 97UL ^ (leakPhase ? 1 : 0) ^ ((uint32_t)runStepNo << 20) ^ ((uint32_t)liveSel << 26) ^ ((uint32_t)(pumpOfs + 64) << 12)
+   uint32_t sig = remain * 2654435761UL ^ rpmShown * 40503UL ^ pulseShown * 97UL ^ (leakPhase ? 1 : 0) ^ ((uint32_t)runStepNo << 20) ^ ((uint32_t)(pumpOfs + 64) << 12)
     ^ ((uint32_t)(pumpCur + 0.5f) << 4) ^ ((uint32_t)alarmFlags << 16) ^ ((uint32_t)((animF / 12) & 1) << 30);
    if (sig != lastSig && millis() - lastDraw >= 150) {
     drawRun(el, rpmShown, pulseShown, remain, leakPhase);
