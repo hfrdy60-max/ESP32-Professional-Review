@@ -17,46 +17,6 @@ void pumpSaveLast() {
  prefs.begin("inj", false); prefs.putFloat("plast", pumpLastDuty); prefs.end();
  pumpLastSaved = pumpLastDuty;
 }
-void defaultCustom(uint8_t k) {
- Custom &c = customs[k];
- c.leakSec = k ? 0 : 10; c.nSteps = k ? 3 : 4;
- for (int i = 0; i < CUST_MAX_STEPS; i++) c.st[i] = {1500, 3000, 30};
- if (k == 0) { c.st[0] = {1000, 2500, 30}; c.st[1] = {2500, 3500, 30}; c.st[2] = {4000, 4500, 30}; c.st[3] = {1500, 3000, 30}; }
- else        { c.st[0] = {800, 2500, 20};  c.st[1] = {2000, 3200, 20}; c.st[2] = {3500, 4200, 20}; }
-}
-void sanitizeCustom(uint8_t k) {
- Custom &c = customs[k];
- if (c.leakSec > 60) c.leakSec = 60;
- c.nSteps = constrain((int)c.nSteps, 1, (int)CUST_MAX_STEPS);
- for (int i = 0; i < CUST_MAX_STEPS; i++) {
-  c.st[i].rpm   = constrain((int)c.st[i].rpm, 300, 6500);
-  c.st[i].pulse = constrain((int)c.st[i].pulse, 500, 20000);
-  c.st[i].sec   = constrain((int)c.st[i].sec, 5, 600);
- }
-}
-void loadCustoms() {
- prefs.begin("inj", false);
- for (uint8_t k = 0; k < 2; k++) {
-  defaultCustom(k);
-  const char *key = k ? "cust2" : "cust";
-  if (prefs.getBytesLength(key) == sizeof(Custom)) prefs.getBytes(key, &customs[k], sizeof(Custom));
-  sanitizeCustom(k);
- }
- prefs.end();
-}
-void saveCustoms() {
- prefs.begin("inj", false);
- for (uint8_t k = 0; k < 2; k++) {
-  sanitizeCustom(k);
-  prefs.putBytes(k ? "cust2" : "cust", &customs[k], sizeof(Custom));
- }
- prefs.end();
-}
-uint32_t customTotalMs() {
- uint32_t t = (uint32_t)custom.leakSec * 1000UL;
- for (int i = 0; i < custom.nSteps; i++) t += (uint32_t)custom.st[i].sec * 1000UL;
- return t;
-}
 void loadCfg() {
  prefs.begin("inj", false);
  cfg.cyl       = constrain(prefs.getUChar("cyl", 4), 1, 4);
@@ -98,7 +58,7 @@ void saveCfg() {
  prefs.putBool("pctl", pumpCtl);
  prefs.end();
 }
-void saveAll() { saveCfg(); saveCustoms(); }
+void saveAll() { saveCfg(); }
 // ===================== ذخیره‌سازی کالیبراسیون (NVS) =====================
 // namespace جدا: فقط «تنظیمات کارخانه» آن را پاک می‌کند. رمز و حالت «کنترل پمپ» در namespace دیگر می‌مانند.
 const uint32_t CAL_MAGIC = 0x494E4A33UL;
