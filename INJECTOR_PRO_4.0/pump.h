@@ -170,15 +170,24 @@ static bool injRmtStartChannels() {
  injAppliedRpm = rpm; injAppliedPulse = g_pulseUs;
  portEXIT_CRITICAL(&injRmtMux);
  injRmtFault = false;
+ // وضعیت کانال‌ها و پارامترها اکنون کامل است. قفل reconfig را پیش از مسلح‌کردن اولین تایمر
+ // به‌صورت اتمیک باز می‌کنیم؛ در غیر این صورت callback ممکن است در فاصله‌ی 2ms اول اجرا شود،
+ // reconfiguring را true ببیند و بدون مسلح‌کردن پالس بعدی خارج شود.
+ portENTER_CRITICAL(&injRmtMux);
+ injRmtReconfiguring = false;
+ portEXIT_CRITICAL(&injRmtMux);
  uint8_t order = 0;
  for (uint8_t i = 0; i < 4; i++) {
   if (!(mask & (1U << i))) continue;
   injNextAt[i] = base + 2000ULL + ((uint64_t)period * order / n);
   uint64_t firstDelay = injNextAt[i] - base;
-  if (esp_timer_start_once(injPulseTimers[i], firstDelay) != ESP_OK) { (void)injRmtStopChannels(); return false; }
+  if (esp_timer_start_once(injPulseTimers[i], firstDelay) != ESP_OK) {
+   portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = true; portEXIT_CRITICAL(&injRmtMux);
+   (void)injRmtStopChannels();
+   return false;
+  }
   order++;
  }
- injRmtReconfiguring = false;  // قبل از اولین زمان‌بندی، callback اجازه‌ی اجرای پالس دارد
  return true;
 }
 
@@ -208,7 +217,7 @@ void injRmtUpdate() {
  }
  if (!injRmtStopChannels()) { injRmtFault = true; g_run = false; return; }
  if (!injRmtStartChannels()) { injRmtFault = true; g_run = false; }
- else injRmtReconfiguring = false;
+
 }
 
 void injStart() {
