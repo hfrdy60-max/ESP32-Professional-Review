@@ -398,6 +398,9 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "STOP")) {   // توقف کامل از هر حالت
   bleStopPending = false;
+  // خاموشی پمپ و ریل قبل از هر پاک‌سازی UI یا انتظار RMT انجام می‌شود.
+  pumpHardOff();
+  digitalWrite(PIN_RAIL, RELAY_OFF);
   if (screen == SCR_COIL) coilCancelRequested = true;
   resAbort = true; resAns = 2;
   if (screen == SCR_CAL && calStage == 2) leakCalCancel();
@@ -408,7 +411,7 @@ void bleCmd(char *line) {
   else if (screen == SCR_LEAKT) lkEnd();
   else if (screen == SCR_RUN) finishTest(false, testPrepActive ? 0 : millis() - testStart);
   else if (screen == SCR_PAUSE) finishTest(false, lastEl);
-  injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false;
+  injStop(); injOn = false; pumpOfsLock = false;
   bleSendf("OK");
  }
  else if (!strcmp(c, "LIVE") && n >= 3) {
