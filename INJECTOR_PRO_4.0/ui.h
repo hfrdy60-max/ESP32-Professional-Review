@@ -1434,6 +1434,7 @@ void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
  umStart = millis();
 }
 void umaxEnd(bool ok) {
+ if (ok) g_mask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask); // تخلیه نهایی از همه انژکتورهای سالم استفاده می‌کند.
  injOn = false;
  stopAll();
  umPumpOn = false;
