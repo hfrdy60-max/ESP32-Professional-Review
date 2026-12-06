@@ -188,6 +188,7 @@ void loop() {
    }
   } break;
   case SCR_RUN: {
+   if (washDrainActive) { washDrainTick(back); break; }
    if (testPrepActive) { testPrepTick(back); break; }
    uint32_t el = millis() - testStart;
    if (back) { pauseRun(el); break; }
@@ -244,6 +245,7 @@ void loop() {
    if (ok || back) { beep(1800, 25); gotoScreen(SCR_MAIN, -1); }
    break;
   case SCR_UMAX:
+   if (washDrainActive) { washDrainTick(back); break; }
    pumpButtons();
    umaxLoop(back, ok);
    break;
