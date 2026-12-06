@@ -314,7 +314,7 @@ static void sendCset() {
 // سطح دسترسی هر فرمان: 0 = بدون رمز، 1 = اپراتور (یا تکنسین)، 2 = فقط تکنسین (پیش‌فرض برای هر فرمان ناشناخته یا حساس)
 static uint8_t cmdLevel(const char *c) {
  static const char *const l0[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STOP", "LEAKX", "PINSET"};
- static const char *const l1[] = {"STATUS", "TEL", "WATCH", "GETCFG", "SENS", "START", "LIVE", "NEXT", "DIRTY", "PUMPOFS", "SET", "OK", "BACK", "HB", "ACK", "LEAKGO", "LEAKP1", "LEAKP2", "LEAKOK", "RESYES", "RESNO"};
+ static const char *const l1[] = {"STATUS", "TEL", "WATCH", "GETCFG", "SENS", "START", "LIVE", "NEXT", "DIRTY", "PUMPOFS", "SET", "OK", "BACK", "HB", "ACK", "LEAKGO", "LEAKP1", "LEAKP2", "LEAKOK"};
  for (size_t i = 0; i < sizeof(l0) / sizeof(l0[0]); i++) if (!strcmp(c, l0[i])) return 0;
  for (size_t i = 0; i < sizeof(l1) / sizeof(l1[0]); i++) if (!strcmp(c, l1[i])) return 1;
  return 2;
@@ -327,8 +327,12 @@ static bool isNum(const char *s) {
 }
 void bleCmd(char *line) {
  char *t[24];
- int n = 0;
- for (char *s = strtok(line, ","); s && n < 24; s = strtok(NULL, ",")) t[n++] = s;
+ int n = 0; bool tooManyArgs = false;
+ for (char *s = strtok(line, ","); s; s = strtok(NULL, ",")) {
+  if (n < (int)(sizeof(t) / sizeof(t[0]))) t[n++] = s;
+  else { tooManyArgs = true; break; }
+ }
+ if (tooManyArgs) { bleSendf("ERR,ARG"); return; }
  if (!n) return;
  for (char *p = t[0]; *p; p++) *p = toupper(*p);
  auto L = [&](int i) -> long { return i < n ? atol(t[i]) : 0L; };
@@ -336,7 +340,7 @@ void bleCmd(char *line) {
  uint8_t who = cmdSrc;
  uint8_t need = cmdLevel(c);
  if (resBusy) {   // تست مقاومت منتظر جواب/در حال اجراست: فقط فرمان‌های بی‌خطر
-  static const char *const okBusy[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STOP", "RESYES", "RESNO", "STATUS", "TEL", "WATCH", "HB"};
+  static const char *const okBusy[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STOP", "STATUS", "TEL", "WATCH", "HB"};
   bool allowed = false;
   for (size_t i = 0; i < sizeof(okBusy) / sizeof(okBusy[0]); i++) if (!strcmp(c, okBusy[i])) allowed = true;
   if (!allowed) { bleSendf("ERR,BUSY"); return; }
@@ -405,7 +409,7 @@ void bleCmd(char *line) {
   pumpHardOff();
   digitalWrite(PIN_RAIL, RELAY_OFF);
   if (screen == SCR_COIL) coilCancelRequested = true;
-  resAbort = true; resAns = 2;
+  resAbort = true;
   if (screen == SCR_CAL && calStage == 2) leakCalCancel();
   else if (screen == SCR_RES) { resFromWash = false; gotoScreen(SCR_MAIN, -1); }
   else if (screen == SCR_UMAX) umaxEnd(false);
@@ -585,7 +589,7 @@ void bleCmd(char *line) {
   if (c[0] == 'O') blePressOK = true; else blePressBack = true;
   bleSendf("OK");
  }
- else if (!strcmp(c, "RESYES") || !strcmp(c, "RESNO")) { if (resBusy) { resAns = (c[3] == 'Y') ? 1 : 2; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+
  else bleSendf("ERR,CMD");
 }
 void bleTick() {
