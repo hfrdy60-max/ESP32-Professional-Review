@@ -901,7 +901,7 @@ void resumeRun() {
 void finishTest(bool ok, uint32_t elMs) {
  stopAll();
  if (curTest == TST_LIVE) { live.sec = constrain(testTotal / 1000, 10, 3600); saveCfg(); }
- if (ok && curTest == TST_CLEAN && washDrainStart(PREP_OWNER_TEST, true)) {
+ if (ok && curTest != TST_LEAK && washDrainStart(PREP_OWNER_TEST, true)) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
  }
  doneOk = ok;
