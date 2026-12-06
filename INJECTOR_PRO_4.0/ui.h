@@ -519,14 +519,54 @@ enum PrepOwner : uint8_t { PREP_OWNER_NONE = 0, PREP_OWNER_TEST = 1, PREP_OWNER_
 bool testPrepActive = false;
 uint8_t testPrepStage = 0, testPrepOwner = PREP_OWNER_NONE, testPrepMask = 0, testPrepRunMask = 0, testPrepReturnMode = PM_OFF;
 uint32_t testPrepAt = 0, testPrepOpenAt = 0, testPrepDrawAt = 0;
+static bool washDrainActive = false, washDrainTimingStarted = false, washDrainResult = false;
+static uint8_t washDrainOwner = PREP_OWNER_NONE;
+static uint32_t washDrainAt = 0;
 void stopAll() {
  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;
+ washDrainActive = false; washDrainTimingStarted = false; washDrainOwner = PREP_OWNER_NONE;
  // ابتدا توان پمپ و ریل قطع می‌شود تا انتظار احتمالی RMT، خاموشی پمپ را عقب نیندازد.
  pumpHardOff();
  digitalWrite(PIN_RAIL, RELAY_OFF);
  injStop();
  injOn = false;
  pumpSaveLast();   // آخرین توان پمپ (فقط اگر تغییر کرده باشد) در حافظه
+}
+// تخلیه فشار پایان شستشو: پمپ خاموش، پالس با آخرین RPM و Pulse همان مرحله.
+bool washDrainStart(uint8_t owner, bool result) {
+ uint8_t safeMask = 0;
+ uint8_t requested = (uint8_t)(g_mask & injEnMask & 0x0F);
+ for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
+  uint8_t bit = (uint8_t)(1U << i);
+  if ((requested & bit) && resStatus[i] == RS_OK && resTenths[i] >= 90 && resTenths[i] <= 170) safeMask |= bit;
+ }
+ if (!safeMask || injRmtFault || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
+ pumpHardOff(); pumpMode = PM_OFF; pumpOfsLock = false;
+ injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
+ g_mask = safeMask; injOn = true; injStart();
+ washDrainOwner = owner; washDrainResult = result;
+ washDrainAt = 0; washDrainTimingStarted = false; washDrainActive = true;
+ return true;
+}
+void washDrainFinish(bool ok) {
+ washDrainActive = false; washDrainTimingStarted = false;
+ pumpHardOff(); injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
+ doneOk = ok;
+ if (washDrainOwner == PREP_OWNER_UMAX) bleSendf("UM_END,%u", ok ? 1 : 0);
+ washDrainOwner = PREP_OWNER_NONE;
+ if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
+ screen = SCR_DONE; flipDir = 0; dirty = true;
+}
+void washDrainTick(bool back) {
+ if (!washDrainActive) return;
+ if (back || bleStopPending || injRmtFault || !injOn || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
+  washDrainFinish(false); return;
+ }
+ if (!washDrainTimingStarted) {
+  if (g_run) { washDrainAt = millis(); washDrainTimingStarted = true; }
+  else if (!injStartPending) { washDrainFinish(false); return; }
+ }
+ if (washDrainTimingStarted && (uint32_t)(millis() - washDrainAt) >= 2000U) washDrainFinish(washDrainResult);
 }
 bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
  uint8_t runMask = (uint8_t)(g_mask & injEnMask & 0x0F);
@@ -861,6 +901,9 @@ void resumeRun() {
 void finishTest(bool ok, uint32_t elMs) {
  stopAll();
  if (curTest == TST_LIVE) { live.sec = constrain(testTotal / 1000, 10, 3600); saveCfg(); }
+ if (ok && curTest == TST_CLEAN && washDrainStart(PREP_OWNER_TEST, true)) {
+  screen = SCR_RUN; flipDir = 0; dirty = true; return;
+ }
  doneOk = ok;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
@@ -1395,6 +1438,9 @@ void umaxEnd(bool ok) {
  stopAll();
  umPumpOn = false;
  umPhase = UP_OFF;
+ if (ok && washDrainStart(PREP_OWNER_UMAX, true)) {
+  screen = SCR_UMAX; flipDir = 0; dirty = true; return;
+ }
  bleSendf("UM_END,%u", ok ? 1 : 0);
  doneOk = ok;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
