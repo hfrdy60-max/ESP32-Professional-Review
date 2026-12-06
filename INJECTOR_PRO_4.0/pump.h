@@ -1,6 +1,6 @@
 #pragma once
 #include <driver/rmt_tx.h>
-// inj_pump.h : تایمر دقیق انژکتور، سنسورها (DS18B20 و ولتاژ)، پمپ PWM و ایمنی
+// inj_pump.h : تایمر دقیق انژکتور، سنسورها (NTC و ولتاژ)، پمپ PWM و ایمنی
 // ===================== تولید پالس چهار انژکتور با RMT =====================
 volatile bool     g_run     = false;
 volatile uint32_t g_rpm     = 800;
