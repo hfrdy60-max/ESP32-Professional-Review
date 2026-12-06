@@ -149,7 +149,7 @@ void drawDropShape(int x, int y) {
  display.fillCircle(x, y, 3, WHITE);
  display.fillTriangle(x, y - 7, x - 3, y - 1, x + 3, y - 1, WHITE);
 }
-enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_UMAX, ACT_RES, ACT_LEAK, ACT_LIVE, ACT_FULL, ACT_SINGLE, ACT_SETTINGS, ACT_COIL, ACT_COUNT };
+enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_RES, ACT_LEAK, ACT_FULL, ACT_UMAX, ACT_SINGLE, ACT_COIL, ACT_SETTINGS, ACT_COUNT };
 void drawCardIcon(uint8_t act, int f) {
  switch (act) {
   case ACT_COIL:
@@ -199,14 +199,6 @@ void drawCardIcon(uint8_t act, int f) {
    display.drawLine(64, 27, 64 + (int)(11 * cosf(ang)), 27 + (int)(11 * sinf(ang)), WHITE);
    display.fillCircle(64, 27, 2, WHITE);
   } break;
-  case ACT_LIVE:
-   for (int k = 0; k < 3; k++) {
-    int x = 40 + k * 24;
-    display.drawFastVLine(x, 10, 34, WHITE);
-    int y = 12 + (int)(14 + 14 * sinf(f * 0.3f + k * 2.1f));
-    display.fillRect(x - 5, y, 11, 5, WHITE);
-   }
-   break;
   case ACT_SINGLE: {
    display.fillRect(60, 5, 3, 4, WHITE); display.fillRect(66, 5, 3, 4, WHITE);
    display.drawRect(56, 9, 16, 15, WHITE);
@@ -307,9 +299,9 @@ void flipAnimateTick() {
  if (edge >= 0 && edge < 128) for (int pg = 0; pg < 8; pg++) b[pg * 128 + edge] = 0xFF;
  display.display(); flipAnimFrame++;
 }
-enum TestId : uint8_t { TST_FULL, TST_LEAK, TST_CLEAN, TST_MANUAL, TST_ULTRA, TST_SINGLE, TST_LIVE, TST_UMAX, TST_COUNT };
+enum TestId : uint8_t { TST_FULL, TST_LEAK, TST_CLEAN, TST_MANUAL, TST_ULTRA, TST_SINGLE, TST_UMAX, TST_COUNT };
 const FaImg *testNames[TST_COUNT] = {
- &FA_T_FULL, &FA_T_LEAK, &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_LIVE, &FA_C_ULTRA
+ &FA_T_FULL, &FA_T_LEAK, &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_C_ULTRA
 };
 void drawTestTitle(uint8_t t, int16_t xRight, int16_t y, bool withNum) {
  (void)withNum;
@@ -334,7 +326,6 @@ void profile(uint8_t t, uint32_t el, uint32_t tot, uint32_t &rpm, uint32_t &puls
   case TST_MANUAL: rpm = man.rpm; pulse = man.pulse; break;
   case TST_ULTRA:  rpm = ULTRA_RPM; pulse = ULTRA_PULSE_US; break;
   case TST_SINGLE: rpm = sg.rpm; pulse = sg.pulse; break;
-  case TST_LIVE:   rpm = live.rpm; pulse = live.pulse; break;
  break;
   default: rpm = 0; pulse = 0; inject = false;
  }
@@ -395,10 +386,10 @@ bool     resAllOk = false;
 bool     resFromWash = false;
 uint32_t resShownAt = 0;
 const FaImg *mainItems[ACT_COUNT] = {
- &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_LIVE, &FA_T_FULL, &FA_T_SINGLE, &FA_M_SETTINGS, &FA_T_COIL
+ &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_FULL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_COIL, &FA_M_SETTINGS
 };
-const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, -1, TST_LEAK, TST_LIVE, TST_FULL, -1, -1, -1 };
+const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, TST_LEAK, TST_FULL, TST_FULL, -1, -1, -1, -1 };
 const FaImg *setItems[6] = { &FA_S_CYL, &FA_S_TIME, &UM_C_TITLE, &NB_PUMPCTL, &NB_FACTORY, &FA_S_BACK };
 const FaImg *rsText[4]   = { &FA_R_OK, &FA_R_BAD, &FA_R_OPEN, &FA_R_SHORT };
 void gotoScreen(uint8_t s, int8_t dir) { screen = s; flipDir = dir; dirty = true; }
@@ -762,13 +753,11 @@ void launchTest() {
  else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
  else if (curTest == TST_ULTRA)  testTotal = (uint32_t)ultraSec * 1000UL;
  else if (curTest == TST_SINGLE) testTotal = (uint32_t)sg.sec * 1000UL;
- else if (curTest == TST_LIVE)   testTotal = (uint32_t)live.sec * 1000UL;
  else                            testTotal = (uint32_t)cfg.timeSec * 1000UL;
  g_mask = (curTest == TST_SINGLE) ? (uint8_t)(1 << (sg.inj - 1)) : (uint8_t)((1 << cfg.cyl) - 1);
  g_mask &= injEnMask;   // فقط انژکتورهایی که تست مقاومت اجازه داده (قطع، اتصال کوتاه یا ردشده پالس نمی‌گیرند و پمپ مصرفشان را حساب نمی‌کند)
  if (g_mask == 0) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
  injOn = false;
- liveSel = 0;
  beep(1800, 80);
  pumpOfs = 0; pumpOfsLock = true;
  uint8_t returnMode = PM_OFF;
@@ -808,7 +797,6 @@ void pauseRun(uint32_t el) {
  lastEl = el;
  pausedAt = millis();
  stopAll();
- if (curTest == TST_LIVE) { live.sec = constrain(testTotal / 1000, 10, 3600); saveCfg(); }
  beep(1200, 60);
  screen = SCR_PAUSE; flipDir = 0; dirty = true;
 }
@@ -829,7 +817,6 @@ void resumeRun() {
 }
 void finishTest(bool ok, uint32_t elMs) {
  stopAll();
- if (curTest == TST_LIVE) { live.sec = constrain(testTotal / 1000, 10, 3600); saveCfg(); }
  if (ok && curTest != TST_LEAK && washDrainStart(PREP_OWNER_TEST, true)) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
  }
@@ -1595,9 +1582,7 @@ void drawRun(uint32_t el, uint32_t rpmShown, uint32_t pulseShown, uint32_t remai
   drawNum(x + 6, 0, runStepTot);
  }
  { char pb[10]; snprintf(pb, sizeof(pb), "P%d%%", (int)(pumpCur + 0.5f)); drawSmall(runStepTot > 0 ? 46 : 4, 0, pb); }   // درصد زنده‌ی پمپ
- bool lv = (curTest == TST_LIVE);
- if (lv) display.fillRect(0, 16 * (liveSel + 1), 128, 16, WHITE);
- uint16_t c0 = (lv && liveSel == 0) ? BLACK : WHITE, c1 = (lv && liveSel == 1) ? BLACK : WHITE, c2 = (lv && liveSel == 2) ? BLACK : WHITE;
+ uint16_t c0 = WHITE, c1 = WHITE, c2 = WHITE;
  if (leakPhase) {
   if (curTest == TST_CLEAN) drawFa(FA_T_LEAK, 124, 16);
   else { drawFa(FA_L_PUMP, 124, 16); drawFa(FA_V_ON, 31, 16); }
