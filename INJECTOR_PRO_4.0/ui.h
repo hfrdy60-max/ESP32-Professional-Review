@@ -389,7 +389,7 @@ const FaImg *mainItems[ACT_COUNT] = {
  &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_FULL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_COIL, &FA_M_SETTINGS
 };
 const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, TST_LEAK, TST_FULL, TST_FULL, -1, -1, -1, -1 };
+const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, TST_LEAK, TST_FULL, -1, -1, -1, -1 };
 const FaImg *setItems[6] = { &FA_S_CYL, &FA_S_TIME, &UM_C_TITLE, &NB_PUMPCTL, &NB_FACTORY, &FA_S_BACK };
 const FaImg *rsText[4]   = { &FA_R_OK, &FA_R_BAD, &FA_R_OPEN, &FA_R_SHORT };
 void gotoScreen(uint8_t s, int8_t dir) { screen = s; flipDir = dir; dirty = true; }
