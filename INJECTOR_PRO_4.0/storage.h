@@ -29,9 +29,6 @@ void loadCfg() {
  sg.rpm        = constrain(prefs.getUShort("srpm", 1500), 300, 6500);
  sg.pulse      = constrain(prefs.getUShort("spulse", 3000), 500, 20000);
  sg.sec        = constrain(prefs.getUShort("stime", 60), 10, 900);
- live.rpm      = constrain(prefs.getUShort("lrpm", 1500), 300, 6500);
- live.pulse    = constrain(prefs.getUShort("lpulse", 3000), 500, 20000);
- live.sec      = constrain(prefs.getUShort("lsec", 120), 10, 3600);
  pumpCtl       = prefs.getBool("pctl", true);
  pumpLastDuty  = constrain(prefs.getFloat("plast", 70.0f), 0.0f, 100.0f);
  pumpLastSaved = pumpLastDuty;
@@ -52,9 +49,6 @@ void saveCfg() {
  prefs.putUShort("srpm", sg.rpm);
  prefs.putUShort("spulse", sg.pulse);
  prefs.putUShort("stime", sg.sec);
- prefs.putUShort("lrpm", live.rpm);
- prefs.putUShort("lpulse", live.pulse);
- prefs.putUShort("lsec", live.sec);
  prefs.putBool("pctl", pumpCtl);
  prefs.end();
 }
