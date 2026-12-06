@@ -521,10 +521,11 @@ uint8_t testPrepStage = 0, testPrepOwner = PREP_OWNER_NONE, testPrepMask = 0, te
 uint32_t testPrepAt = 0, testPrepOpenAt = 0, testPrepDrawAt = 0;
 void stopAll() {
  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;
- injStop();
- injOn = false;
+ // ابتدا توان پمپ و ریل قطع می‌شود تا انتظار احتمالی RMT، خاموشی پمپ را عقب نیندازد.
  pumpHardOff();
  digitalWrite(PIN_RAIL, RELAY_OFF);
+ injStop();
+ injOn = false;
  pumpSaveLast();   // آخرین توان پمپ (فقط اگر تغییر کرده باشد) در حافظه
 }
 bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
@@ -628,6 +629,7 @@ bool runResistanceMask(uint8_t mask) {
   bool aborted = false, shortHit = false;
   digitalWrite(INJ_PINS[i], HIGH);
   uint32_t t0 = millis();
+  uint32_t lastMeasureDrawAt = 0;
   uint16_t liveT = 0;
   while ((uint32_t)(millis() - t0) < RES_DWELL_MS) {
    // سرویس سنسورها و ارتباط در طول dwell؛ STOP و خطاهای ایمنی بدون انتظار برای پایان کل تست پردازش می‌شوند.
@@ -635,7 +637,12 @@ bool runResistanceMask(uint8_t mask) {
    if (bleStopPending) resAbort = true;
    if (resAbort || voltageLowLatch || ntcFaultShutdown || deadTripped || alarmOverLatch || injRmtFault) { aborted = true; break; }
    liveT = adcToTenths(readResMv());
-   drawMeasuring(i, ord, cnt, liveT, millis() - t0);
+   uint32_t measureElapsed = (uint32_t)(millis() - t0);
+   // نمونه‌گیری و تصمیم‌گیری بدون تغییر باقی می‌ماند؛ فقط ارسال فریم OLED به 10Hz محدود می‌شود.
+   if (lastMeasureDrawAt == 0 || (uint32_t)(millis() - lastMeasureDrawAt) >= 100UL) {
+    drawMeasuring(i, ord, cnt, liveT, measureElapsed);
+    lastMeasureDrawAt = millis();
+   }
    // اتصال کوتاه شدید: اندازه‌گیری را فوراً متوقف کن.
    if (liveT < 10 && millis() - t0 > 60) { shortHit = true; break; }
    bool a = btnPressed(btnOk), b = btnPressed(btnEnc);
