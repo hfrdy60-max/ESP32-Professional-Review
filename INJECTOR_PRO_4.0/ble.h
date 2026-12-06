@@ -56,8 +56,11 @@ class BleSrvCb : public BLEServerCallbacks {
 };
 class BleRxCb : public BLECharacteristicCallbacks {
  void onWrite(BLECharacteristic *c) override {
-  auto v = c->getValue();
-  for (size_t i = 0; i < v.length(); i++) bleFeedSrc(AUTH_BLE, (char)v[i]);
+  // خواندن مستقیم بافر BLE؛ از ساخت String و تخصیص heap در هر فرمان جلوگیری می‌کند.
+  uint8_t *data = c->getData();
+  size_t len = c->getLength();
+  if (!data || !len) return;
+  for (size_t i = 0; i < len; i++) bleFeedSrc(AUTH_BLE, (char)data[i]);
  }
 };
 #if BLE_SECURE
@@ -73,6 +76,17 @@ static BLESecurity bleSecurity;
 #endif
 static BleSrvCb bleServerCallbacks;
 static BleRxCb bleRxCallbacks;
+// API نسخه Arduino-ESP32 3.0.7، notify() مقدار بازگشتی ندارد؛ نتیجه از onStatus دریافت می‌شود.
+static volatile bool txStatusSeen = false;
+static volatile uint8_t txStatusCode = 0xFF;
+static uint8_t txRetryCount = 0;
+class BleTxStatusCb : public BLECharacteristicCallbacks {
+ void onStatus(BLECharacteristic *, Status status, uint32_t) override {
+  txStatusCode = (uint8_t)status;
+  txStatusSeen = true;
+ }
+};
+static BleTxStatusCb bleTxStatusCallbacks;
 static BLE2902 bleCccdDescriptor;
 void bleInit() {
  BLEDevice::init("INJ-WASH");
@@ -84,6 +98,7 @@ void bleInit() {
  bleServer->setCallbacks(&bleServerCallbacks);
  BLEService *svc = bleServer->createService(NUS_SVC);
  bleTx = svc->createCharacteristic(NUS_TX, BLECharacteristic::PROPERTY_NOTIFY);
+ bleTx->setCallbacks(&bleTxStatusCallbacks);
  bleTx->addDescriptor(&bleCccdDescriptor);
  BLECharacteristic *rx = svc->createCharacteristic(NUS_RX, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
  rx->setCallbacks(&bleRxCallbacks);
@@ -101,16 +116,41 @@ void bleInit() {
  BLEDevice::startAdvertising();
 }
 static uint16_t txFree() { return (uint16_t)((txT - txH - 1 + sizeof(txq)) % sizeof(txq)); }
-// هر بار حداکثر یک تکه‌ی 20 بایتی (بدون delay داخل حلقه‌ی اصلی)
+// هر بار حداکثر یک تکه‌ی 20 بایتی؛ قطعه فقط پس از پذیرش BLE از صف حذف می‌شود.
 static void bleTxService() {
  static uint32_t last = 0;
- if (!bleConnected || !bleTx) { txT = txH; return; }
- if (txT == txH || millis() - last < 10) return;
+ if (!bleConnected || !bleTx) {
+  txT = txH; txRetryCount = 0; txStatusSeen = false;
+  return;
+ }
+ if (txT == txH) { txRetryCount = 0; return; }
+ uint32_t interval = txRetryCount ? 100UL : 10UL;
+ if ((uint32_t)(millis() - last) < interval) return;
  last = millis();
+
  uint8_t buf[20]; size_t m = 0;
- while (m < 20 && txT != txH) { buf[m++] = (uint8_t)txq[txT]; txT = (uint16_t)((txT + 1) % sizeof(txq)); }
+ uint16_t next = txT;
+ while (m < sizeof(buf) && next != txH) {
+  buf[m++] = (uint8_t)txq[next];
+  next = (uint16_t)((next + 1U) % sizeof(txq));
+ }
+ if (!m) return;
+
+ txStatusSeen = false;
+ txStatusCode = 0xFF;
  bleTx->setValue(buf, m);
- bleTx->notify();
+ bleTx->notify(); // در Core 3.0.7 نتیجه به‌صورت callback هم‌زمان onStatus گزارش می‌شود.
+
+ if (txStatusSeen && txStatusCode == (uint8_t)BLECharacteristicCallbacks::SUCCESS_NOTIFY) {
+  txT = next;
+  txRetryCount = 0;
+ } else if (txRetryCount < 2) {
+  txRetryCount++; // حداکثر دو بار تلاش مجدد؛ بدون انتظار یا حلقه‌ی نامحدود
+ } else {
+  txT = next;     // پس از سه تلاش ناموفق، صف قفل نمی‌شود
+  txRetryCount = 0;
+  if (txDropped < 65535U) txDropped++;
+ }
 }
 void bleSend(const char *s) {
  if (!bleConnected || !bleTx || !s || !*s) return;
