@@ -273,7 +273,6 @@ static int8_t testByName(const char *s) {
  if (!strcmp(s, "MANUAL"))  return TST_MANUAL;
  if (!strcmp(s, "ULTRA"))   return TST_ULTRA;
  if (!strcmp(s, "SINGLE"))  return TST_SINGLE;
- if (!strcmp(s, "LIVE"))    return TST_LIVE;
  return -1;
 }
 static bool bleSetKey(const char *k, long v) {
@@ -286,9 +285,6 @@ static bool bleSetKey(const char *k, long v) {
  else if (!strcmp(k, "srpm"))   sg.rpm = constrain(v, 300, 6500);
  else if (!strcmp(k, "spulse")) sg.pulse = constrain(v, 500, 20000);
  else if (!strcmp(k, "stime"))  sg.sec = constrain(v, 10, 900);
- else if (!strcmp(k, "lrpm"))   live.rpm = constrain(v, 300, 6500);
- else if (!strcmp(k, "lpulse")) live.pulse = constrain(v, 500, 20000);
- else if (!strcmp(k, "lsec"))   live.sec = constrain(v, 10, 3600);
  else if (!strcmp(k, "utime"))  ultraSec = constrain(v, 10, 1800);
  else return false;
  cfgPending = true; cfgPendingAt = millis();   // ذخیره‌ی با تأخیر 2 ثانیه (جلوگیری از فرسودگی فلش)
@@ -382,8 +378,8 @@ void bleCmd(char *line) {
  else if (!strcmp(c, "HB")) { phoneHbAt = millis(); }
  else if (!strcmp(c, "ACK")) { bleSendf(alarmAckOver() ? "OK" : "ERR,HOT"); }
  else if (!strcmp(c, "GETCFG")) {
-  bleSendf("CFG,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", cfg.cyl, cfg.timeSec, man.rpm, man.pulse, man.timeSec,
-   sg.inj, sg.rpm, sg.pulse, sg.sec, live.rpm, live.pulse, live.sec, ultraSec, pumpCtl ? 1 : 0);
+  bleSendf("CFG,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", cfg.cyl, cfg.timeSec, man.rpm, man.pulse, man.timeSec,
+   sg.inj, sg.rpm, sg.pulse, sg.sec, ultraSec, pumpCtl ? 1 : 0);
  }
  else if (!strcmp(c, "SET") && n >= 3) { bleSendf(bleSetKey(t[1], atol(t[2])) ? "OK" : "ERR,KEY"); }
  else if (!strcmp(c, "START") && n >= 2) {
@@ -423,8 +419,7 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "LIVE") && n >= 3) {
   long r = atol(t[1]), p = atol(t[2]);
-  if (screen == SCR_RUN && curTest == TST_LIVE) { live.rpm = constrain(r, 300, 6500); live.pulse = constrain(p, 500, 20000); lastSig = 0xFFFFFFFF; }
-  else if (screen == SCR_RUN && curTest == TST_MANUAL) { man.rpm = constrain(r, 300, 6500); man.pulse = constrain(p, 500, 20000); lastSig = 0xFFFFFFFF; }
+  if (screen == SCR_RUN && curTest == TST_MANUAL) { man.rpm = constrain(r, 300, 6500); man.pulse = constrain(p, 500, 20000); lastSig = 0xFFFFFFFF; }
   else { bleSendf("ERR,NOTRUN"); return; }
   bleSendf("OK");
  }
