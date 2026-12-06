@@ -537,44 +537,9 @@ void drawMeasuring(uint8_t idx, uint8_t ord, uint8_t cnt, uint16_t tenths, uint3
  display.display();
 }
 // تست مقاومت فقط روی انژکتورهای انتخاب‌شده با mask (بیت0 = انژکتور1)
-// ---- پرسش تأیید برای انژکتور با مقاومت زیاد (پالس قطع است تا جواب بدهید)
-static void drawAskRes(uint8_t idx, uint16_t tenths, uint32_t leftMs) {
- display.clearDisplay(); display.cp437(true);
- drawNum(118, 0, idx + 1); drawFa(FA_L_INJ, 116, 0);
- drawNum1(10, 0, tenths);
- display.setTextSize(1); display.setTextColor(WHITE); display.setCursor(10 + num1Width(tenths) + 2, 4); display.write(0xEA);
- display.drawFastHLine(0, 15, 128, WHITE);
- drawFaCenter(NC_HIGHR, 19);
- drawFaCenter(NC_PULSEQ, 35);
- drawFa(NC_YES, 124, 48); drawSmall(124 - NC_YES.w - 20, 52, "OK=");
- drawSmall(2, 52, "BACK="); drawFa(NC_NO, 40 + NC_NO.w, 48);
- int w = (int)(60UL * leftMs / 60000UL);
- display.drawFastHLine(34, 63, w, WHITE);
- display.display();
-}
-// 1 = بله، 0 = خیر (یا بدون جواب تا 60 ثانیه)، -1 = لغو کل تست
-static int8_t askHighRes(uint8_t idx, uint16_t tenths) {
- resAns = 0;
- digitalWrite(INJ_PINS[idx], LOW);
- bleSendf("RESASK,%u,%u", idx, tenths);
- beep(1200, 150);
- uint32_t t0 = millis(), lastDraw = 0;
- while (millis() - t0 < 60000UL) {
-  pumpTick(); serialPoll(); bleProcess(); bleTick();
-  if (resAbort) return -1;
-  bool yes = btnPressed(btnOk) || btnPressed(btnEnc), no = btnPressed(btnBack);
-  if (yes || resAns == 1) return 1;
-  if (no || resAns == 2) return 0;
-  if (millis() - lastDraw > 150) { lastDraw = millis(); drawAskRes(idx, tenths, 60000UL - (millis() - t0)); }
-  delay(5);
- }
- return 0;
-}
-
 // تست مقاومت فقط روی انژکتورهای انتخاب‌شده با mask (بیت0 = انژکتور1)
-// قاعده‌ها: اتصال کوتاه ← پالس فوراً قطع و انژکتور غیرفعال. قطع (بی‌انژکتور) ← غیرفعال.
-// مقاومت بیش از 17 اهم یا خارج از محدوده‌ی عادی ← پالس قطع، پرسش تأیید؛ «بله» = ادامه، «خیر» = هرگز پالس نگیرد
-// و پمپ مصرف آن را در محاسبه نادیده بگیرد (از طریق injEnMask).
+// قاعده‌ها: فقط مقاومت 9.0 تا 17.0 اهم مجوز پالس می‌گیرد؛ اتصال کوتاه، مدار باز و هر مقدار خارج از محدوده رد می‌شود.
+// هیچ تأیید دستی برای دورزدن قفل مقاومت وجود ندارد؛ انژکتور ردشده در injEnMask غیرفعال می‌ماند.
 bool runResistanceMask(uint8_t mask) {
  stopAll();
  resAbort = false; resBusy = true; resMeasured = false;
