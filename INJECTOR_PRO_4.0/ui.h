@@ -149,6 +149,7 @@ void drawDropShape(int x, int y) {
  display.fillCircle(x, y, 3, WHITE);
  display.fillTriangle(x, y - 7, x - 3, y - 1, x + 3, y - 1, WHITE);
 }
+// منوی اصلی: شستشو، دستی، اولترا، مقاومت، نشتی، دبی، شستشوی حرفه‌ای، تک‌انژکتور، کویل، تنظیمات.
 enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_RES, ACT_LEAK, ACT_FULL, ACT_UMAX, ACT_SINGLE, ACT_COIL, ACT_SETTINGS, ACT_COUNT };
 void drawCardIcon(uint8_t act, int f) {
  switch (act) {
