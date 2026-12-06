@@ -1475,6 +1475,7 @@ bool testPrepTick(bool back) {
  if (testPrepStage == 2 && (uint32_t)(millis() - testPrepOpenAt) >= TEST_PREP_OPEN_MS) {
   for (uint8_t i = 0; i < 4; i++) digitalWrite(INJ_PINS[i], LOW);
   digitalWrite(PIN_RAIL, RELAY_OFF);
+  pumpHardOff(); // در پایان ثانیه سوم پمپ واقعاً صفر می‌شود؛ حالت تست بلافاصله پس از آن فعال می‌شود.
   pumpMode = testPrepReturnMode;
   pumpOfsLock = (testPrepReturnMode == PM_LEAK5);
   pumpOfs = 0;
