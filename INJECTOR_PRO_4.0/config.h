@@ -49,7 +49,6 @@ const uint32_t AUTH_IDLE_MS = 300000;                // انقضای نشست ت
 const uint32_t AUTH_IDLE_OP_MS = 900000;             // انقضای نشست اپراتور: 15 دقیقه
 const uint32_t UNAUTH_CONN_MS = 30000;               // اتصال بلوتوثی که 30 ثانیه رمز نزند قطع می‌شود
 const uint32_t QC_MAX_MS = 60000;                    // سقف زمان چک سریع
-const uint16_t RES_CONFIRM_X10 = 170;                // مقاومت بالاتر از 17.0 اهم: قطع پالس و پرسش تأیید
 const uint8_t  PIN_MIN_TECH = 6, PIN_MIN_OP = 4;     // حداقل طول رمز تکنسین / اپراتور
 const uint8_t  PROTO_VER = 2;                        // نسخه‌ی پروتکل فرمان‌ها
 const uint32_t LEAK_HOLD_MS = 10000;                 // تست افت فشار: 10 ثانیه
@@ -202,7 +201,6 @@ uint32_t calDoneAt = 0;
 uint8_t  injEnMask = 0x00;                     // Fail-safe: تا تأیید تست مقاومت هیچ انژکتوری مجاز به پالس نیست
 bool     resMeasured = false;                  // تست مقاومت حداقل یک‌بار انجام شده
 bool     resBusy = false;                      // تست مقاومت در حال اجرا (یا منتظر تأیید)
-volatile uint8_t resAns = 0;                   // پاسخ تأیید: 0 منتظر، 1 بله، 2 خیر
 volatile bool resAbort = false;
 volatile bool bleLostEvent = false;            // رویداد قطع بلوتوث
 volatile bool bleDisconnectGraceActive = false; // مهلت 10 ثانیه‌ای قطع ارتباط
