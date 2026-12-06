@@ -102,7 +102,7 @@ const uint8_t PIN_VSENS = 33;   // تقسیم‌ولتاژ 39K/10K + خازن 10
 const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
 const int ENC_DIR = 1;
 const int ENC_STEPS = 4;
-const uint32_t RES_DWELL_MS = 1000;
+const uint32_t RES_DWELL_MS = 100; // زمان اندازه‌گیری هر انژکتور: 100ms؛ اجرای غیرمسدودکننده در SW-01 هنوز لازم است.
 const uint32_t LEAK_PHASE_MS   = 10000;
 const uint32_t CLEAN_STEP_MS   = 20000;
 const uint8_t  CLEAN_STEPS     = 12;
