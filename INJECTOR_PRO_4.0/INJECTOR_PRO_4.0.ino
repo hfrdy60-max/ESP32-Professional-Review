@@ -52,7 +52,6 @@ void setup() {
  if (!displayReady) Serial.println("FATAL: OLED not found; outputs locked OFF, BLE/serial diagnostics remain available.");
  if (displayReady) display.cp437(true);
  loadCfg();
- loadCustoms();
  authLoad();
  calLoadAll();     // تنظیمات، نقاط، مرحله‌ها و جدول ضرایب از NVS؛ جدول ریز PCHIP یک‌بار ساخته می‌شود
  pumpInit();
@@ -144,10 +143,9 @@ void loop() {
     beep(2200, 20);
     if (setIdx == 0)      startOneParam(P_CFG_CYL, SCR_SETTINGS);
     else if (setIdx == 1) startOneParam(P_CFG_TIME, SCR_SETTINGS);
-    else if (setIdx == 2 || setIdx == 3) { cwSel = setIdx - 2; cIdx = 0; curStepEdit = 0; gotoScreen(SCR_CEDIT, 1); }
-    else if (setIdx == 4) startPinFlow(PA_PUMPCTL);   // «کنترل پمپ» فعال/غیرفعال: با رمز؛ همان لحظه در حافظه ثبت می‌شود
-    else if (setIdx == 5) startPinFlow(PA_CAL);       // کالیبراسیون: با رمز
-    else if (setIdx == 6) startPinFlow(PA_FAC);       // تنظیمات کارخانه: با رمز
+    else if (setIdx == 2) startPinFlow(PA_PUMPCTL);   // «کنترل پمپ» فعال/غیرفعال: با رمز؛ همان لحظه در حافظه ثبت می‌شود
+    else if (setIdx == 3) startPinFlow(PA_CAL);       // کالیبراسیون: با رمز
+    else if (setIdx == 4) startPinFlow(PA_FAC);       // تنظیمات کارخانه: با رمز
     else { saveAll(); gotoScreen(SCR_MAIN, -1); }
    }
    if (back) { beep(1500, 20); saveAll(); gotoScreen(SCR_MAIN, -1); }
@@ -155,13 +153,6 @@ void loop() {
   case SCR_PIN:
    pinUiLoop(d, ok, back);
    break;
-  case SCR_CEDIT:
-   if (d) moveSel(cIdx, C_COUNT, d);
-   if (ok) {
-    beep(2200, 20);
-    if (cIdx == C_COUNT - 1) { saveAll(); gotoScreen(SCR_SETTINGS, -1); }
-    else startOneParam(cIds[cIdx], SCR_CEDIT);
-   }
    if (back) { beep(1500, 20); saveAll(); gotoScreen(SCR_SETTINGS, -1); }
    break;
   case SCR_CONFIRM:
@@ -294,7 +285,7 @@ void loop() {
  if (millis() - lastAnim >= 60) {
   lastAnim = millis();
   animF++;
-  if (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_PARAM || screen == SCR_CEDIT || screen == SCR_PIN ||
+  if (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_PARAM || screen == SCR_PIN ||
     screen == SCR_PAUSE || screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_FACTORY || screen == SCR_QC || screen == SCR_LEAKT) dirty = true;
   else if ((alarmFlags && screen != SCR_RUN) || blePassKey) dirty = true;   // چشمک‌زدن هشدار / رمز جفت‌سازی
  }
