@@ -30,7 +30,6 @@
 #include "fa_umax.h"
 struct Btn   { uint8_t pin; bool state; uint32_t t; };
 struct Step  { uint16_t rpm; uint16_t pulse; };
-struct CStep { uint16_t rpm; uint16_t pulse; uint16_t sec; };
 // NTC 10K B3950: 3.3V -> مقاومت ثابت 10K -> GPIO35 -> NTC -> GND
 const uint8_t PIN_NTC = 35;
 // ---- کالیبراسیون
@@ -186,20 +185,10 @@ struct Live {
  uint16_t sec   = 120;
 } live;
 uint16_t ultraSec = 120;
-const uint8_t CUST_MAX_STEPS = 12;
-struct Custom {
- uint8_t leakSec;
- uint8_t nSteps;
- CStep   st[CUST_MAX_STEPS];
-};
-Custom  customs[2];
-uint8_t cwSel = 0;
-#define custom customs[cwSel]
-uint8_t curStepEdit = 0;
 // ---- وضعیت مشترک بین هدرها
-enum Screen : uint8_t { SCR_MAIN, SCR_SETTINGS, SCR_PARAM, SCR_CEDIT, SCR_CONFIRM, SCR_RES, SCR_RUN, SCR_PAUSE, SCR_DONE, SCR_UMAX, SCR_CAL, SCR_FACTORY, SCR_PIN, SCR_QC, SCR_LEAKT, SCR_COIL };
+enum Screen : uint8_t { SCR_MAIN, SCR_SETTINGS, SCR_PARAM, SCR_CONFIRM, SCR_RES, SCR_RUN, SCR_PAUSE, SCR_DONE, SCR_UMAX, SCR_CAL, SCR_FACTORY, SCR_PIN, SCR_QC, SCR_LEAKT, SCR_COIL };
 uint8_t  screen = SCR_MAIN;
-uint8_t  mainIdx = 0, setIdx = 0, cIdx = 0;
+uint8_t  mainIdx = 0, setIdx = 0;
 uint8_t  curTest = 0;
 uint32_t testStart = 0, testTotal = 0, pausedAt = 0, lastEl = 0;
 uint8_t  runStepNo = 0, runStepTot = 0, liveSel = 0;
