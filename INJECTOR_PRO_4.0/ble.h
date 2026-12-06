@@ -268,12 +268,9 @@ static bool calIdle();
 static bool idleScr() { return screen == SCR_MAIN || screen == SCR_DONE || screen == SCR_CONFIRM; }
 static int8_t testByName(const char *s) {
  if (!strcmp(s, "FULL"))    return TST_FULL;
- if (!strcmp(s, "SWEEP"))   return TST_SWEEP;
  if (!strcmp(s, "LEAK"))    return TST_LEAK;
  if (!strcmp(s, "CLEAN"))   return TST_CLEAN;
  if (!strcmp(s, "MANUAL"))  return TST_MANUAL;
- if (!strcmp(s, "CUSTOM1")) return TST_CUSTOM;
- if (!strcmp(s, "CUSTOM2")) return TST_CUSTOM2;
  if (!strcmp(s, "ULTRA"))   return TST_ULTRA;
  if (!strcmp(s, "SINGLE"))  return TST_SINGLE;
  if (!strcmp(s, "LIVE"))    return TST_LIVE;
