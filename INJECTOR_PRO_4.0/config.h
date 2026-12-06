@@ -179,11 +179,6 @@ struct Single {
  uint16_t pulse = 3000;
  uint16_t sec   = 60;
 } sg;
-struct Live {
- uint16_t rpm   = 1500;
- uint16_t pulse = 3000;
- uint16_t sec   = 120;
-} live;
 uint16_t ultraSec = 120;
 // ---- وضعیت مشترک بین هدرها
 enum Screen : uint8_t { SCR_MAIN, SCR_SETTINGS, SCR_PARAM, SCR_CONFIRM, SCR_RES, SCR_RUN, SCR_PAUSE, SCR_DONE, SCR_UMAX, SCR_CAL, SCR_FACTORY, SCR_PIN, SCR_QC, SCR_LEAKT, SCR_COIL };
@@ -191,7 +186,7 @@ uint8_t  screen = SCR_MAIN;
 uint8_t  mainIdx = 0, setIdx = 0;
 uint8_t  curTest = 0;
 uint32_t testStart = 0, testTotal = 0, pausedAt = 0, lastEl = 0;
-uint8_t  runStepNo = 0, runStepTot = 0, liveSel = 0;
+uint8_t  runStepNo = 0, runStepTot = 0;
 bool     doneOk = true;
 bool     dirty = true;
 bool     injOn = false;
