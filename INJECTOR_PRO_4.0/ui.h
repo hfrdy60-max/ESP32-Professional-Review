@@ -149,7 +149,7 @@ void drawDropShape(int x, int y) {
  display.fillCircle(x, y, 3, WHITE);
  display.fillTriangle(x, y - 7, x - 3, y - 1, x + 3, y - 1, WHITE);
 }
-enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_UMAX, ACT_RES, ACT_LEAK, ACT_SWEEP, ACT_LIVE, ACT_FULL, ACT_SINGLE, ACT_CUSTOM1, ACT_CUSTOM2, ACT_SETTINGS, ACT_COIL, ACT_COUNT };
+enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_UMAX, ACT_RES, ACT_LEAK, ACT_LIVE, ACT_FULL, ACT_SINGLE, ACT_SETTINGS, ACT_COIL, ACT_COUNT };
 void drawCardIcon(uint8_t act, int f) {
  switch (act) {
   case ACT_COIL:
@@ -223,13 +223,7 @@ void drawCardIcon(uint8_t act, int f) {
    display.drawFastHLine(x1, y2, 6, WHITE);     display.drawFastVLine(x1, y2 - 5, 6, WHITE);
    display.drawFastHLine(x2 - 5, y2, 6, WHITE); display.drawFastVLine(x2, y2 - 5, 6, WHITE);
   } break;
-  case ACT_CUSTOM1: case ACT_CUSTOM2: {
-   static const int8_t hh[6] = {10, 16, 24, 32, 22, 14};
-   for (int i = 0; i < 6; i++) {
-    int x = 28 + i * 12, h = (act == ACT_CUSTOM2) ? hh[5 - i] : hh[i];
-    if (i == (f / 2) % 6) display.fillRect(x, 44 - h, 8, h, WHITE); else display.drawRect(x, 44 - h, 8, h, WHITE);
-   }
-  } break;
+ break;
   case ACT_ULTRA:
    display.fillRect(54, 43, 20, 4, WHITE);
    for (int k = 0; k < 3; k++) {
@@ -248,15 +242,7 @@ void drawCardIcon(uint8_t act, int f) {
    int y = (l < 22) ? 44 - l * 32 / 22 : 44;
    display.fillCircle(14 + u, y, 3, WHITE);
   } break;
-  case ACT_SWEEP: {
-   int py = 27;
-   for (int x = 14; x <= 114; x++) {
-    int y = 27 + (int)(13 * sinf(x * x * 0.0038f + f * 0.45f));
-    if (x > 14) display.drawLine(x - 1, py, x, y, WHITE);
-    py = y;
-   }
-   for (int x = 14; x <= 114; x += 4) display.drawPixel(x, 27, WHITE);
-  } break;
+ break;
   case ACT_FULL: {
    for (int d = 180; d >= 0; d -= 3) display.drawPixel(64 + (int)(20 * cosf(d * DEG)), 40 - (int)(20 * sinf(d * DEG)), WHITE);
    for (int d = 180; d >= 0; d -= 15) {
@@ -321,24 +307,19 @@ void flipAnimateTick() {
  if (edge >= 0 && edge < 128) for (int pg = 0; pg < 8; pg++) b[pg * 128 + edge] = 0xFF;
  display.display(); flipAnimFrame++;
 }
-enum TestId : uint8_t { TST_FULL, TST_SWEEP, TST_LEAK, TST_CLEAN, TST_MANUAL, TST_CUSTOM, TST_ULTRA, TST_SINGLE, TST_LIVE, TST_CUSTOM2, TST_UMAX, TST_COUNT };
+enum TestId : uint8_t { TST_FULL, TST_LEAK, TST_CLEAN, TST_MANUAL, TST_ULTRA, TST_SINGLE, TST_LIVE, TST_UMAX, TST_COUNT };
 const FaImg *testNames[TST_COUNT] = {
- &FA_T_FULL, &FA_T_SWEEP, &FA_T_LEAK, &FA_T_CLEAN, &FA_T_MANUAL, &FA_T_CUSTOM, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_LIVE, &FA_T_CUSTOM, &FA_C_ULTRA
+ &FA_T_FULL, &FA_T_LEAK, &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_LIVE, &FA_C_ULTRA
 };
-bool isCustom(uint8_t t) { return t == TST_CUSTOM || t == TST_CUSTOM2; }
 void drawTestTitle(uint8_t t, int16_t xRight, int16_t y, bool withNum) {
- if (withNum && isCustom(t)) {
-  drawFa(*testNames[t], xRight, y);
-  drawNum(xRight - testNames[t]->w - 6, y, (t == TST_CUSTOM) ? 1 : 2);
- } else drawFa(*testNames[t], xRight, y);
+ (void)withNum;
+ drawFa(*testNames[t], xRight, y);
 }
 void profile(uint8_t t, uint32_t el, uint32_t tot, uint32_t &rpm, uint32_t &pulse, bool &inject) {
- float p = tot ? (float)el / tot : 0; if (p > 1) p = 1;
  inject = true;
  switch (t) {
   case TST_FULL:   rpm = 6000; pulse = 14000; break;
-  case TST_SWEEP: { float q = (p < 0.5f) ? p * 2 : (1 - p) * 2;
-           rpm = 800 + 5200 * q; pulse = 2500 + 8500 * q; } break;
+ break;
   case TST_LEAK:   inject = false; rpm = 0; pulse = 0; break;
   case TST_CLEAN:
    if (el < LEAK_PHASE_MS) { inject = false; rpm = 0; pulse = 0; }
@@ -354,49 +335,28 @@ void profile(uint8_t t, uint32_t el, uint32_t tot, uint32_t &rpm, uint32_t &puls
   case TST_ULTRA:  rpm = ULTRA_RPM; pulse = ULTRA_PULSE_US; break;
   case TST_SINGLE: rpm = sg.rpm; pulse = sg.pulse; break;
   case TST_LIVE:   rpm = live.rpm; pulse = live.pulse; break;
-  case TST_CUSTOM: case TST_CUSTOM2: {
-   uint32_t leakMs = (uint32_t)custom.leakSec * 1000UL;
-   if (el < leakMs) { inject = false; rpm = 0; pulse = 0; }
-   else {
-    uint32_t tt = el - leakMs, acc = 0;
-    uint8_t k = 0;
-    for (k = 0; k < custom.nSteps; k++) {
-     acc += (uint32_t)custom.st[k].sec * 1000UL;
-     if (tt < acc) break;
-    }
-    if (k >= custom.nSteps) k = custom.nSteps - 1;
-    rpm = custom.st[k].rpm;
-    pulse = custom.st[k].pulse;
-   }
-  } break;
+ break;
   default: rpm = 0; pulse = 0; inject = false;
  }
 }
-enum ParamId : uint8_t { P_MAN_RPM, P_MAN_PULSE, P_MAN_SEC, P_SG_INJ, P_SG_RPM, P_SG_PULSE, P_SG_SEC, P_UL_SEC,
-             P_CFG_CYL, P_CFG_TIME, P_C_LEAK, P_C_STEPS, P_C_STEP, P_C_RPM, P_C_PULSE, P_C_SEC };
+enum ParamId : uint8_t { P_MAN_RPM, P_MAN_PULSE, P_MAN_SEC, P_SG_INJ, P_SG_RPM, P_SG_PULSE, P_SG_SEC, P_UL_SEC, P_CFG_CYL, P_CFG_TIME };
 long pGet(uint8_t id) {
  switch (id) {
   case P_MAN_RPM: return man.rpm;   case P_MAN_PULSE: return man.pulse;   case P_MAN_SEC: return man.timeSec;
   case P_SG_INJ: return sg.inj;     case P_SG_RPM: return sg.rpm;         case P_SG_PULSE: return sg.pulse;   case P_SG_SEC: return sg.sec;
   case P_UL_SEC: return ultraSec;   case P_CFG_CYL: return cfg.cyl;       case P_CFG_TIME: return cfg.timeSec;
-  case P_C_LEAK: return custom.leakSec;   case P_C_STEPS: return custom.nSteps;   case P_C_STEP: return curStepEdit + 1;
-  case P_C_RPM: return custom.st[curStepEdit].rpm;   case P_C_PULSE: return custom.st[curStepEdit].pulse;   case P_C_SEC: return custom.st[curStepEdit].sec;
  }
  return 0;
 }
 void pRange(uint8_t id, long &mn, long &mx, long &st) {
  switch (id) {
-  case P_MAN_RPM: case P_SG_RPM: case P_C_RPM:       mn = 300; mx = 6500;  st = 50;  break;
-  case P_MAN_PULSE: case P_SG_PULSE: case P_C_PULSE: mn = 500; mx = 20000; st = 100; break;
+  case P_MAN_RPM: case P_SG_RPM:       mn = 300; mx = 6500;  st = 50;  break;
+  case P_MAN_PULSE: case P_SG_PULSE: mn = 500; mx = 20000; st = 100; break;
   case P_MAN_SEC: case P_SG_SEC:                     mn = 10;  mx = 900;   st = 10;  break;
   case P_SG_INJ:   mn = 1;  mx = cfg.cyl;    st = 1;  break;
   case P_UL_SEC:   mn = 10; mx = 1800;       st = 10; break;
   case P_CFG_CYL:  mn = 1;  mx = 4;          st = 1;  break;
   case P_CFG_TIME: mn = 10; mx = 600;        st = 10; break;
-  case P_C_LEAK:   mn = 0;  mx = 60;         st = 5;  break;
-  case P_C_STEPS:  mn = 1;  mx = CUST_MAX_STEPS; st = 1; break;
-  case P_C_STEP:   mn = 1;  mx = custom.nSteps;  st = 1; break;
-  case P_C_SEC:    mn = 5;  mx = 600;        st = 5;  break;
   default:         mn = 0;  mx = 100;        st = 1;
  }
 }
@@ -408,29 +368,21 @@ void pSet(uint8_t id, long v) {
   case P_MAN_RPM: man.rpm = v; break;     case P_MAN_PULSE: man.pulse = v; break;   case P_MAN_SEC: man.timeSec = v; break;
   case P_SG_INJ: sg.inj = v; break;       case P_SG_RPM: sg.rpm = v; break;         case P_SG_PULSE: sg.pulse = v; break;   case P_SG_SEC: sg.sec = v; break;
   case P_UL_SEC: ultraSec = v; break;     case P_CFG_CYL: cfg.cyl = v; break;       case P_CFG_TIME: cfg.timeSec = v; break;
-  case P_C_LEAK: custom.leakSec = v; break;
-  case P_C_STEPS: custom.nSteps = v; if (curStepEdit >= custom.nSteps) curStepEdit = custom.nSteps - 1; break;
-  case P_C_STEP: curStepEdit = v - 1; break;
-  case P_C_RPM: custom.st[curStepEdit].rpm = v; break;
-  case P_C_PULSE: custom.st[curStepEdit].pulse = v; break;
-  case P_C_SEC: custom.st[curStepEdit].sec = v; break;
  }
 }
 
 const FaImg *pLabel(uint8_t id) {
  switch (id) {
-  case P_MAN_RPM: case P_SG_RPM: case P_C_RPM:       return &FA_L_RPM;
-  case P_MAN_PULSE: case P_SG_PULSE: case P_C_PULSE: return &FA_L_PULSE;
-  case P_MAN_SEC: case P_SG_SEC: case P_UL_SEC: case P_C_SEC: return &FA_C_TIMES;
+  case P_MAN_RPM: case P_SG_RPM:       return &FA_L_RPM;
+  case P_MAN_PULSE: case P_SG_PULSE: return &FA_L_PULSE;
+  case P_MAN_SEC: case P_SG_SEC: case P_UL_SEC: return &FA_C_TIMES;
   case P_SG_INJ:   return &FA_L_INJ;
   case P_CFG_CYL:  return &FA_S_CYL;
   case P_CFG_TIME: return &FA_S_TIME;
-  case P_C_LEAK:   return &FA_C_LEAK;
-  case P_C_STEPS:  return &FA_C_STEPS;
   default:         return &FA_C_STEP;
  }
 }
-bool pIsPulse(uint8_t id) { return id == P_MAN_PULSE || id == P_SG_PULSE || id == P_C_PULSE; }
+bool pIsPulse(uint8_t id) { return id == P_MAN_PULSE || id == P_SG_PULSE; }
 const uint8_t SEQ_MAN[3] = { P_MAN_RPM, P_MAN_PULSE, P_MAN_SEC };
 const uint8_t SEQ_SG[4]  = { P_SG_INJ, P_SG_RPM, P_SG_PULSE, P_SG_SEC };
 const uint8_t SEQ_UL[1]  = { P_UL_SEC };
@@ -443,14 +395,11 @@ bool     resAllOk = false;
 bool     resFromWash = false;
 uint32_t resShownAt = 0;
 const FaImg *mainItems[ACT_COUNT] = {
- &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_SWEEP, &FA_T_LIVE, &FA_T_FULL, &FA_T_SINGLE, &FA_T_CUSTOM, &FA_T_CUSTOM, &FA_M_SETTINGS, &FA_T_COIL
+ &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_LIVE, &FA_T_FULL, &FA_T_SINGLE, &FA_M_SETTINGS, &FA_T_COIL
 };
-const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0 };
-const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, -1, TST_LEAK, TST_SWEEP, TST_LIVE, TST_FULL, -1, TST_CUSTOM, TST_CUSTOM2, -1, -1 };
-const FaImg *setItems[6] = { &FA_S_CYL, &FA_S_TIME, &FA_T_CUSTOM, &FA_T_CUSTOM, &UM_C_TITLE, &FA_S_BACK };
-const uint8_t C_COUNT = 7;
-const FaImg *cItems[C_COUNT] = { &FA_C_LEAK, &FA_C_STEPS, &FA_C_STEP, &FA_L_RPM, &FA_L_PULSE, &FA_C_TIMES, &FA_S_BACK };
-const uint8_t cIds[6] = { P_C_LEAK, P_C_STEPS, P_C_STEP, P_C_RPM, P_C_PULSE, P_C_SEC };
+const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, -1, TST_LEAK, TST_LIVE, TST_FULL, -1, -1, -1 };
+const FaImg *setItems[6] = { &FA_S_CYL, &FA_S_TIME, &UM_C_TITLE, &NB_PUMPCTL, &NB_FACTORY, &FA_S_BACK };
 const FaImg *rsText[4]   = { &FA_R_OK, &FA_R_BAD, &FA_R_OPEN, &FA_R_SHORT };
 void gotoScreen(uint8_t s, int8_t dir) { screen = s; flipDir = dir; dirty = true; }
 void moveCard(uint8_t &idx, uint8_t n, int d) {
@@ -478,22 +427,12 @@ void startOneParam(uint8_t id, uint8_t ret) {
 }
 uint32_t leakPhaseMs() {
  if (curTest == TST_CLEAN)  return LEAK_PHASE_MS;
- if (isCustom(curTest))     return (uint32_t)custom.leakSec * 1000UL;
  return 0;
 }
 uint32_t nextBoundary(uint32_t el) {
  if (curTest == TST_CLEAN) {
   for (uint8_t k = 0; k <= CLEAN_STEPS; k++) {
    uint32_t b = LEAK_PHASE_MS + (uint32_t)k * CLEAN_STEP_MS;
-   if (b > el) return b;
-  }
-  return testTotal;
- }
- if (isCustom(curTest)) {
-  uint32_t b = (uint32_t)custom.leakSec * 1000UL;
-  if (b > el) return b;
-  for (uint8_t i = 0; i < custom.nSteps; i++) {
-   b += (uint32_t)custom.st[i].sec * 1000UL;
    if (b > el) return b;
   }
   return testTotal;
@@ -505,14 +444,6 @@ void stepInfo(uint32_t el) {
  if (curTest == TST_CLEAN) {
   runStepTot = CLEAN_STEPS;
   if (el >= LEAK_PHASE_MS) { uint32_t k = 1 + (el - LEAK_PHASE_MS) / CLEAN_STEP_MS; runStepNo = (k > CLEAN_STEPS) ? CLEAN_STEPS : k; }
- } else if (isCustom(curTest)) {
-  runStepTot = custom.nSteps;
-  uint32_t leakMs = (uint32_t)custom.leakSec * 1000UL;
-  if (el >= leakMs) {
-   uint32_t tt = el - leakMs, acc = 0; uint8_t k = 0;
-   for (k = 0; k < custom.nSteps; k++) { acc += (uint32_t)custom.st[k].sec * 1000UL; if (tt < acc) break; }
-   runStepNo = (k >= custom.nSteps) ? custom.nSteps : k + 1;
-  }
  }
 }
 enum PrepOwner : uint8_t { PREP_OWNER_NONE = 0, PREP_OWNER_TEST = 1, PREP_OWNER_UMAX = 2 };
@@ -827,10 +758,8 @@ void launchTest() {
  if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return; }
  if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
  if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
- if (isCustom(curTest)) cwSel = (curTest == TST_CUSTOM2) ? 1 : 0;
  if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
  else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
- else if (isCustom(curTest))     testTotal = customTotalMs();
  else if (curTest == TST_ULTRA)  testTotal = (uint32_t)ultraSec * 1000UL;
  else if (curTest == TST_SINGLE) testTotal = (uint32_t)sg.sec * 1000UL;
  else if (curTest == TST_LIVE)   testTotal = (uint32_t)live.sec * 1000UL;
@@ -1007,7 +936,6 @@ void drawSetIcon(uint8_t i, int f) {
    display.drawLine(64, 25, 64 + (int)(9 * sinf(ah)), 25 - (int)(9 * cosf(ah)), WHITE);
    display.fillCircle(64, 25, 2, WHITE);
   } break;
-  case 2: case 3: drawCardIcon(i == 2 ? ACT_CUSTOM1 : ACT_CUSTOM2, f); break;
   case 4: {   // گیج کالیبراسیون
    for (int d = 180; d >= 0; d -= 3) display.drawPixel(64 + (int)(22 * cosf(d * DEG)), 40 - (int)(22 * sinf(d * DEG)), WHITE);
    for (int d = 180; d >= 0; d -= 30) {
@@ -1048,19 +976,18 @@ void drawCardTitleState(const FaImg &t, const FaImg &st) {
  drawFa(st, left + st.w - 1, 48);
  drawFa(t, left + total - 1, 48);
 }
-const uint8_t SET_N = 8;   // 0 سیلندر | 1 زمان | 2,3 شستشوی دلخواه | 4 کنترل پمپ | 5 کالیبراسیون | 6 تنظیمات کارخانه | 7 بازگشت
+const uint8_t SET_N = 6;   // 0 سیلندر | 1 زمان | 2 کنترل پمپ | 3 کالیبراسیون | 4 تنظیمات کارخانه | 5 بازگشت
 void drawSettings() {
  display.clearDisplay();
- static const uint8_t icn[SET_N] = {0, 1, 2, 3, 6, 4, 7, 5};
+ static const uint8_t icn[SET_N] = {0, 1, 6, 4, 7, 5};
  drawSetIcon(icn[setIdx], (int)(animF % 100000));
  drawCardChrome(setIdx, SET_N);
  switch (setIdx) {
   case 0:  drawCardTitleNum(FA_S_CYL, cfg.cyl); break;
   case 1:  drawCardTitleNum(FA_S_TIME, cfg.timeSec); break;
-  case 2: case 3: drawCardTitleNum(FA_T_CUSTOM, setIdx - 1); break;
-  case 4:  drawCardTitleState(NB_PUMPCTL, pumpCtl ? FA_V_ON : NB_OFF); break;
-  case 5:  drawCardTitle(UM_C_TITLE); break;
-  case 6:  drawCardTitle(NB_FACTORY); break;
+  case 2:  drawCardTitleState(NB_PUMPCTL, pumpCtl ? FA_V_ON : NB_OFF); break;
+  case 3:  drawCardTitle(UM_C_TITLE); break;
+  case 4:  drawCardTitle(NB_FACTORY); break;
   default: drawCardTitle(FA_S_BACK); break;
  }
 }
@@ -1622,22 +1549,6 @@ void drawUmax() {
  }
 }
 
-void drawCustomEdit() {
- uint8_t top = drawListFrame(FA_T_CUSTOM, C_COUNT, cIdx, -1);
- drawNum(27, 0, cwSel + 1);
- for (uint8_t r = 0; r < 3 && top + r < C_COUNT; r++) {
-  uint8_t i = top + r; bool sel = (i == cIdx);
-  uint16_t col = sel ? BLACK : WHITE;
-  int16_t y = 16 * (r + 1);
-  rowBg(r, sel);
-  drawFa(*cItems[i], 124, y, col);
-  if (i != C_COUNT - 1) {
-   long v = pGet(cIds[i]);
-   if (i == 4) { uint16_t pt = usToTenthsMs(v); drawNum1(10, y, pt, col); drawSmall(10 + num1Width(pt) + 3, y, "ms", col); }
-   else drawNum(10, y, v, col);
-  }
- }
-}
 void drawConfirm() {
  display.clearDisplay();
  drawTestTitle(curTest, 124, 0, true);
@@ -1688,7 +1599,7 @@ void drawRun(uint32_t el, uint32_t rpmShown, uint32_t pulseShown, uint32_t remai
  if (lv) display.fillRect(0, 16 * (liveSel + 1), 128, 16, WHITE);
  uint16_t c0 = (lv && liveSel == 0) ? BLACK : WHITE, c1 = (lv && liveSel == 1) ? BLACK : WHITE, c2 = (lv && liveSel == 2) ? BLACK : WHITE;
  if (leakPhase) {
-  if (curTest == TST_CLEAN || isCustom(curTest)) drawFa(FA_T_LEAK, 124, 16);
+  if (curTest == TST_CLEAN) drawFa(FA_T_LEAK, 124, 16);
   else { drawFa(FA_L_PUMP, 124, 16); drawFa(FA_V_ON, 31, 16); }
   drawFa(FA_L_CLOSED, 124, 32);
  } else {
@@ -1779,7 +1690,6 @@ void renderCurrent() {
   case SCR_MAIN:     drawMain();       break;
   case SCR_SETTINGS: drawSettings();   break;
   case SCR_PARAM:    drawParam();      break;
-  case SCR_CEDIT:    drawCustomEdit(); break;
   case SCR_CONFIRM:  drawConfirm();    break;
   case SCR_RES:      drawResults();    break;
   case SCR_PAUSE:    drawPause();      break;
