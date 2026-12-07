@@ -87,3 +87,15 @@
 - 3 عدد TC4427 برای کل 5 بار قدرت پروژه در طرح کلی باقی می‌ماند: 2 عدد چهار کانال انژکتور را پوشش می‌دهند و یک عدد در Sheet 06 برای پمپ/کانال رزرو خواهد بود.
 - خطر حرارتی ثبت شد: 9Ω در 14.4V حدود 23W برای هر کویل و حدود 46J طی دو ثانیه. تأیید دمای کویل واقعی قبل از اجرای توالی بازشدن پیوسته ضروری است.
 - منابع: https://www.microchip.com/en-us/product/tc4427 ؛ https://ww1.microchip.com/downloads/en/DeviceDoc/20001422G.pdf ؛ https://www.infineon.com/part/IRL540N ؛ https://www.littelfuse.com/~/media/Electronics/Datasheets/TVS_Diodes/Littelfuse_TVS_Diode_1_5KE_Datasheet.pdf.pdf
+
+
+## 2026-12-08 — Sheet 06 درایور PWM پمپ
+- توپولوژی: N-MOSFET Low-side با PWM اسمی 20kHz، مطابق Firmware.
+- Q5 کاندید IRLZ44N: VDS=55V، RDS(on) max=35mΩ در VGS=4.5V، TO-220؛ اتلاف هدایتی نظری در 6A و 25°C حدود 1.26W، هیت‌سینک/آزمون حرارتی لازم.
+- U6 سومین TC4427؛ ورودی GPIO32 از طریق R_SER5=10kΩ به IN A، R_IN5=100kΩ pull-down، OUT A به Gate از طریق 22Ω، Gate-Source pulldown=10kΩ. کانال دوم U6: IN B به GND، OUT B بدون اتصال.
+- دیود Freewheel: MBR1045 10A/45V، کاتد به +12V_PUMP و آند به Drain/PUMP_SW؛ این دیود در OFF-time جریان موتور را در PWM گردش می‌دهد.
+- TVS ثانویه: 1.5KE27A از Drain به PGND، کاتد Drain و آند PGND؛ جایگزین دیود Freewheel نیست.
+- خازن بالک 470µF/25V Low-ESR و 100nF در شاخه پمپ ثبت شد.
+- جریان طراحی 6A است؛ جریان استارت/کار/گیرپاژ اندازه‌گیری نشده و مقدار فیوز عمداً باز گذاشته شده تا کاربر پس از اندازه‌گیری انتخاب کند.
+- تلفات دیود Freewheel در OFF-time ممکن است چند وات شود؛ بررسی حرارتی و تب TO-220 الزامی است.
+- منابع: https://www.infineon.com/part/IRLZ44N ؛ https://www.littelfuse.com/assetdocs/littelfuse_power_semiconductor_schottky_diode_mbr1045_datasheet?assetguid=161372D2-6740-425C-9996-267CB4CE6A3A ؛ https://www.littelfuse.com/~/media/Electronics/Datasheets/TVS_Diodes/Littelfuse_TVS_Diode_1_5KE_Datasheet.pdf.pdf ؛ https://www.microchip.com/en-us/product/tc4427
