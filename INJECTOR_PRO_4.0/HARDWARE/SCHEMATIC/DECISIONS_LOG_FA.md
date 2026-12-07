@@ -74,3 +74,16 @@
 - آزمون 100ms برای هر کانال و فعال‌سازی تک‌کاناله طبق رفتار فعلی Firmware ثبت شد.
 - درایور بوبین رله: BC337-40، R_B=470Ω، R_PD=10kΩ و دیود 1N4007؛ جریان بوبین واقعی باید پیش از تثبیت انتخاب شود.
 - منابع: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html ؛ https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32/schematic-checklist.html
+
+
+## 2026-12-08 — Sheet 05 چهار کانال درایور انژکتور
+- معماری: دو IC از نوع TC4427 دوکاناله، چهار MOSFET Low-side مستقل؛ هر درایور دو انژکتور را کنترل می‌کند.
+- TC4427: پکیج PDIP-8 پایه‌دار، 4.5–18V supply، خروجی غیرمعکوس، peak source/sink 1.5A و VIH(min)=2.4V. چهار ورودی ESP32 با 3.3V از نظر سطح منطقی سازگارند.
+- پایه‌های PDIP-8: 1 NC، 2 IN A، 3 GND، 4 IN B، 5 OUT B، 6 VDD، 7 OUT A، 8 NC.
+- MOSFET کاندید IRL540N: 100V، TO-220، Logic-Level، RDS(on) max 63mΩ در VGS=4.5V.
+- در 14.4V و حداقل مقاومت 9Ω، جریان نظری هر انژکتور حدود 1.6A و تلفات هدایتی MOSFET در 25°C حدود 0.161W است.
+- شبکه هر کانال: 22Ω سری Gate، 10kΩ Gate-to-Source pull-down و 10kΩ Driver-input pull-down.
+- TVS یک‌طرفه 1.5KE33A از Drain به PGND، کاتد به Drain و آند به PGND. دیتاشیت Littelfuse: VRWM=28.2V، VBR=31.4–34.7V، VCLAMP(max)=45.7V در Ipp=33.3A، 1500W در پالس 10/1000µs. انرژی تکراری کویل هنوز اندازه‌گیری نشده است؛ انتخاب نهایی TVS مشروط به شکل موج/آزمون حرارتی است.
+- 3 عدد TC4427 برای کل 5 بار قدرت پروژه در طرح کلی باقی می‌ماند: 2 عدد چهار کانال انژکتور را پوشش می‌دهند و یک عدد در Sheet 06 برای پمپ/کانال رزرو خواهد بود.
+- خطر حرارتی ثبت شد: 9Ω در 14.4V حدود 23W برای هر کویل و حدود 46J طی دو ثانیه. تأیید دمای کویل واقعی قبل از اجرای توالی بازشدن پیوسته ضروری است.
+- منابع: https://www.microchip.com/en-us/product/tc4427 ؛ https://ww1.microchip.com/downloads/en/DeviceDoc/20001422G.pdf ؛ https://www.infineon.com/part/IRL540N ؛ https://www.littelfuse.com/~/media/Electronics/Datasheets/TVS_Diodes/Littelfuse_TVS_Diode_1_5KE_Datasheet.pdf.pdf
