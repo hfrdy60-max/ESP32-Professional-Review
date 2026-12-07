@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="1040" viewBox="0 0 1700 1040">
+<rect width="1700" height="1040" fill="#fff"/>
+<text x="850" y="42" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" font-weight="bold" fill="#111827">SHEET 06R — PUMP PWM DRIVER / TC4426 INPUT ISOLATION</text>
+<text x="850" y="75" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#64748b">GPIO32 → BC547B → TC4426 → IRLZ44N • 20kHz nominal • Draft Rev1</text>
+<defs><style>
+.w{stroke:#111827;stroke-width:3;fill:none}.b{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}.ic{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2;rx:8}.p{fill:#fff7ed;stroke:#c2410c;stroke-width:2;rx:8}.s{fill:#fef2f2;stroke:#b91c1c;stroke-width:2;rx:8}
+.t{font:bold 18px Arial,sans-serif;fill:#111827}.sm{font:14px Arial,sans-serif;fill:#334155}.tiny{font:12px Arial,sans-serif;fill:#64748b}.n{font:bold 15px Arial,sans-serif;fill:#075985}
+</style></defs>
+<!-- input -->
+<rect class="b" x="45" y="210" width="150" height="85"/><text class="t" x="120" y="245" text-anchor="middle">GPIO32</text><text class="sm" x="120" y="272" text-anchor="middle">PWM 20kHz</text>
+<path class="w" d="M195 252 H270"/>
+<rect class="b" x="270" y="220" width="125" height="65"/><text class="t" x="332" y="248" text-anchor="middle">R_B5</text><text class="sm" x="332" y="271" text-anchor="middle">4.7kΩ</text>
+<path class="w" d="M395 252 H470"/>
+<rect class="ic" x="470" y="185" width="235" height="150"/><text class="t" x="587" y="220" text-anchor="middle">Q_IF5 BC547B</text><text class="sm" x="495" y="255">Base ← GPIO32</text><text class="sm" x="495" y="285">Collector → U6 IN A</text><text class="sm" x="495" y="315">Emitter → GND</text>
+<path class="w" d="M705 255 H815"/>
+<text class="n" x="720" y="230">U6_IN_A</text>
+<rect class="b" x="815" y="220" width="145" height="65"/><text class="t" x="887" y="248" text-anchor="middle">R_PU5</text><text class="sm" x="887" y="271" text-anchor="middle">10kΩ</text>
+<path class="w" d="M887 220 V145"/>
+<text class="n" x="908" y="135">+5V_DRV</text>
+<rect class="b" x="470" y="395" width="160" height="65"/><text class="t" x="550" y="423" text-anchor="middle">R_BE5</text><text class="sm" x="550" y="446" text-anchor="middle">100kΩ</text>
+<path class="w" d="M550 335 V395 M550 460 V510"/>
+<!-- Driver -->
+<path class="w" d="M960 252 H1030"/>
+<rect class="ic" x="1030" y="180" width="270" height="160"/><text class="t" x="1165" y="218" text-anchor="middle">U6 — TC4426</text><text class="sm" x="1058" y="255">pin2 IN A</text><text class="sm" x="1058" y="285">pin6 VDD=+5V</text><text class="sm" x="1058" y="315">pin3 GND</text>
+<path class="w" d="M1300 252 H1380"/>
+<rect class="b" x="1380" y="220" width="110" height="65"/><text class="t" x="1435" y="248" text-anchor="middle">R_G5</text><text class="sm" x="1435" y="271" text-anchor="middle">22Ω</text>
+<path class="w" d="M1490 252 H1560"/>
+<rect class="p" x="1560" y="185" width="120" height="150"/><text class="t" x="1620" y="220" text-anchor="middle">Q5</text><text class="sm" x="1620" y="250" text-anchor="middle">IRLZ44N</text><text class="sm" x="1620" y="280" text-anchor="middle">Gate / Drain</text><text class="sm" x="1620" y="310" text-anchor="middle">Source→PGND</text>
+<!-- gate pulldown -->
+<path class="w" d="M1620 335 V405"/>
+<rect class="b" x="1550" y="405" width="140" height="65"/><text class="t" x="1620" y="433" text-anchor="middle">R_GS5</text><text class="sm" x="1620" y="456" text-anchor="middle">10kΩ</text>
+<path class="w" d="M1620 470 V510"/>
+<!-- power side -->
+<rect class="p" x="45" y="610" width="300" height="155"/><text class="t" x="195" y="650" text-anchor="middle">PUMP POWER</text><text class="sm" x="75" y="685">+12V_PUMP → Motor+</text><text class="sm" x="75" y="715">Motor− → PUMP_SW / Q5 Drain</text><text class="sm" x="75" y="745">Q5 Source → PGND_POWER</text>
+<rect class="p" x="410" y="610" width="320" height="155"/><text class="t" x="570" y="650" text-anchor="middle">D5 — MBR1045</text><text class="sm" x="440" y="690">Cathode → +12V_PUMP</text><text class="sm" x="440" y="720">Anode → PUMP_SW</text><text class="tiny" x="440" y="748">Freewheel diode</text>
+<rect class="s" x="795" y="610" width="320" height="155"/><text class="t" x="955" y="650" text-anchor="middle">D6 — 1.5KE27A</text><text class="sm" x="825" y="690">Cathode → PUMP_SW</text><text class="sm" x="825" y="720">Anode → PGND</text><text class="tiny" x="825" y="748">Secondary TVS only</text>
+<rect class="b" x="1180" y="610" width="500" height="155"/><text class="t" x="1430" y="650" text-anchor="middle">U6 LOCAL BYPASS</text><text class="sm" x="1210" y="690">100nF X7R + 4.7–10µF between +5V_DRV and GND</text><text class="sm" x="1210" y="725">Unused channel B input to GND; output B NC</text>
+<!-- ground bus -->
+<path class="w" d="M300 510 H1640"/>
+<text class="n" x="820" y="542" text-anchor="middle">GND_LOGIC / GND_DRV (controlled star) / PGND return</text>
+<!-- notes -->
+<rect class="s" x="45" y="835" width="1635" height="125"/><text class="t" x="860" y="875" text-anchor="middle">USB-ONLY SAFETY</text><text class="sm" x="85" y="915">With +5V_DRV=0, R_PU5 is also at 0V; GPIO32 is connected only to the NPN base and cannot apply 3.3V to U6 IN A.</text>
+<text x="850" y="1010" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#b91c1c">DRAFT ONLY — TEST POWER-OFF INPUT AND 20kHz WAVEFORM BEFORE CONNECTING REAL PUMP</text>
+</svg>
