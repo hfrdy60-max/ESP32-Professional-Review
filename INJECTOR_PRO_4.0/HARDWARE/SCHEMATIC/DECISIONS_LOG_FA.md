@@ -63,3 +63,14 @@
 - GPIO36 و GPIO39 فقط ورودی‌اند و Pull-up داخلی ندارند؛ دو مقاومت خارجی 10kΩ به 3.3V لازم است.
 - این فقط تغییر مستندات سخت‌افزار است؛ سورس Firmware تغییر نکرده است. تغییر کد و تست بوت پس از تکمیل/بازبینی بخش نرم‌افزار انجام می‌شود.
 - منبع: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html
+
+
+## 2026-12-08 — Sheet 04 مدار تست مقاومت
+- توپولوژی مدار مقاومتی قبلی کاربر حفظ شد: 3.3V → 100Ω → گره مشترک → سیم‌پیچ انژکتور → MOSFET کانال → GND؛ GPIO34 از طریق 1kΩ به گره تست متصل است.
+- برای جداسازی فیزیکی منبع تست 3.3V از ریل +12V، رله خودرویی 5 پایه SPDT انتخاب اولیه شد: COM=30 به ریل مشترک چهار انژکتور، NO=87 به +12V_INJ، NC=87a به RES_TEST_BUS. در حالت بوبین خاموش مسیر تست برقرار و +12V جداست؛ در حالت بوبین روشن +12V وصل و منبع تست جدا می‌شود.
+- این آرایش مشروط به رله واقعی break-before-make و بررسی pinout/کنتاکت است. ADC باید به سمت 87a متصل شود، نه COM/30.
+- R_MEAS=100Ω/1%/0.5W؛ R_ADC=1kΩ/1%؛ C_ADC=100nF به GND نزدیک GPIO34.
+- ولتاژهای نظری برای انژکتور 9–17Ω حدود 0.272 تا 0.480V هستند؛ Open نزدیک 3.3V و Short نزدیک صفر است. مقدار ریل واقعی و خطای ADC باید کالیبره شود.
+- آزمون 100ms برای هر کانال و فعال‌سازی تک‌کاناله طبق رفتار فعلی Firmware ثبت شد.
+- درایور بوبین رله: BC337-40، R_B=470Ω، R_PD=10kΩ و دیود 1N4007؛ جریان بوبین واقعی باید پیش از تثبیت انتخاب شود.
+- منابع: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html ؛ https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32/schematic-checklist.html
