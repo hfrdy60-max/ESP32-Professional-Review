@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1240" viewBox="0 0 1800 1240">
+<rect width="1800" height="1240" fill="#fff"/>
+<text x="900" y="42" text-anchor="middle" font-family="Arial,sans-serif" font-size="29" font-weight="bold" fill="#111827">SHEET 05R — ISOLATED INPUT FOR FOUR INJECTOR GATE DRIVERS</text>
+<text x="900" y="76" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#64748b">BC547B open-collector stage + TC4426 inverting driver + IRL540N power MOSFET • Draft Rev1</text>
+<defs><style>
+.w{stroke:#111827;stroke-width:3;fill:none}.b{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}.ic{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2;rx:8}.p{fill:#fff7ed;stroke:#c2410c;stroke-width:2;rx:8}.s{fill:#fef2f2;stroke:#b91c1c;stroke-width:2;rx:8}
+.t{font:bold 18px Arial,sans-serif;fill:#111827}.sm{font:14px Arial,sans-serif;fill:#334155}.tiny{font:12px Arial,sans-serif;fill:#64748b}.n{font:bold 15px Arial,sans-serif;fill:#075985}
+</style></defs>
+<!-- MCU -->
+<rect class="b" x="45" y="235" width="175" height="105"/><text class="t" x="132" y="270" text-anchor="middle">ESP32 GPIO</text><text class="sm" x="132" y="300" text-anchor="middle">3.3V command</text>
+<path class="w" d="M220 285 H305"/>
+<rect class="b" x="305" y="250" width="125" height="70"/><text class="t" x="367" y="280" text-anchor="middle">R_B</text><text class="sm" x="367" y="305" text-anchor="middle">4.7kΩ</text>
+<path class="w" d="M430 285 H520"/>
+<!-- NPN -->
+<rect class="ic" x="520" y="205" width="240" height="180"/><text class="t" x="640" y="245" text-anchor="middle">Q_IF — BC547B</text><text class="sm" x="550" y="285">Base ← R_B</text><text class="sm" x="550" y="320">Collector → DRIVER_IN</text><text class="sm" x="550" y="355">Emitter → GND</text>
+<path class="w" d="M640 385 V450"/>
+<rect class="b" x="570" y="450" width="140" height="70"/><text class="t" x="640" y="480" text-anchor="middle">R_BE</text><text class="sm" x="640" y="505" text-anchor="middle">100kΩ</text>
+<path class="w" d="M640 520 V555"/>
+<!-- collector pullup -->
+<path class="w" d="M760 285 H885"/>
+<circle cx="885" cy="285" r="5" fill="#111827"/>
+<path class="w" d="M885 285 V160"/>
+<rect class="b" x="815" y="90" width="140" height="70"/><text class="t" x="885" y="120" text-anchor="middle">R_PU</text><text class="sm" x="885" y="145" text-anchor="middle">10kΩ</text>
+<path class="w" d="M885 90 V70"/><text class="n" x="905" y="70">+5V_DRV</text>
+<text class="n" x="790" y="263">DRIVER_IN</text>
+<!-- TC4426 -->
+<path class="w" d="M885 285 H1030"/>
+<rect class="ic" x="1030" y="200" width="280" height="180"/><text class="t" x="1170" y="240" text-anchor="middle">TC4426 — INVERTING</text><text class="sm" x="1060" y="280">IN ← DRIVER_IN</text><text class="sm" x="1060" y="315">VDD = +5V_DRV</text><text class="sm" x="1060" y="350">GND = GND_DRV</text>
+<path class="w" d="M1310 285 H1410"/>
+<rect class="b" x="1410" y="250" width="115" height="70"/><text class="t" x="1467" y="280" text-anchor="middle">R_G</text><text class="sm" x="1467" y="305" text-anchor="middle">22Ω</text>
+<path class="w" d="M1525 285 H1600"/>
+<rect class="p" x="1600" y="210" width="160" height="150"/><text class="t" x="1680" y="250" text-anchor="middle">IRL540N</text><text class="sm" x="1680" y="285" text-anchor="middle">Gate</text><text class="sm" x="1680" y="315" text-anchor="middle">Drain→Injector−</text><text class="sm" x="1680" y="340" text-anchor="middle">Source→PGND</text>
+<!-- pull down gate -->
+<path class="w" d="M1680 360 V450"/>
+<rect class="b" x="1605" y="450" width="150" height="70"/><text class="t" x="1680" y="480" text-anchor="middle">R_GS</text><text class="sm" x="1680" y="505" text-anchor="middle">10kΩ</text>
+<path class="w" d="M1680 520 V555"/>
+<!-- GND line -->
+<path class="w" d="M480 555 H1740"/>
+<text class="n" x="1110" y="590" text-anchor="middle">GND_LOGIC / GND_DRV / PGND star reference</text>
+<!-- logic states -->
+<rect class="s" x="45" y="680" width="1710" height="390"/>
+<text class="t" x="900" y="720" text-anchor="middle">LOGIC / POWER STATES</text>
+<text class="sm" x="90" y="770">GPIO LOW or floating → NPN OFF → R_PU pulls Driver_IN HIGH → TC4426 output LOW → power MOSFET OFF.</text>
+<text class="sm" x="90" y="820">GPIO HIGH → NPN ON → Driver_IN LOW → TC4426 output HIGH → power MOSFET ON.</text>
+<text class="sm" x="90" y="870">+5V_DRV=0V → pull-up source is also 0V. No 3.3V signal is connected to TC4426 input, even when GPIO is HIGH.</text>
+<text class="sm" x="90" y="920">ESP32 unpowered → R_BE keeps NPN OFF. If +5V_DRV remains present, input is HIGH and the inverting driver output stays LOW.</text>
+<text class="sm" x="90" y="970">Repeat this circuit for INJ1–4. The same fifth interface is used for PUMP_PWM (GPIO32) and U6 TC4426.</text>
+<text class="tiny" x="90" y="1025">Keep +5V_DRV bypass capacitors at each TC4426. Keep 10kΩ Gate-to-Source pull-downs at all five power MOSFETs.</text>
+<text x="900" y="1170" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#b91c1c">DRAFT ONLY — VERIFY DRIVER INPUT AND 20kHz PWM WAVEFORMS BEFORE LIVE LOAD</text>
+</svg>
