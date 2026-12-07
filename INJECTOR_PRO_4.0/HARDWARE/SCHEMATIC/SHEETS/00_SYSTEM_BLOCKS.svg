@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="900" viewBox="0 0 1400 900">
+<rect width="1400" height="900" fill="#ffffff"/>
+<text x="700" y="54" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" font-weight="bold" fill="#18212f">INJECTOR PRO 4.0 — SYSTEM BLOCK OVERVIEW</text>
+<text x="700" y="86" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" fill="#526071">Draft architecture | 12V DC input | 4 injector channels | ESP32 + BLE</text>
+<defs>
+  <marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L9,3 L0,6 Z" fill="#334155"/></marker>
+  <style>
+   .blk{fill:#f8fafc;stroke:#334155;stroke-width:2.2;rx:12}
+   .pwr{fill:#fff7ed;stroke:#c2410c;stroke-width:2.2;rx:12}
+   .logic{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2.2;rx:12}
+   .safe{fill:#fef2f2;stroke:#b91c1c;stroke-width:2.2;rx:12}
+   .sensor{fill:#f0fdf4;stroke:#15803d;stroke-width:2.2;rx:12}
+   .t{font: bold 18px Arial,sans-serif;fill:#172033}
+   .s{font:14px Arial,sans-serif;fill:#334155}
+   .wire{stroke:#334155;stroke-width:2.5;fill:none;marker-end:url(#arr)}
+   .dashed{stroke:#64748b;stroke-width:2;stroke-dasharray:8 7;fill:none}
+  </style>
+</defs>
+<rect class="pwr" x="45" y="150" width="210" height="105"/>
+<text class="t" x="150" y="190" text-anchor="middle">12V DC INPUT</text>
+<text class="s" x="150" y="220" text-anchor="middle">External 20A supply</text>
+<rect class="pwr" x="330" y="150" width="255" height="105"/>
+<text class="t" x="457" y="190" text-anchor="middle">INPUT PROTECTION</text>
+<text class="s" x="457" y="220" text-anchor="middle">Reverse / transient / current</text>
+<rect class="pwr" x="660" y="150" width="250" height="105"/>
+<text class="t" x="785" y="190" text-anchor="middle">12V POWER BUS</text>
+<text class="s" x="785" y="220" text-anchor="middle">Branch distribution</text>
+<path class="wire" d="M255 202 H330"/><path class="wire" d="M585 202 H660"/>
+<rect class="pwr" x="1015" y="100" width="330" height="115"/>
+<text class="t" x="1180" y="143" text-anchor="middle">4 × INJECTOR POWER STAGE</text>
+<text class="s" x="1180" y="172" text-anchor="middle">Independent low-side drivers</text>
+<text class="s" x="1180" y="193" text-anchor="middle">Clamp network per channel</text>
+<path class="wire" d="M910 180 H970 V157 H1015"/>
+<rect class="pwr" x="1015" y="270" width="330" height="115"/>
+<text class="t" x="1180" y="313" text-anchor="middle">PUMP POWER STAGE</text>
+<text class="s" x="1180" y="342" text-anchor="middle">DC motor / PWM ≈ 20kHz</text>
+<text class="s" x="1180" y="363" text-anchor="middle">6A design branch (verify inrush)</text>
+<path class="wire" d="M910 225 H970 V327 H1015"/>
+<rect class="logic" x="330" y="355" width="255" height="110"/>
+<text class="t" x="457" y="397" text-anchor="middle">INDEPENDENT DC/DC</text>
+<text class="s" x="457" y="427" text-anchor="middle">12V → logic supply</text>
+<path class="wire" d="M457 255 V355"/>
+<rect class="logic" x="660" y="355" width="250" height="110"/>
+<text class="t" x="785" y="397" text-anchor="middle">ESP32 DEVKIT V1</text>
+<text class="s" x="785" y="427" text-anchor="middle">BLE / sequencing / control</text>
+<path class="wire" d="M585 410 H660"/>
+<rect class="logic" x="1015" y="455" width="330" height="110"/>
+<text class="t" x="1180" y="497" text-anchor="middle">USER INTERFACE</text>
+<text class="s" x="1180" y="527" text-anchor="middle">OLED • encoder • keys • buzzer</text>
+<path class="wire" d="M910 410 H960 V510 H1015"/>
+<rect class="sensor" x="660" y="625" width="250" height="100"/>
+<text class="t" x="785" y="665" text-anchor="middle">RESISTANCE TEST</text>
+<text class="s" x="785" y="695" text-anchor="middle">9–17Ω permission gate</text>
+<path class="wire" d="M785 465 V625"/>
+<rect class="sensor" x="1015" y="625" width="330" height="100"/>
+<text class="t" x="1180" y="665" text-anchor="middle">AUX / SENSOR INPUTS</text>
+<text class="s" x="1180" y="695" text-anchor="middle">NTC / supply sense (scope to confirm)</text>
+<path class="wire" d="M910 675 H1015"/>
+<rect class="safe" x="45" y="570" width="420" height="155"/>
+<text class="t" x="255" y="612" text-anchor="middle">HARDWARE SAFETY INTERLOCK</text>
+<text class="s" x="255" y="645" text-anchor="middle">E-stop • boot-safe outputs • driver inhibit</text>
+<text class="s" x="255" y="675" text-anchor="middle">Must work independently of firmware</text>
+<path class="dashed" d="M465 645 H615 V470 H660"/>
+<path class="dashed" d="M465 600 H630 V212 H660"/>
+<text x="700" y="805" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#64748b">Dashed lines = safety/control relationships; solid lines = primary power or signal flow</text>
+<text x="700" y="840" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#b91c1c">BLOCK DIAGRAM ONLY — NOT AN ELECTRICAL SCHEMATIC — DO NOT USE FOR FABRICATION</text>
+</svg>
