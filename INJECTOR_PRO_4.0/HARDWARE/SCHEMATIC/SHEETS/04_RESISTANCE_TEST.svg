@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="1370" viewBox="0 0 1900 1370">
+<rect width="1900" height="1370" fill="#fff"/>
+<text x="950" y="44" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" font-weight="bold" fill="#111827">INJECTOR PRO — SHEET 04: FOUR-CHANNEL RESISTANCE TEST</text>
+<text x="950" y="78" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" fill="#64748b">3.3V limited test source • 100Ω sense resistor • 1kΩ ADC input • 5-pin SPDT relay isolation • Draft 0.1</text>
+<defs>
+ <style>
+ .wire{stroke:#111827;stroke-width:3;fill:none}
+ .thin{stroke:#475569;stroke-width:2;fill:none}
+ .box{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}
+ .ic{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2.3;rx:8}
+ .warn{fill:#fffbeb;stroke:#b45309;stroke-width:2;rx:8}
+ .lbl{font:bold 18px Arial,sans-serif;fill:#111827}
+ .sm{font:14px Arial,sans-serif;fill:#334155}
+ .tiny{font:12px Arial,sans-serif;fill:#64748b}
+ .net{font:bold 15px Arial,sans-serif;fill:#075985}
+ </style>
+</defs>
+<!-- 3V3 and R meas -->
+<rect class="box" x="50" y="160" width="160" height="70"/>
+<text class="lbl" x="130" y="190" text-anchor="middle">+3V3_MCU</text>
+<text class="tiny" x="130" y="212" text-anchor="middle">from DevKit</text>
+<path class="wire" d="M210 195 H300"/>
+<rect class="box" x="300" y="160" width="160" height="70"/>
+<text class="lbl" x="380" y="188" text-anchor="middle">R_MEAS</text>
+<text class="sm" x="380" y="212" text-anchor="middle">100Ω / 1% / 0.5W</text>
+<path class="wire" d="M460 195 H580"/>
+<circle cx="580" cy="195" r="6" fill="#111827"/>
+<text class="net" x="500" y="170">RES_TEST_BUS</text>
+<!-- ADC branch -->
+<path class="wire" d="M580 195 V360 H660"/>
+<rect class="box" x="660" y="325" width="145" height="70"/>
+<text class="lbl" x="732" y="355" text-anchor="middle">R_ADC</text>
+<text class="sm" x="732" y="380" text-anchor="middle">1kΩ / 1%</text>
+<path class="wire" d="M805 360 H900"/>
+<rect class="ic" x="900" y="315" width="245" height="95"/>
+<text class="lbl" x="1022" y="350" text-anchor="middle">ESP32 GPIO34</text>
+<text class="sm" x="1022" y="378" text-anchor="middle">ADC1_CH6 input only</text>
+<path class="wire" d="M1022 410 V520"/>
+<path class="thin" d="M992 520 H1052 M992 535 H1052"/>
+<path class="wire" d="M1022 535 V1110"/>
+<text class="lbl" x="1080" y="520">C_ADC 100nF</text>
+<text class="tiny" x="1080" y="543">near GPIO34 to GND</text>
+<text class="net" x="930" y="285">RES_ADC</text>
+<!-- Relay body -->
+<rect class="ic" x="410" y="520" width="390" height="310" rx="8"/>
+<text class="lbl" x="605" y="555" text-anchor="middle">K1 — 12V SPDT CHANGEOVER</text>
+<text class="sm" x="605" y="580" text-anchor="middle">5-pin automotive relay • break-before-make</text>
+<text class="lbl" x="445" y="632">87a (NC)</text>
+<text class="lbl" x="445" y="692">30 (COM)</text>
+<text class="lbl" x="445" y="752">87 (NO)</text>
+<path class="wire" d="M580 625 H650"/>
+<path class="wire" d="M580 685 H690"/>
+<path class="wire" d="M580 745 H650"/>
+<circle cx="690" cy="685" r="7" fill="#111827"/>
+<path class="thin" d="M650 625 L690 680"/>
+<path class="thin" d="M650 745 L690 690"/>
+<text class="tiny" x="710" y="630">NC, coil OFF</text>
+<text class="tiny" x="710" y="752">NO, coil ON</text>
+<path class="wire" d="M580 625 H580 V195"/>
+<path class="wire" d="M580 685 H900 V685"/>
+<path class="wire" d="M580 745 H300 V900"/>
+<text class="net" x="615" y="665">INJ_COMMON_HI</text>
+<text class="tiny" x="320" y="925">+12V_INJ from Sheet 01</text>
+<path class="thin" d="M450 790 H490 c0 -25 30 -25 30 0 c0 -25 30 -25 30 0 H580"/>
+<text class="sm" x="490" y="820">86 / 85 coil</text>
+<!-- relay driver -->
+<rect class="box" x="50" y="960" width="390" height="160"/>
+<text class="lbl" x="245" y="995" text-anchor="middle">K1 COIL DRIVER</text>
+<text class="sm" x="80" y="1030">GPIO4* → 470Ω → BC337-40 Base</text>
+<text class="sm" x="80" y="1060">Base pull-down 10kΩ; Emitter GND</text>
+<text class="sm" x="80" y="1090">Collector → K1 pin 85; pin 86 → +12V</text>
+<path class="wire" d="M440 1040 H485 V790"/>
+<text class="tiny" x="55" y="1140">1N4007 across coil: cathode +12V, anode at collector/85</text>
+<!-- injector channels -->
+<text class="lbl" x="1490" y="155" text-anchor="middle">FOUR INJECTOR COILS — COMMON HIGH SIDE</text>
+<path class="wire" d="M900 685 H1200 V235 H1825"/>
+<text class="net" x="1410" y="210">INJ_COMMON_HI</text>
+<g>
+ <rect class="box" x="1220" y="260" width="135" height="105"/><text class="lbl" x="1287" y="295" text-anchor="middle">INJ1</text><text class="sm" x="1287" y="325" text-anchor="middle">9–17Ω</text>
+ <rect class="box" x="1380" y="260" width="135" height="105"/><text class="lbl" x="1447" y="295" text-anchor="middle">INJ2</text><text class="sm" x="1447" y="325" text-anchor="middle">9–17Ω</text>
+ <rect class="box" x="1540" y="260" width="135" height="105"/><text class="lbl" x="1607" y="295" text-anchor="middle">INJ3</text><text class="sm" x="1607" y="325" text-anchor="middle">9–17Ω</text>
+ <rect class="box" x="1700" y="260" width="135" height="105"/><text class="lbl" x="1767" y="295" text-anchor="middle">INJ4</text><text class="sm" x="1767" y="325" text-anchor="middle">9–17Ω</text>
+ <path class="wire" d="M1287 235 V260 M1447 235 V260 M1607 235 V260 M1767 235 V260"/>
+ <path class="wire" d="M1287 365 V435 M1447 365 V435 M1607 365 V435 M1767 365 V435"/>
+ <rect class="ic" x="1232" y="435" width="110" height="85"/><text class="lbl" x="1287" y="470" text-anchor="middle">Q1</text><text class="tiny" x="1287" y="495" text-anchor="middle">N-MOSFET</text>
+ <rect class="ic" x="1392" y="435" width="110" height="85"/><text class="lbl" x="1447" y="470" text-anchor="middle">Q2</text><text class="tiny" x="1447" y="495" text-anchor="middle">N-MOSFET</text>
+ <rect class="ic" x="1552" y="435" width="110" height="85"/><text class="lbl" x="1607" y="470" text-anchor="middle">Q3</text><text class="tiny" x="1607" y="495" text-anchor="middle">N-MOSFET</text>
+ <rect class="ic" x="1712" y="435" width="110" height="85"/><text class="lbl" x="1767" y="470" text-anchor="middle">Q4</text><text class="tiny" x="1767" y="495" text-anchor="middle">N-MOSFET</text>
+ <path class="wire" d="M1287 520 V570 M1447 520 V570 M1607 520 V570 M1767 520 V570"/>
+ <path class="wire" d="M1240 570 H1814"/>
+ <text class="net" x="1525" y="598" text-anchor="middle">PGND</text>
+</g>
+<text class="tiny" x="1240" y="640">Each gate is driven separately from Sheet 05. During resistance test, only one MOSFET is ON.</text>
+<rect class="warn" x="50" y="1180" width="1800" height="135" rx="8"/>
+<text class="lbl" x="950" y="1215" text-anchor="middle">OPERATING STATES / SAFETY</text>
+<text class="sm" x="80" y="1250">Coil OFF: K1 30↔87a, 3.3V/100Ω test source connects to injector common. Coil ON: 30↔87, +12V_INJ connects and 87a is isolated.</text>
+<text class="sm" x="80" y="1280">ADC must connect on 87a side only — never to K1 pin 30 or +12V_INJ. 100ms dwell, one channel at a time. *GPIO4 remap is proposed; Firmware is unchanged.</text>
+<text x="950" y="1350" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#b91c1c">DRAFT CONCEPT — NOT FOR PCB FABRICATION OR LIVE INJECTOR TESTS — VERIFY RELAY CONTACTS AND ADC SAFETY</text>
+</svg>
