@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1250" viewBox="0 0 1800 1250">
+<rect width="1800" height="1250" fill="#fff"/>
+<text x="900" y="45" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" font-weight="bold" fill="#111827">INJECTOR PRO — SHEET 03: ESP32 &amp; USER INTERFACE</text>
+<text x="900" y="78" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" fill="#64748b">ESP32 DevKit V1 • OLED / encoder / keys / buzzer / control signals • Draft 0.1</text>
+<defs>
+ <style>
+ .wire{stroke:#111827;stroke-width:2.8;fill:none}
+ .thin{stroke:#475569;stroke-width:1.8;fill:none}
+ .ic{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2.5}
+ .box{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}
+ .warn{fill:#fffbeb;stroke:#b45309;stroke-width:2;rx:8}
+ .sig{fill:#f0fdf4;stroke:#15803d;stroke-width:2;rx:8}
+ .lbl{font:bold 19px Arial,sans-serif;fill:#111827}
+ .sm{font:15px Arial,sans-serif;fill:#334155}
+ .tiny{font:13px Arial,sans-serif;fill:#64748b}
+ .net{font:bold 16px Arial,sans-serif;fill:#075985}
+ </style>
+</defs>
+<!-- power input -->
+<rect class="box" x="55" y="125" width="220" height="90"/>
+<text class="lbl" x="165" y="160" text-anchor="middle">+5V_DEVKIT</text>
+<text class="sm" x="165" y="188" text-anchor="middle">from Sheet 02 / JP1</text>
+<rect class="box" x="55" y="235" width="220" height="65"/>
+<text class="lbl" x="165" y="275" text-anchor="middle">GND_LOGIC</text>
+<!-- DevKit -->
+<rect class="ic" x="620" y="110" width="520" height="840" rx="16"/>
+<text class="lbl" x="880" y="155" text-anchor="middle">J_ESP32 — ESP32 DevKit V1</text>
+<text class="sm" x="880" y="185" text-anchor="middle">Removable female sockets — exact 30/38-pin footprint TBD</text>
+<rect class="warn" x="755" y="215" width="250" height="72" rx="8"/>
+<text class="lbl" x="880" y="245" text-anchor="middle">5V / VIN</text>
+<text class="tiny" x="880" y="270" text-anchor="middle">board input from JP1</text>
+<rect class="warn" x="755" y="310" width="250" height="72" rx="8"/>
+<text class="lbl" x="880" y="340" text-anchor="middle">3V3 OUT</text>
+<text class="tiny" x="880" y="365" text-anchor="middle">logic loads only</text>
+<rect class="box" x="755" y="405" width="250" height="500" rx="8"/>
+<text class="lbl" x="880" y="440" text-anchor="middle">GPIO SIGNALS</text>
+<text class="sm" x="780" y="480">21 SDA   /   22 SCL</text>
+<text class="sm" x="780" y="515">18 ENC_CLK / 19 ENC_DT</text>
+<text class="sm" x="780" y="550">23 ENC_SW</text>
+<text class="sm" x="780" y="585">36 BACK* / 39 OK*</text>
+<text class="sm" x="780" y="620">16 P_UP / 17 P_DN</text>
+<text class="sm" x="780" y="655">13 BUZZER_PWM</text>
+<text class="sm" x="780" y="690">4 RAIL_RELAY_CMD*</text>
+<text class="sm" x="780" y="725">25/26/27/14 INJ1–4</text>
+<text class="sm" x="780" y="760">32 PUMP_PWM</text>
+<text class="sm" x="780" y="795">33 VSENS / 34 RES / 35 NTC</text>
+<text class="tiny" x="780" y="855">* proposed pin remapping;</text>
+<text class="tiny" x="780" y="878">Firmware not changed yet</text>
+<!-- power wires -->
+<path class="wire" d="M275 170 H690 V251 H755"/>
+<path class="wire" d="M275 268 H575 V925 H620"/>
+<text class="net" x="380" y="150">+5V_DEVKIT</text>
+<text class="net" x="380" y="290">GND_LOGIC</text>
+<!-- 3V3 distribution -->
+<path class="wire" d="M1005 346 H1200"/>
+<text class="net" x="1050" y="330">+3V3_MCU</text>
+<!-- OLED -->
+<rect class="sig" x="1290" y="115" width="440" height="155"/>
+<text class="lbl" x="1510" y="150" text-anchor="middle">J_OLED — SSD1306</text>
+<text class="sm" x="1320" y="183">GND • 3V3 • SDA(GPIO21) • SCL(GPIO22)</text>
+<text class="sm" x="1320" y="215">I²C 400kHz • address 0x3C • 128×64</text>
+<text class="tiny" x="1320" y="244">R_SDA / R_SCL = 4.7kΩ pull-ups to 3V3</text>
+<path class="wire" d="M1200 346 V192 H1290"/>
+<!-- Encoder -->
+<rect class="sig" x="1290" y="315" width="440" height="135"/>
+<text class="lbl" x="1510" y="350" text-anchor="middle">J_ENC — ROTARY ENCODER</text>
+<text class="sm" x="1320" y="385">CLK=18 • DT=19 • SW=23 • GND</text>
+<text class="tiny" x="1320" y="416">internal pull-ups; switch contacts to GND</text>
+<path class="wire" d="M1140 515 H1230 V380 H1290"/>
+<!-- Buttons -->
+<rect class="sig" x="1290" y="490" width="440" height="165"/>
+<text class="lbl" x="1510" y="525" text-anchor="middle">PANEL BUTTONS</text>
+<text class="sm" x="1320" y="560">BACK=36* / OK=39* / P+=16 / P−=17</text>
+<text class="sm" x="1320" y="590">all switches to GND</text>
+<text class="tiny" x="1320" y="620">GPIO36/39 require external 10kΩ pull-ups</text>
+<path class="wire" d="M1140 585 H1230 V565 H1290"/>
+<!-- Buzzer -->
+<rect class="warn" x="1290" y="690" width="440" height="155"/>
+<text class="lbl" x="1510" y="725" text-anchor="middle">PASSIVE PIEZO BUZZER</text>
+<text class="sm" x="1320" y="760">GPIO13 → 1kΩ → BC337-40 base</text>
+<text class="sm" x="1320" y="790">collector → piezo− ; piezo+ → +5V_SYS</text>
+<text class="tiny" x="1320" y="820">10kΩ base pull-down; emitter to GND</text>
+<path class="wire" d="M1140 655 H1230 V770 H1290"/>
+<!-- power control signals -->
+<rect class="sig" x="55" y="405" width="430" height="195"/>
+<text class="lbl" x="270" y="440" text-anchor="middle">TO POWER DRIVER SHEETS</text>
+<text class="sm" x="85" y="475">INJ1–4_CMD: GPIO 25 / 26 / 27 / 14</text>
+<text class="sm" x="85" y="510">PUMP_PWM_CMD: GPIO32</text>
+<text class="sm" x="85" y="545">RAIL_RELAY_CMD: GPIO4 (proposed)</text>
+<text class="tiny" x="85" y="575">Never connect GPIO directly to power loads</text>
+<path class="wire" d="M620 725 H550 V500 H485"/>
+<!-- Antenna keepout -->
+<rect class="warn" x="55" y="680" width="430" height="170"/>
+<text class="lbl" x="270" y="715" text-anchor="middle">BLE ANTENNA KEEP-OUT</text>
+<text class="sm" x="85" y="750">Place DevKit antenna at board edge</text>
+<text class="sm" x="85" y="780">No copper / metal / high-current traces</text>
+<text class="tiny" x="85" y="815">Do not place inductor or relay beside antenna</text>
+<!-- bottom note -->
+<rect class="warn" x="55" y="1020" width="1690" height="150"/>
+<text class="lbl" x="900" y="1055" text-anchor="middle">IMPORTANT</text>
+<text class="sm" x="85" y="1090">GPIO5 and GPIO15 are ESP32 strapping pins; proposed reassignment removes BACK from GPIO5 and relay control from GPIO15.</text>
+<text class="sm" x="85" y="1120">GPIO36/39 are input-only and have no internal pull-ups; fit 10kΩ external pull-ups to 3V3.</text>
+<text class="sm" x="85" y="1150">Do not finalize DevKit socket footprint until the actual board is measured and identified as WROOM/WROVER.</text>
+<text x="900" y="1220" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#b91c1c">CONCEPT SCHEMATIC — DRAFT ONLY — VERIFY GPIO MAPPING, DEVKIT FOOTPRINT AND FIRMWARE BEFORE FABRICATION</text>
+</svg>
