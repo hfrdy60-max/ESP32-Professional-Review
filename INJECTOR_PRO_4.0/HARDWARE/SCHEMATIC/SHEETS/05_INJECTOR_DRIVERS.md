@@ -85,7 +85,8 @@
 | D1–D4 | Unidirectional TVS | 1.5KE33A, 1500W, DO-201 axial | 4 |
 | R_G1–R_G4 | Gate series resistor | 22Ω, 1/4W | 4 |
 | R_GS1–R_GS4 | Gate-source pull-down | 10kΩ, 1/4W | 4 |
-| R_IN1–R_IN4 | Driver input pull-down | 10kΩ, 1/4W | 4 |
+| R_SER1–R_SER4 | Driver input series | 10kΩ, 1/4W | 4 |
+| R_IN1–R_IN4 | Driver input pull-down | 100kΩ, 1/4W | 4 |
 | C_U4, C_U5 | Driver bypass | 100nF X7R + 4.7–10µF | 2 sets |
 | J_INJ1–4 | Injector output | 2-pin, current-rated, keyed connector | 4 |
 | TP_D1–D4 | Test points | Drain / gate / PGND for debug | As needed |
@@ -98,6 +99,11 @@
 - هنگام خاموشی/Reset، ورودی‌های TC4427 و Gateهای MOSFET با pull-downها LOW می‌مانند.
 - مسیر TVS و Source باید کوتاه باشد؛ حلقه سوئیچینگ هر کانال را به حلقه کانال‌های دیگر متصل نکنید.
 - حداکثر VDS ماسفت 100V است؛ شکل موج Drain باید با اسیلوسکوپ و در بیشینه جریان/تکرار بررسی شود.
+
+## نکته تغذیه خاموش (USB-only)
+- اگر ESP32 از USB روشن باشد و 5V_DRV خاموش باشد، فرمان GPIO نباید مستقیماً به ورودی آی‌سی بی‌تغذیه برسد.
+- مقاومت سری 10kΩ جریان احتمالی تزریق به ورودی را محدود می‌کند و 100kΩ ورودی را LOW نگه می‌دارد؛ این روش در حد طراحی اولیه است و جایگزین تست رفتار ورودی TC4427 در VDD=0 نیست.
+- در حالت USB-only، Firmware نباید به هیچ خروجی قدرت فرمان فعال بدهد. این موضوع بعداً هنگام بازگشت به Firmware باید قفل نرم‌افزاری و سخت‌افزاری شود.
 
 ## آزمون پذیرش
 1. قبل از اتصال انژکتور، هر کانال با بار مقاومتی و منبع جریان‌محدود آزمایش شود.
