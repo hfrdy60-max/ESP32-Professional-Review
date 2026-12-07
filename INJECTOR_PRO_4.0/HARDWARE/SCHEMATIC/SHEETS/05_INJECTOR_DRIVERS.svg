@@ -99,9 +99,9 @@
 <rect class="warn" x="1250" y="650" width="570" height="260"/>
 <text class="lbl" x="1535" y="685" text-anchor="middle">DRIVER FAIL-SAFE</text>
 <text class="sm" x="1280" y="725">TC4427 VDD = +5V_DRV, GND = logic/power reference</text>
-<text class="sm" x="1280" y="760">Each input: 10kΩ pull-down to GND</text>
+<text class="sm" x="1280" y="760">Each input: 10kΩ series + 100kΩ pull-down</text>
 <text class="sm" x="1280" y="795">Each Gate: 22Ω series + 10kΩ Gate-Source pull-down</text>
-<text class="sm" x="1280" y="830">Inputs LOW during reset; gate drivers never on GPIO load</text>
+<text class="sm" x="1280" y="830">Inputs LOW on reset; verify USB-only / VDD=0 case</text>
 <text class="sm" x="1280" y="865">Decouple each TC4427: 100nF + 4.7–10µF local</text>
 <rect class="warn" x="1250" y="985" width="570" height="210"/>
 <text class="lbl" x="1535" y="1020" text-anchor="middle">IMPORTANT COIL HEATING LIMIT</text>
