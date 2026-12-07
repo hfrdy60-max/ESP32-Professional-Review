@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="1100" viewBox="0 0 1700 1100">
+<rect width="1700" height="1100" fill="#fff"/>
+<text x="850" y="42" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" font-weight="bold" fill="#111827">INJECTOR PRO — TC4426 INPUT ISOLATION INTERFACE</text>
+<text x="850" y="74" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#64748b">NPN open-collector interface • prevents 3.3V GPIO drive into unpowered gate-driver input • Draft 0.1</text>
+<defs><style>
+.w{stroke:#111827;stroke-width:3;fill:none}.t{font:bold 18px Arial,sans-serif;fill:#111827}.sm{font:14px Arial,sans-serif;fill:#334155}.tiny{font:12px Arial,sans-serif;fill:#64748b}.net{font:bold 15px Arial,sans-serif;fill:#075985}
+.b{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}.ic{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2;rx:8}.p{fill:#fff7ed;stroke:#c2410c;stroke-width:2;rx:8}
+</style></defs>
+<!-- GPIO -->
+<rect class="b" x="55" y="260" width="190" height="90"/>
+<text class="t" x="150" y="295" text-anchor="middle">ESP32 GPIO</text><text class="sm" x="150" y="323" text-anchor="middle">3.3V logic</text>
+<path class="w" d="M245 305 H350"/>
+<rect class="b" x="350" y="270" width="120" height="70"/><text class="t" x="410" y="300" text-anchor="middle">R_B</text><text class="sm" x="410" y="325" text-anchor="middle">4.7kΩ</text>
+<path class="w" d="M470 305 H600"/>
+<circle cx="600" cy="305" r="5" fill="#111827"/>
+<text class="net" x="515" y="282">BASE</text>
+<!-- Q transistor -->
+<rect class="ic" x="600" y="255" width="200" height="150"/>
+<text class="t" x="700" y="292" text-anchor="middle">Q_IF</text><text class="sm" x="700" y="322" text-anchor="middle">BC547B NPN</text><text class="sm" x="700" y="352" text-anchor="middle">E → GND</text><text class="sm" x="700" y="379" text-anchor="middle">C → DRIVER_IN</text>
+<path class="w" d="M600 305 H600"/>
+<path class="w" d="M700 405 V505"/>
+<text class="net" x="710" y="535">GND_LOGIC</text>
+<!-- base pulldown -->
+<path class="w" d="M600 305 V440"/>
+<rect class="b" x="535" y="440" width="130" height="65"/><text class="t" x="600" y="468" text-anchor="middle">R_BE</text><text class="sm" x="600" y="492" text-anchor="middle">100kΩ</text>
+<path class="w" d="M600 505 V535"/>
+<!-- Collector output and pullup -->
+<path class="w" d="M800 330 H930"/>
+<circle cx="930" cy="330" r="5" fill="#111827"/>
+<text class="net" x="840" y="305">DRIVER_IN</text>
+<path class="w" d="M930 330 V205"/>
+<rect class="b" x="860" y="135" width="140" height="70"/><text class="t" x="930" y="165" text-anchor="middle">R_PU</text><text class="sm" x="930" y="190" text-anchor="middle">10kΩ</text>
+<path class="w" d="M930 135 V105"/>
+<text class="net" x="950" y="105">+5V_DRV</text>
+<!-- TC4426 -->
+<path class="w" d="M930 330 H1070"/>
+<rect class="ic" x="1070" y="235" width="300" height="190"/>
+<text class="t" x="1220" y="273" text-anchor="middle">TC4426 (INVERTING)</text>
+<text class="sm" x="1100" y="315">IN pin ← DRIVER_IN</text>
+<text class="sm" x="1100" y="350">VDD pin = +5V_DRV</text>
+<text class="sm" x="1100" y="385">GND pin = GND_LOGIC</text>
+<path class="w" d="M1370 330 H1485"/>
+<text class="net" x="1390" y="305">DRIVER_OUT</text>
+<!-- Gate resistor and load FET -->
+<rect class="b" x="1485" y="295" width="120" height="70"/><text class="t" x="1545" y="325" text-anchor="middle">R_G</text><text class="sm" x="1545" y="350" text-anchor="middle">22Ω</text>
+<path class="w" d="M1605 330 H1650"/>
+<text class="net" x="1640" y="305">MOSFET GATE</text>
+<!-- Logic truth table -->
+<rect class="p" x="55" y="630" width="1590" height="340"/>
+<text class="t" x="850" y="672" text-anchor="middle">LOGIC AND POWER-OFF BEHAVIOUR</text>
+<text class="sm" x="105" y="725">GPIO LOW → NPN OFF → Driver_IN pulled HIGH by R_PU → TC4426 output LOW → load MOSFET OFF.</text>
+<text class="sm" x="105" y="775">GPIO HIGH → NPN ON → Driver_IN LOW → TC4426 output HIGH → load MOSFET ON.</text>
+<text class="sm" x="105" y="825">+5V_DRV = 0V → R_PU also pulls Driver_IN to 0V; the GPIO is only connected to the NPN base, not to the TC4426 input.</text>
+<text class="sm" x="105" y="875">ESP32 OFF / floating → R_BE keeps NPN OFF → when +5V_DRV is present, Driver_IN HIGH → output LOW.</text>
+<text class="tiny" x="105" y="930">Duplicate this interface for INJ1–4 and PUMP (five channels). Keep 10kΩ Gate-to-Source pull-down at every power MOSFET.</text>
+<text x="850" y="1040" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#b91c1c">CONCEPT ONLY — VERIFY TRANSISTOR PINOUT, POWER-OFF INPUT VOLTAGE AND 20kHz PWM EDGE QUALITY BEFORE LIVE LOAD</text>
+</svg>
