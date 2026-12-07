@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1150" viewBox="0 0 1800 1150">
-<rect width="1800" height="1150" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1280" viewBox="0 0 1800 1280">
+<rect width="1800" height="1280" fill="#fff"/>
 <text x="900" y="45" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" font-weight="bold" fill="#111827">INJECTOR PRO — SHEET 02: LOGIC DC/DC 12V TO 5V</text>
-<text x="900" y="78" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" fill="#64748b">Draft 0.1 • LM2596T-5.0 • 1A continuous design target • Not for fabrication</text>
+<text x="900" y="78" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" fill="#64748b">LM2596T-5.0 • 1A continuous design target • Draft 0.2 • Not for fabrication</text>
 <defs>
  <style>
  .wire{stroke:#111827;stroke-width:3;fill:none}
@@ -15,109 +15,113 @@
  .net{font:bold 17px Arial,sans-serif;fill:#075985}
  </style>
 </defs>
-<!-- input connector -->
-<rect class="box" x="55" y="250" width="190" height="105"/>
-<text class="lbl" x="150" y="285" text-anchor="middle">J2</text>
-<text class="sm" x="150" y="312" text-anchor="middle">12V_LOGIC_IN</text>
-<text class="tiny" x="150" y="337" text-anchor="middle">from Sheet 01</text>
-<path class="wire" d="M245 282 H330"/>
-<text class="net" x="257" y="262">+12V_LOGIC_IN</text>
-<!-- fuse -->
-<rect class="box" x="330" y="257" width="125" height="50"/>
-<text class="lbl" x="392" y="288" text-anchor="middle">F2</text>
-<text class="tiny" x="392" y="330" text-anchor="middle">rating TBD</text>
-<path class="wire" d="M455 282 H590"/>
-<text class="net" x="478" y="262">+12V_LOGIC_FUSED</text>
-<!-- C input -->
-<path class="wire" d="M530 282 V410"/>
-<path class="thin" d="M500 410 H560 M500 425 H560"/>
-<path class="wire" d="M530 425 V850"/>
-<text class="lbl" x="530" y="463" text-anchor="middle">C1</text>
-<text class="sm" x="530" y="487" text-anchor="middle">680µF / 35V</text>
-<path class="wire" d="M570 282 V385"/>
-<path class="thin" d="M552 385 H588 M552 398 H588"/>
-<path class="wire" d="M570 398 V850"/>
-<text class="lbl" x="610" y="392">C2</text>
-<text class="sm" x="610" y="415">100nF</text>
-<!-- U2 -->
-<rect class="ic" x="700" y="170" width="300" height="440" rx="10"/>
-<text class="lbl" x="850" y="214" text-anchor="middle">U2 — LM2596T-5.0</text>
-<text class="sm" x="850" y="240" text-anchor="middle">TO-220-5 • Fixed 5V Buck</text>
-<path class="thin" d="M700 282 H660 M660 282 V282 H700"/>
-<text class="lbl" x="720" y="290">1 VIN</text>
-<path class="thin" d="M700 365 H660"/>
-<text class="lbl" x="720" y="373">2 SW / OUT</text>
-<path class="thin" d="M700 448 H660"/>
-<text class="lbl" x="720" y="456">3 GND</text>
-<path class="thin" d="M1000 365 H1045"/>
-<text class="lbl" x="860" y="520" text-anchor="middle">4 FEEDBACK → +5V_SYS</text>
-<text class="lbl" x="860" y="558" text-anchor="middle">5 ON/OFF → GND (always on)</text>
-<path class="wire" d="M590 282 H660 V282 H700"/>
-<!-- SW node, D2, L1 -->
-<path class="wire" d="M660 365 H1100"/>
-<text class="net" x="1045" y="340">SW_5V</text>
-<!-- diode down to ground -->
-<path class="wire" d="M820 365 V660"/>
-<path class="thin" d="M788 660 L852 660 L820 700 Z"/>
-<path class="thin" d="M788 710 H852"/>
-<path class="wire" d="M820 710 V850"/>
-<text class="lbl" x="870" y="680">D2 1N5822</text>
-<text class="sm" x="870" y="706">Cathode to SW_5V</text>
-<text class="sm" x="870" y="730">Anode to PGND_LOGIC</text>
+<!-- input -->
+<rect class="box" x="45" y="225" width="185" height="110"/>
+<text class="lbl" x="137" y="260" text-anchor="middle">J2</text>
+<text class="sm" x="137" y="287" text-anchor="middle">1: +12V_LOGIC_IN</text>
+<text class="sm" x="137" y="312" text-anchor="middle">2: PGND</text>
+<path class="wire" d="M230 260 H310"/>
+<text class="net" x="245" y="239">+12V_LOGIC_IN</text>
+<path class="wire" d="M230 310 V950 H1665"/>
+<!-- input fuse -->
+<rect class="box" x="310" y="235" width="120" height="50"/>
+<text class="lbl" x="370" y="267" text-anchor="middle">F2</text>
+<text class="tiny" x="370" y="305" text-anchor="middle">TBD</text>
+<path class="wire" d="M430 260 H560"/>
+<text class="net" x="445" y="239">+12V_LOGIC_FUSED</text>
+<!-- input caps -->
+<path class="wire" d="M500 260 V420"/>
+<path class="thin" d="M470 420 H530 M470 435 H530"/>
+<path class="wire" d="M500 435 V950"/>
+<text class="lbl" x="500" y="475" text-anchor="middle">C1</text>
+<text class="sm" x="500" y="499" text-anchor="middle">680µF / 35V</text>
+<path class="wire" d="M580 260 V420"/>
+<path class="thin" d="M560 420 H600 M560 435 H600"/>
+<path class="wire" d="M580 435 V950"/>
+<text class="lbl" x="630" y="415">C2</text>
+<text class="sm" x="630" y="439">100nF</text>
+<!-- regulator body -->
+<rect class="ic" x="700" y="180" width="330" height="450" rx="10"/>
+<text class="lbl" x="865" y="218" text-anchor="middle">U2 — LM2596T-5.0</text>
+<text class="sm" x="865" y="246" text-anchor="middle">Fixed 5V • TO-220-5</text>
+<!-- left pins -->
+<path class="wire" d="M560 260 H660 V300 H700"/>
+<text class="lbl" x="720" y="306">1 — VIN</text>
+<path class="wire" d="M660 385 H700"/>
+<text class="lbl" x="720" y="391">2 — OUTPUT / SW</text>
+<path class="wire" d="M660 490 H700"/>
+<text class="lbl" x="720" y="496">3 — GND</text>
+<!-- right pins and feedback/on-off -->
+<path class="wire" d="M1030 405 H1120"/>
+<text class="lbl" x="845" y="548" text-anchor="middle">4 — FEEDBACK</text>
+<text class="sm" x="865" y="575" text-anchor="middle">from +5V_SYS after L1</text>
+<path class="wire" d="M865 590 V950"/>
+<text class="lbl" x="865" y="615" text-anchor="middle">5 — ON/OFF to GND</text>
+<!-- switch node -->
+<path class="wire" d="M660 385 H1130"/>
+<text class="net" x="1060" y="360">SW_5V</text>
+<!-- diode block -->
+<path class="wire" d="M800 385 V650"/>
+<rect class="box" x="740" y="650" width="120" height="92"/>
+<text class="lbl" x="800" y="682" text-anchor="middle">D2</text>
+<text class="sm" x="800" y="708" text-anchor="middle">1N5825</text>
+<text class="tiny" x="800" y="730" text-anchor="middle">K ↑ / A ↓</text>
+<path class="wire" d="M800 742 V950"/>
 <!-- inductor -->
-<path class="wire" d="M1100 365 H1145"/>
-<path class="thin" d="M1145 365
-c0 -28 45 -28 45 0
-c0 -28 45 -28 45 0
-c0 -28 45 -28 45 0"/>
-<path class="wire" d="M1280 365 H1430"/>
-<text class="lbl" x="1210" y="310" text-anchor="middle">L1 33µH</text>
-<text class="tiny" x="1210" y="333" text-anchor="middle">Isat ≥ 2.5A</text>
-<text class="net" x="1320" y="340">+5V_SYS</text>
-<!-- output capacitor -->
-<path class="wire" d="M1360 365 V465"/>
-<path class="thin" d="M1328 465 H1392 M1328 480 H1392"/>
-<path class="wire" d="M1360 480 V850"/>
-<text class="lbl" x="1405" y="460">C3</text>
-<text class="sm" x="1405" y="485">220µF / 25V</text>
-<!-- feedback -->
-<path class="wire" d="M1360 365 V130 H1050 V520 H1000"/>
-<text class="tiny" x="1090" y="118">FB route: keep away from L1 and SW node</text>
-<!-- output distribution -->
-<path class="wire" d="M1430 365 H1510 V245"/>
-<rect class="box" x="1470" y="170" width="270" height="75"/>
-<text class="lbl" x="1605" y="202" text-anchor="middle">+5V_DRV</text>
-<text class="sm" x="1605" y="226" text-anchor="middle">TC4427 gate drivers</text>
-<path class="wire" d="M1510 365 V470"/>
-<rect class="box" x="1470" y="470" width="270" height="75"/>
-<text class="lbl" x="1605" y="502" text-anchor="middle">JP1 — 2 PIN</text>
-<text class="sm" x="1605" y="526" text-anchor="middle">USB isolation jumper</text>
-<path class="wire" d="M1605 545 V620"/>
-<rect class="box" x="1470" y="620" width="270" height="95"/>
-<text class="lbl" x="1605" y="656" text-anchor="middle">+5V_DEVKIT</text>
-<text class="sm" x="1605" y="682" text-anchor="middle">to DevKit 5V/VIN pin</text>
-<text class="tiny" x="1605" y="701" text-anchor="middle">Confirm exact board pin label</text>
-<!-- gate driver decoupling note -->
-<rect class="warn" x="1060" y="560" width="350" height="135"/>
-<text class="lbl" x="1235" y="592" text-anchor="middle">LOCAL BYPASS</text>
-<text class="sm" x="1090" y="625">Each TC4427: 100nF + 4.7–10µF</text>
-<text class="sm" x="1090" y="653">Place directly at VDD/GND pins</text>
-<text class="tiny" x="1090" y="678">Gate inputs default LOW via pull-downs</text>
-<!-- devkit local caps -->
-<rect class="warn" x="1470" y="750" width="270" height="92"/>
-<text class="lbl" x="1605" y="779" text-anchor="middle">DEVKIT DECOUPLING</text>
-<text class="sm" x="1605" y="805" text-anchor="middle">C5 100µF + C6 100nF</text>
-<text class="tiny" x="1605" y="826" text-anchor="middle">near socket power pins</text>
+<path class="wire" d="M1130 385 H1170"/>
+<path class="thin" d="M1170 385
+c0 -28 40 -28 40 0
+c0 -28 40 -28 40 0
+c0 -28 40 -28 40 0"/>
+<path class="wire" d="M1290 385 H1450"/>
+<text class="lbl" x="1230" y="325" text-anchor="middle">L1 — 33µH</text>
+<text class="tiny" x="1230" y="349" text-anchor="middle">Isat ≥ 2.5A</text>
+<text class="net" x="1335" y="360">+5V_SYS</text>
+<!-- output capacitors -->
+<path class="wire" d="M1360 385 V515"/>
+<path class="thin" d="M1330 515 H1390 M1330 530 H1390"/>
+<path class="wire" d="M1360 530 V950"/>
+<text class="lbl" x="1410" y="515">C3 220µF / 25V</text>
+<text class="tiny" x="1410" y="540">Low ESR</text>
+<path class="wire" d="M1450 385 V620"/>
+<path class="thin" d="M1430 620 H1470 M1430 635 H1470"/>
+<path class="wire" d="M1450 635 V950"/>
+<text class="lbl" x="1480" y="620">C4 100nF</text>
+<!-- feedback wire -->
+<path class="wire" d="M1360 385 V130 H1080 V548 H1030"/>
+<text class="tiny" x="1160" y="116">FB: sense after L1; keep trace away from SW / inductor</text>
+<!-- distribution -->
+<path class="wire" d="M1450 385 H1580 V190"/>
+<rect class="box" x="1515" y="110" width="250" height="80"/>
+<text class="lbl" x="1640" y="143" text-anchor="middle">+5V_DRV</text>
+<text class="sm" x="1640" y="167" text-anchor="middle">to TC4427 gate drivers</text>
+<path class="wire" d="M1580 385 V440"/>
+<rect class="box" x="1515" y="440" width="250" height="75"/>
+<text class="lbl" x="1640" y="471" text-anchor="middle">JP1 — 2 PIN</text>
+<text class="sm" x="1640" y="495" text-anchor="middle">open during USB power</text>
+<path class="wire" d="M1640 515 V600"/>
+<rect class="box" x="1515" y="600" width="250" height="95"/>
+<text class="lbl" x="1640" y="635" text-anchor="middle">+5V_DEVKIT</text>
+<text class="sm" x="1640" y="660" text-anchor="middle">to DevKit 5V/VIN</text>
+<text class="tiny" x="1640" y="681" text-anchor="middle">verify exact board pin name</text>
+<path class="wire" d="M1640 695 V755"/>
+<rect class="warn" x="1515" y="755" width="250" height="120"/>
+<text class="lbl" x="1640" y="788" text-anchor="middle">C5 + C6</text>
+<text class="sm" x="1640" y="815" text-anchor="middle">100µF + 100nF</text>
+<text class="tiny" x="1640" y="840" text-anchor="middle">near DevKit supply pins</text>
+<!-- driver decoupling -->
+<rect class="warn" x="1090" y="700" width="350" height="120"/>
+<text class="lbl" x="1265" y="733" text-anchor="middle">DRIVER LOCAL BYPASS</text>
+<text class="sm" x="1120" y="765">Each TC4427: 100nF + 4.7–10µF</text>
+<text class="tiny" x="1120" y="792">place at VDD/GND; gate inputs default LOW</text>
 <!-- grounds -->
-<path class="wire" d="M245 850 H1460"/>
-<path class="wire" d="M530 850 H530"/>
-<path class="wire" d="M570 850 H570"/>
-<path class="wire" d="M820 850 H820"/>
-<path class="wire" d="M1360 850 H1360"/>
-<path class="wire" d="M850 610 V850"/>
-<text class="net" x="265" y="880">PGND_LOGIC — controlled return to system ground star</text>
-<!-- output local caps connection schematic annotation -->
-<text class="tiny" x="60" y="930">Input: C1=680µF, C2=100nF. Output: C3=220µF, C4=100nF. C5=100µF and C6=100nF near ESP32 socket.</text>
-<text class="tiny" x="60" y="955">LM2596 pinout: 1 VIN, 2 SW/OUT, 3 GND, 4 FB, 5 ON/OFF. ON/OFF is active-low; connect to GND for always-on operation.</text>
-<text x="900" y="1100" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#b91c1c">CONCEPT SCHEMATIC — DRAFT ONLY — VERIFY FOOTPRINTS, THERMALS, USB POWER PATH AND ERC BEFORE FABRICATION</text>
+<path class="wire" d="M660 490 V950"/>
+<text class="net" x="260" y="985">PGND_LOGIC — low-current return; join system ground at controlled star point</text>
+<!-- notes -->
+<rect class="warn" x="55" y="1030" width="1690" height="145"/>
+<text class="lbl" x="900" y="1065" text-anchor="middle">DESIGN NOTES</text>
+<text class="sm" x="85" y="1100">U2 pins: 1 VIN, 2 SW/OUT, 3 GND, 4 FB, 5 ON/OFF (active-low; ground = ON).</text>
+<text class="sm" x="85" y="1128">JP1 closed for standalone operation; open whenever USB is connected to DevKit to prevent 5V backfeed.</text>
+<text class="sm" x="85" y="1155">No external 3.3V regulator here; use the DevKit's regulated 3V3 pin only for low-current logic loads.</text>
+<text x="900" y="1230" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#b91c1c">CONCEPT SCHEMATIC — DRAFT ONLY — VERIFY FOOTPRINTS, THERMALS, USB POWER PATH AND ERC BEFORE FABRICATION</text>
 </svg>
