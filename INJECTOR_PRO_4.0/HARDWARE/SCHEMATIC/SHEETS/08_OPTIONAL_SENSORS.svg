@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="1100" viewBox="0 0 1700 1100">
+<rect width="1700" height="1100" fill="#fff"/>
+<text x="850" y="45" text-anchor="middle" font-family="Arial,sans-serif" font-size="29" font-weight="bold" fill="#111827">INJECTOR PRO — SHEET 08: OPTIONAL ADC SENSOR INPUTS</text>
+<text x="850" y="78" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#64748b">NTC temperature / supply-voltage sensing • Optional DNP • Draft 0.1</text>
+<defs><style>
+.w{stroke:#1f2937;stroke-width:3;fill:none}.t{font:bold 18px Arial,sans-serif;fill:#111827}.sm{font:14px Arial,sans-serif;fill:#334155}.tiny{font:12px Arial,sans-serif;fill:#64748b}
+.box{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}.opt{fill:#fffbeb;stroke:#b45309;stroke-width:2;rx:8}.sig{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2;rx:8}
+</style></defs>
+<!-- NTC optional circuit -->
+<rect class="opt" x="55" y="145" width="700" height="370" rx="10"/>
+<text class="t" x="405" y="182" text-anchor="middle">OPTIONAL NTC INPUT — DNP</text>
+<rect class="box" x="100" y="225" width="160" height="65"/>
+<text class="t" x="180" y="252" text-anchor="middle">+3V3_MCU</text>
+<text class="tiny" x="180" y="273" text-anchor="middle">from DevKit</text>
+<path class="w" d="M260 258 H330"/>
+<rect class="box" x="330" y="225" width="175" height="65"/>
+<text class="t" x="417" y="252" text-anchor="middle">R_FIXED</text>
+<text class="sm" x="417" y="276" text-anchor="middle">10kΩ / 1%</text>
+<path class="w" d="M505 258 H570"/>
+<circle cx="570" cy="258" r="6" fill="#111827"/>
+<text class="tiny" x="535" y="235">NTC_SENSE</text>
+<path class="w" d="M570 258 V335"/>
+<rect class="box" x="490" y="335" width="160" height="65"/>
+<text class="t" x="570" y="362" text-anchor="middle">NTC1</text>
+<text class="sm" x="570" y="386" text-anchor="middle">10k B3950</text>
+<path class="w" d="M570 400 V455"/>
+<text class="tiny" x="570" y="480" text-anchor="middle">GND_LOGIC</text>
+<path class="w" d="M570 258 H670"/>
+<rect class="sig" x="670" y="225" width="65" height="65"/>
+<text class="t" x="702" y="252" text-anchor="middle">R</text>
+<text class="tiny" x="702" y="275" text-anchor="middle">1k</text>
+<text class="tiny" x="660" y="310">series to GPIO35</text>
+<text class="sm" x="100" y="445">C_NTC 100nF from GPIO35 to GND near MCU; connector J_NTC is 2-pin.</text>
+<text class="tiny" x="100" y="477">No sensor installed until user re-approves. Check probe location, cable noise and firmware fault behavior.</text>
+<!-- VSUP optional -->
+<rect class="opt" x="835" y="145" width="810" height="370" rx="10"/>
+<text class="t" x="1240" y="182" text-anchor="middle">OPTIONAL SUPPLY VOLTAGE INPUT — DNP</text>
+<rect class="box" x="880" y="225" width="180" height="65"/>
+<text class="t" x="970" y="252" text-anchor="middle">+12V_SYS_BUS</text>
+<text class="tiny" x="970" y="275" text-anchor="middle">after K0 / Sheet01</text>
+<path class="w" d="M1060 258 H1130"/>
+<rect class="box" x="1130" y="225" width="175" height="65"/>
+<text class="t" x="1217" y="252" text-anchor="middle">R_TOP</text>
+<text class="sm" x="1217" y="276" text-anchor="middle">TBD</text>
+<path class="w" d="M1305 258 H1370"/>
+<circle cx="1370" cy="258" r="6" fill="#111827"/>
+<text class="tiny" x="1330" y="235">DIV_NODE</text>
+<path class="w" d="M1370 258 V335"/>
+<rect class="box" x="1290" y="335" width="160" height="65"/>
+<text class="t" x="1370" y="362" text-anchor="middle">R_BOTTOM</text>
+<text class="sm" x="1370" y="386" text-anchor="middle">TBD</text>
+<path class="w" d="M1370 400 V455"/>
+<text class="tiny" x="1370" y="480" text-anchor="middle">GND_LOGIC</text>
+<path class="w" d="M1370 258 H1515"/>
+<rect class="sig" x="1515" y="225" width="95" height="65"/>
+<text class="t" x="1562" y="252" text-anchor="middle">R_SER</text>
+<text class="tiny" x="1562" y="276" text-anchor="middle">TBD</text>
+<text class="tiny" x="1485" y="310">GPIO33 ADC</text>
+<text class="sm" x="880" y="445">Do not populate old 39kΩ / 10kΩ divider: 16V input can yield ~3.27V at ADC.</text>
+<text class="tiny" x="880" y="477">Choose ratio after maximum input is specified; update firmware scaling and input protection together.</text>
+<!-- main notes -->
+<rect class="box" x="55" y="585" width="1590" height="390" rx="10"/>
+<text class="t" x="850" y="625" text-anchor="middle">DESIGN STATUS / RULES</text>
+<text class="sm" x="95" y="675">• User-requested state: NTC and supply-voltage modules remain optional / unpopulated until separately approved.</text>
+<text class="sm" x="95" y="720">• Injector resistance measurement is not part of this optional sheet; it remains a required independent circuit in Sheet 04.</text>
+<text class="sm" x="95" y="765">• GPIO35 = NTC in the current source; GPIO33 = supply ADC. Firmware still expects these inputs and must be reconciled before production.</text>
+<text class="sm" x="95" y="810">• Never apply more than 3.3V to any ESP32 ADC input. Protect against cable transients and keep ADC returns separate from power return.</text>
+<text class="sm" x="95" y="855">• Existing source docs contain NTC 10k/B3950 and 39k/10k supply divider. The latter is marked NOT APPROVED due to insufficient voltage margin.</text>
+<text class="sm" x="95" y="900">• Exact voltage divider, clamp, series resistor, capacitor and connectors remain TBD; do not use this sheet as an electrical build instruction yet.</text>
+<text x="850" y="1040" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#b91c1c">OPTIONAL / DNP CONCEPT — NOT FOR FABRICATION OR CONNECTION TO ESP32 ADC UNTIL VALUES ARE FINALIZED</text>
+</svg>
