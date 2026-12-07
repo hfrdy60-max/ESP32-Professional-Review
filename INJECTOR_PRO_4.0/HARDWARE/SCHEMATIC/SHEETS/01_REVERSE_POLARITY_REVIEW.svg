@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1650" height="1000" viewBox="0 0 1650 1000">
+<rect width="1650" height="1000" fill="#fff"/>
+<text x="825" y="42" text-anchor="middle" font-family="Arial,sans-serif" font-size="27" font-weight="bold" fill="#111827">INJECTOR PRO — INPUT REVERSE-POLARITY REVIEW</text>
+<text x="825" y="73" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#64748b">4 × P-channel IRF4905 candidate • 20A bus • Draft review only</text>
+<defs><style>
+.w{stroke:#111827;stroke-width:3;fill:none}.t{font:bold 17px Arial,sans-serif;fill:#111827}.sm{font:14px Arial,sans-serif;fill:#334155}.tiny{font:12px Arial,sans-serif;fill:#64748b}.net{font:bold 15px Arial,sans-serif;fill:#075985}
+.b{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}.p{fill:#fff7ed;stroke:#c2410c;stroke-width:2;rx:8}.s{fill:#fef2f2;stroke:#b91c1c;stroke-width:2;rx:8}
+</style></defs>
+<rect class="b" x="45" y="170" width="150" height="85"/><text class="t" x="120" y="205" text-anchor="middle">J1</text><text class="sm" x="120" y="230" text-anchor="middle">12V IN</text>
+<path class="w" d="M195 210 H280"/><text class="net" x="205" y="188">VIN_RAW</text>
+<rect class="b" x="280" y="185" width="115" height="50"/><text class="t" x="337" y="217" text-anchor="middle">F_MAIN</text>
+<path class="w" d="M395 210 H560"/><text class="net" x="430" y="188">VIN_FUSED</text>
+<!-- TVS -->
+<path class="w" d="M470 210 V340"/>
+<rect class="p" x="395" y="340" width="150" height="90"/><text class="t" x="470" y="375" text-anchor="middle">D1 TVS</text><text class="sm" x="470" y="403" text-anchor="middle">value TBD</text>
+<path class="w" d="M470 430 V520 H240"/>
+<text class="tiny" x="260" y="545">PGND</text>
+<!-- PMOS array -->
+<rect class="p" x="560" y="125" width="550" height="480"/>
+<text class="t" x="835" y="160" text-anchor="middle">Q_RP1–Q_RP4 — 4 × IRF4905</text>
+<text class="sm" x="835" y="190" text-anchor="middle">All Drain pins (2) to VIN_FUSED • All Source pins (3) to +12V_PROT</text>
+<g>
+ <rect class="b" x="610" y="245" width="100" height="115"/><text class="t" x="660" y="280" text-anchor="middle">Q1</text><text class="sm" x="660" y="309" text-anchor="middle">D←VIN</text><text class="sm" x="660" y="335" text-anchor="middle">S→PROT</text>
+ <rect class="b" x="730" y="245" width="100" height="115"/><text class="t" x="780" y="280" text-anchor="middle">Q2</text><text class="sm" x="780" y="309" text-anchor="middle">D←VIN</text><text class="sm" x="780" y="335" text-anchor="middle">S→PROT</text>
+ <rect class="b" x="850" y="245" width="100" height="115"/><text class="t" x="900" y="280" text-anchor="middle">Q3</text><text class="sm" x="900" y="309" text-anchor="middle">D←VIN</text><text class="sm" x="900" y="335" text-anchor="middle">S→PROT</text>
+ <rect class="b" x="970" y="245" width="100" height="115"/><text class="t" x="1020" y="280" text-anchor="middle">Q4</text><text class="sm" x="1020" y="309" text-anchor="middle">D←VIN</text><text class="sm" x="1020" y="335" text-anchor="middle">S→PROT</text>
+</g>
+<path class="w" d="M560 210 H835 V245 M660 360 V410 H1020 V360 M780 360 V410 M900 360 V410"/>
+<text class="net" x="830" y="440" text-anchor="middle">+12V_PROT (common Source bus)</text>
+<path class="w" d="M1110 210 H1260"/>
+<text class="net" x="1125" y="188">+12V_PROT</text>
+<!-- gate network -->
+<path class="w" d="M660 245 V225 H600 M780 245 V225 H600 M900 245 V225 H600 M1020 245 V225 H600"/>
+<text class="net" x="610" y="212">G_RP via 47Ω each</text>
+<path class="w" d="M600 225 V500"/>
+<rect class="b" x="565" y="500" width="135" height="65"/><text class="t" x="632" y="528" text-anchor="middle">R_GRP</text><text class="sm" x="632" y="550" text-anchor="middle">10k to PGND</text>
+<path class="w" d="M700 530 H755"/>
+<rect class="p" x="755" y="490" width="220" height="85"/><text class="t" x="865" y="523" text-anchor="middle">DZ_GRP 15V</text><text class="sm" x="865" y="550" text-anchor="middle">K→Source, A→Gate</text>
+<path class="w" d="M865 490 V410"/>
+<!-- output -->
+<rect class="p" x="1260" y="160" width="330" height="110"/><text class="t" x="1425" y="200" text-anchor="middle">+12V_PROT</text><text class="sm" x="1425" y="230" text-anchor="middle">to K0 / Sheet 07</text>
+<path class="w" d="M1260 210 H1260"/>
+<!-- notes -->
+<rect class="s" x="45" y="670" width="1545" height="205"/>
+<text class="t" x="817" y="705" text-anchor="middle">CRITICAL DESIGN NOTES</text>
+<text class="sm" x="80" y="745">4 × IRF4905 in ideal parallel: R_EQ ≈5mΩ; at 20A, P_TOTAL ≈2W (before hot RDS(on), sharing errors and PCB losses).</text>
+<text class="sm" x="80" y="780">Drain tabs are VIN_FUSED; any shared metal heatsink is live at input voltage and must be insulated from a grounded enclosure.</text>
+<text class="sm" x="80" y="815">One P-MOSFET is not adequate as the default 20A design. Validate the parallel array thermally and compare cost/availability with LM74700-Q1 + N-MOSFET.</text>
+<text class="sm" x="80" y="850">D1 TVS value depends on maximum continuous supply voltage and the transient voltage tolerated by all downstream loads.</text>
+<text x="825" y="955" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#b91c1c">REVIEW CONCEPT ONLY — NOT FOR FABRICATION OR 20A LIVE TEST</text>
+</svg>
