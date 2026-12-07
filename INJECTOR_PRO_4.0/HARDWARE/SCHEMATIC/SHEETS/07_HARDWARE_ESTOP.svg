@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="1450" viewBox="0 0 1900 1450">
+<rect width="1900" height="1450" fill="#fff"/>
+<text x="950" y="44" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" font-weight="bold" fill="#111827">INJECTOR PRO — SHEET 07: HARDWARE E-STOP &amp; MASTER POWER</text>
+<text x="950" y="78" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" fill="#64748b">12V control latch • K0 main power relay • K2 self-hold relay • Draft 0.1</text>
+<defs>
+ <style>
+ .wire{stroke:#111827;stroke-width:3;fill:none}
+ .thin{stroke:#475569;stroke-width:2;fill:none}
+ .box{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}
+ .ic{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2.3;rx:8}
+ .warn{fill:#fffbeb;stroke:#b45309;stroke-width:2;rx:8}
+ .pwr{fill:#fff7ed;stroke:#c2410c;stroke-width:2;rx:8}
+ .lbl{font:bold 19px Arial,sans-serif;fill:#111827}
+ .sm{font:15px Arial,sans-serif;fill:#334155}
+ .tiny{font:13px Arial,sans-serif;fill:#64748b}
+ .net{font:bold 16px Arial,sans-serif;fill:#075985}
+ </style>
+</defs>
+<!-- Raw protected input and control path -->
+<rect class="pwr" x="55" y="150" width="240" height="90"/>
+<text class="lbl" x="175" y="184" text-anchor="middle">+12V_PROT</text>
+<text class="sm" x="175" y="214" text-anchor="middle">from Sheet 01 / after F_MAIN</text>
+<path class="wire" d="M175 240 V295"/>
+<rect class="box" x="105" y="295" width="140" height="55"/>
+<text class="lbl" x="175" y="330" text-anchor="middle">F_CTRL 1A*</text>
+<path class="wire" d="M175 350 V395"/>
+<rect class="warn" x="65" y="395" width="220" height="90"/>
+<text class="lbl" x="175" y="430" text-anchor="middle">S_ESTOP NC</text>
+<text class="sm" x="175" y="458" text-anchor="middle">latching mushroom</text>
+<path class="wire" d="M175 485 V535"/>
+<rect class="box" x="65" y="535" width="220" height="78"/>
+<text class="lbl" x="175" y="567" text-anchor="middle">S_OFF NC</text>
+<text class="sm" x="175" y="593" text-anchor="middle">momentary OFF</text>
+<path class="wire" d="M175 613 V690 H480"/>
+<circle cx="480" cy="690" r="6" fill="#111827"/>
+<text class="net" x="315" y="670">CTRL_FEED</text>
+<!-- Start button -->
+<path class="wire" d="M480 690 V745"/>
+<rect class="box" x="365" y="745" width="230" height="78"/>
+<text class="lbl" x="480" y="778" text-anchor="middle">S_START NO</text>
+<text class="sm" x="480" y="804" text-anchor="middle">momentary START</text>
+<path class="wire" d="M480 823 V900 H890"/>
+<text class="net" x="680" y="880">RUN_LATCH</text>
+<!-- K2 contact self hold -->
+<rect class="ic" x="730" y="530" width="330" height="125"/>
+<text class="lbl" x="895" y="565" text-anchor="middle">K2 — 12V SPDT RELAY</text>
+<text class="sm" x="765" y="600">30 = CTRL_FEED</text>
+<text class="sm" x="765" y="630">87 = RUN_LATCH; 87a unused</text>
+<path class="wire" d="M480 690 H730"/>
+<path class="wire" d="M1060 592 H1130 V900 H890"/>
+<!-- Coils -->
+<rect class="ic" x="720" y="950" width="270" height="120"/>
+<text class="lbl" x="855" y="985" text-anchor="middle">K2 COIL</text>
+<text class="sm" x="750" y="1015">86 = RUN_LATCH</text>
+<text class="sm" x="750" y="1043">85 = GND_CTRL</text>
+<path class="wire" d="M890 900 V950"/>
+<path class="wire" d="M855 1070 V1130"/>
+<rect class="ic" x="1080" y="950" width="270" height="120"/>
+<text class="lbl" x="1215" y="985" text-anchor="middle">K0 COIL</text>
+<text class="sm" x="1110" y="1015">86 = RUN_LATCH</text>
+<text class="sm" x="1110" y="1043">85 = GND_CTRL</text>
+<path class="wire" d="M1130 900 H1215 V950"/>
+<path class="wire" d="M1215 1070 V1130"/>
+<path class="wire" d="M650 1130 H1390"/>
+<text class="net" x="1020" y="1160" text-anchor="middle">GND_CTRL / logic ground</text>
+<!-- Main K0 contact -->
+<rect class="pwr" x="1430" y="195" width="390" height="390"/>
+<text class="lbl" x="1625" y="235" text-anchor="middle">K0 — MAIN 12V POWER RELAY</text>
+<text class="sm" x="1470" y="285">30 = +12V_PROT</text>
+<text class="sm" x="1470" y="325">87 = +12V_SYS_BUS</text>
+<text class="sm" x="1470" y="365">87a = not connected</text>
+<path class="thin" d="M1490 420 H1760"/>
+<text class="tiny" x="1470" y="455">Normally-open main contact</text>
+<text class="sm" x="1470" y="505">Coil 86 = RUN_LATCH</text>
+<text class="sm" x="1470" y="540">Coil 85 = GND_CTRL</text>
+<!-- K0 coil drive -->
+<path class="wire" d="M1350 1010 H1390 V540 H1430"/>
+<!-- bus out -->
+<path class="wire" d="M1820 325 H1860"/>
+<text class="net" x="1660" y="630">+12V_SYS_BUS</text>
+<rect class="box" x="1430" y="685" width="360" height="195"/>
+<text class="lbl" x="1610" y="722" text-anchor="middle">TO SHEET 01 DISTRIBUTION</text>
+<text class="sm" x="1470" y="765">+12V_INJ</text>
+<text class="sm" x="1470" y="805">+12V_PUMP</text>
+<text class="sm" x="1470" y="845">+12V_LOGIC_IN</text>
+<path class="wire" d="M1860 325 V685 H1790"/>
+<!-- notes -->
+<rect class="warn" x="55" y="1210" width="1765" height="150"/>
+<text class="lbl" x="930" y="1245" text-anchor="middle">OPERATION / FAIL-SAFE NOTES</text>
+<text class="sm" x="90" y="1280">E-STOP or POWER OFF opens the latch path: K2 releases → RUN_LATCH falls → K0 releases → +12V_SYS_BUS disconnects.</text>
+<text class="sm" x="90" y="1310">After E-STOP is released, K2 remains off; operator must press START again. Add 1N4007 across coils only if relays have no internal suppression.</text>
+<text class="sm" x="90" y="1340">K0 DC contact rating must be verified for total load and pump inrush/stall. One relay can weld; retain physical source isolation for servicing.</text>
+<text x="950" y="1410" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#b91c1c">DRAFT CONCEPT — NOT A CERTIFIED SAFETY SYSTEM — VERIFY RELAY RATINGS AND E-STOP DROP-OUT BEFORE LIVE USE</text>
+</svg>
