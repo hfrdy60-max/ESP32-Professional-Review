@@ -23,8 +23,8 @@
 <text class="t" x="457" y="190" text-anchor="middle">INPUT PROTECTION</text>
 <text class="s" x="457" y="220" text-anchor="middle">Reverse / transient / current</text>
 <rect class="pwr" x="660" y="150" width="250" height="105"/>
-<text class="t" x="785" y="190" text-anchor="middle">12V POWER BUS</text>
-<text class="s" x="785" y="220" text-anchor="middle">Branch distribution</text>
+<text class="t" x="785" y="190" text-anchor="middle">K0 E-STOP / 12V BUS</text>
+<text class="s" x="785" y="220" text-anchor="middle">Master relay / protected distribution</text>
 <path class="wire" d="M255 202 H330"/><path class="wire" d="M585 202 H660"/>
 <rect class="pwr" x="1015" y="100" width="330" height="115"/>
 <text class="t" x="1180" y="143" text-anchor="middle">4 × INJECTOR POWER STAGE</text>
@@ -57,9 +57,9 @@
 <text class="s" x="1180" y="695" text-anchor="middle">NTC / supply sense (scope to confirm)</text>
 <path class="wire" d="M910 675 H1015"/>
 <rect class="safe" x="45" y="570" width="420" height="155"/>
-<text class="t" x="255" y="612" text-anchor="middle">HARDWARE SAFETY INTERLOCK</text>
-<text class="s" x="255" y="645" text-anchor="middle">E-stop • boot-safe outputs • driver inhibit</text>
-<text class="s" x="255" y="675" text-anchor="middle">Must work independently of firmware</text>
+<text class="t" x="255" y="612" text-anchor="middle">E-STOP + MASTER RELAY</text>
+<text class="s" x="255" y="645" text-anchor="middle">K0 hard power cut • K2 manual restart latch</text>
+<text class="s" x="255" y="675" text-anchor="middle">Independent of firmware execution</text>
 <path class="dashed" d="M465 645 H615 V470 H660"/>
 <path class="dashed" d="M465 600 H630 V212 H660"/>
 <text x="700" y="805" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#64748b">Dashed lines = safety/control relationships; solid lines = primary power or signal flow</text>
