@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="1420" viewBox="0 0 1900 1420">
+<rect width="1900" height="1420" fill="#fff"/>
+<text x="950" y="42" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" font-weight="bold" fill="#111827">INJECTOR PRO — SHEET 05: FOUR INDEPENDENT INJECTOR DRIVERS</text>
+<text x="950" y="76" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" fill="#64748b">2 × TC4427 • 4 × IRL540N • 4 × 1.5KE33A TVS • Low-side • Draft 0.1</text>
+<defs>
+ <style>
+ .wire{stroke:#111827;stroke-width:2.8;fill:none}
+ .thin{stroke:#475569;stroke-width:1.8;fill:none}
+ .ic{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2.2;rx:8}
+ .box{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}
+ .warn{fill:#fffbeb;stroke:#b45309;stroke-width:2;rx:8}
+ .pwr{fill:#fff7ed;stroke:#c2410c;stroke-width:2;rx:8}
+ .lbl{font:bold 18px Arial,sans-serif;fill:#111827}
+ .sm{font:14px Arial,sans-serif;fill:#334155}
+ .tiny{font:12px Arial,sans-serif;fill:#64748b}
+ .net{font:bold 15px Arial,sans-serif;fill:#075985}
+ </style>
+</defs>
+<!-- Power and common rail -->
+<rect class="pwr" x="45" y="130" width="220" height="95"/>
+<text class="lbl" x="155" y="168" text-anchor="middle">+12V_INJ</text>
+<text class="sm" x="155" y="195" text-anchor="middle">from K1 / Sheet 04</text>
+<path class="wire" d="M265 175 H1800 V260"/>
+<text class="net" x="1360" y="150">INJ_COMMON_HI</text>
+<!-- driver U4 -->
+<rect class="ic" x="65" y="315" width="340" height="300"/>
+<text class="lbl" x="235" y="350" text-anchor="middle">U4 — TC4427</text>
+<text class="tiny" x="235" y="373" text-anchor="middle">PDIP-8 • VDD=+5V_DRV</text>
+<text class="sm" x="90" y="420">Pin 2 IN A ← GPIO25</text>
+<text class="sm" x="90" y="465">Pin 7 OUT A → R_G1 → Q1 Gate</text>
+<text class="sm" x="90" y="515">Pin 4 IN B ← GPIO26</text>
+<text class="sm" x="90" y="560">Pin 5 OUT B → R_G2 → Q2 Gate</text>
+<text class="tiny" x="90" y="590">Pin 6=5V • Pin 3=GND • 1,8=NC</text>
+<!-- U4 decoupling -->
+<rect class="warn" x="65" y="650" width="340" height="85"/>
+<text class="lbl" x="235" y="680" text-anchor="middle">C_U4</text>
+<text class="sm" x="235" y="710" text-anchor="middle">100nF + 4.7–10µF at pins 6/3</text>
+<!-- driver U5 -->
+<rect class="ic" x="65" y="790" width="340" height="300"/>
+<text class="lbl" x="235" y="825" text-anchor="middle">U5 — TC4427</text>
+<text class="tiny" x="235" y="848" text-anchor="middle">PDIP-8 • VDD=+5V_DRV</text>
+<text class="sm" x="90" y="895">Pin 2 IN A ← GPIO27</text>
+<text class="sm" x="90" y="940">Pin 7 OUT A → R_G3 → Q3 Gate</text>
+<text class="sm" x="90" y="990">Pin 4 IN B ← GPIO14</text>
+<text class="sm" x="90" y="1035">Pin 5 OUT B → R_G4 → Q4 Gate</text>
+<text class="tiny" x="90" y="1065">Pin 6=5V • Pin 3=GND • 1,8=NC</text>
+<rect class="warn" x="65" y="1110" width="340" height="85"/>
+<text class="lbl" x="235" y="1140" text-anchor="middle">C_U5</text>
+<text class="sm" x="235" y="1170" text-anchor="middle">100nF + 4.7–10µF at pins 6/3</text>
+<!-- Channel cards -->
+<g>
+ <rect class="box" x="500" y="280" width="310" height="260"/>
+ <text class="lbl" x="655" y="315" text-anchor="middle">CHANNEL 1</text>
+ <text class="sm" x="525" y="350">J_INJ1-1 → INJ_COMMON_HI</text>
+ <text class="sm" x="525" y="380">J_INJ1-2 → Q1 Drain</text>
+ <text class="sm" x="525" y="410">Q1 = IRL540N / TO-220</text>
+ <text class="sm" x="525" y="440">R_G1=22Ω • R_GS1=10kΩ</text>
+ <text class="sm" x="525" y="470">D1=1.5KE33A K→Drain A→PGND</text>
+ <text class="tiny" x="525" y="505">Source → PGND power return</text>
+ <rect class="box" x="850" y="280" width="310" height="260"/>
+ <text class="lbl" x="1005" y="315" text-anchor="middle">CHANNEL 2</text>
+ <text class="sm" x="875" y="350">J_INJ2-1 → INJ_COMMON_HI</text>
+ <text class="sm" x="875" y="380">J_INJ2-2 → Q2 Drain</text>
+ <text class="sm" x="875" y="410">Q2 = IRL540N / TO-220</text>
+ <text class="sm" x="875" y="440">R_G2=22Ω • R_GS2=10kΩ</text>
+ <text class="sm" x="875" y="470">D2=1.5KE33A K→Drain A→PGND</text>
+ <text class="tiny" x="875" y="505">Source → PGND power return</text>
+ <rect class="box" x="500" y="650" width="310" height="260"/>
+ <text class="lbl" x="655" y="685" text-anchor="middle">CHANNEL 3</text>
+ <text class="sm" x="525" y="720">J_INJ3-1 → INJ_COMMON_HI</text>
+ <text class="sm" x="525" y="750">J_INJ3-2 → Q3 Drain</text>
+ <text class="sm" x="525" y="780">Q3 = IRL540N / TO-220</text>
+ <text class="sm" x="525" y="810">R_G3=22Ω • R_GS3=10kΩ</text>
+ <text class="sm" x="525" y="840">D3=1.5KE33A K→Drain A→PGND</text>
+ <text class="tiny" x="525" y="875">Source → PGND power return</text>
+ <rect class="box" x="850" y="650" width="310" height="260"/>
+ <text class="lbl" x="1005" y="685" text-anchor="middle">CHANNEL 4</text>
+ <text class="sm" x="875" y="720">J_INJ4-1 → INJ_COMMON_HI</text>
+ <text class="sm" x="875" y="750">J_INJ4-2 → Q4 Drain</text>
+ <text class="sm" x="875" y="780">Q4 = IRL540N / TO-220</text>
+ <text class="sm" x="875" y="810">R_G4=22Ω • R_GS4=10kΩ</text>
+ <text class="sm" x="875" y="840">D4=1.5KE33A K→Drain A→PGND</text>
+ <text class="tiny" x="875" y="875">Source → PGND power return</text>
+</g>
+<!-- channel connectors and high side drops -->
+<path class="wire" d="M700 260 V280 M1050 260 V280"/>
+<path class="wire" d="M700 260 V650 M1050 260 V650"/>
+<!-- common ground -->
+<path class="wire" d="M460 950 H1200"/>
+<text class="net" x="800" y="980" text-anchor="middle">PGND_POWER — dedicated return, not through ADC/ESP32 ground traces</text>
+<!-- right annotation -->
+<rect class="warn" x="1250" y="315" width="570" height="260"/>
+<text class="lbl" x="1535" y="350" text-anchor="middle">MOSFET / CLAMP DESIGN</text>
+<text class="sm" x="1280" y="390">IRL540N: 100V VDS, RDS(on) ≤63mΩ at 4.5V</text>
+<text class="sm" x="1280" y="425">At 14.4V / 9Ω: I ≈1.6A per channel</text>
+<text class="sm" x="1280" y="460">Conduction loss ≈0.16W per MOSFET at 25°C</text>
+<text class="sm" x="1280" y="495">TVS per channel: 1.5KE33A, K=Drain, A=PGND</text>
+<text class="sm" x="1280" y="530">Verify clamp waveform and repetitive energy</text>
+<rect class="warn" x="1250" y="650" width="570" height="260"/>
+<text class="lbl" x="1535" y="685" text-anchor="middle">DRIVER FAIL-SAFE</text>
+<text class="sm" x="1280" y="725">TC4427 VDD = +5V_DRV, GND = logic/power reference</text>
+<text class="sm" x="1280" y="760">Each input: 10kΩ pull-down to GND</text>
+<text class="sm" x="1280" y="795">Each Gate: 22Ω series + 10kΩ Gate-Source pull-down</text>
+<text class="sm" x="1280" y="830">Inputs LOW during reset; gate drivers never on GPIO load</text>
+<text class="sm" x="1280" y="865">Decouple each TC4427: 100nF + 4.7–10µF local</text>
+<rect class="warn" x="1250" y="985" width="570" height="210"/>
+<text class="lbl" x="1535" y="1020" text-anchor="middle">IMPORTANT COIL HEATING LIMIT</text>
+<text class="sm" x="1280" y="1060">At 9Ω / 14.4V, one coil dissipates ≈23W DC</text>
+<text class="sm" x="1280" y="1095">2 seconds full-open ≈46J per injector</text>
+<text class="sm" x="1280" y="1130">Injector temperature/duty must be validated independently</text>
+<text class="tiny" x="1280" y="1165">MOSFET capacity does not prove injector thermal safety</text>
+<!-- bottom notes -->
+<rect class="warn" x="50" y="1220" width="1770" height="105"/>
+<text class="sm" x="80" y="1258">TC4427 PDIP-8 pinout: 1 NC, 2 IN A, 3 GND, 4 IN B, 5 OUT B, 6 VDD, 7 OUT A, 8 NC. VIH min=2.4V; 3.3V ESP32 logic is compatible.</text>
+<text class="sm" x="80" y="1292">The 1.5KE33A is provisional: verify injector inductance, peak current, repetition rate and actual drain waveform before selecting final clamp.</text>
+<text x="950" y="1390" text-anchor="middle" font-family="Arial,sans-serif" font-size="14" fill="#b91c1c">DRAFT CONCEPT — NOT APPROVED FOR PCB FABRICATION OR LIVE INJECTOR LOADS</text>
+</svg>
