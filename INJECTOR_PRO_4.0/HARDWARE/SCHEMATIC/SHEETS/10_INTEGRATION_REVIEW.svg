@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1150" viewBox="0 0 1800 1150">
+<rect width="1800" height="1150" fill="#fff"/>
+<text x="900" y="45" text-anchor="middle" font-family="Arial,sans-serif" font-size="29" font-weight="bold" fill="#111827">INJECTOR PRO — SHEET 10: INTEGRATION &amp; VERIFICATION STATUS</text>
+<text x="900" y="78" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#64748b">Design control sheet • all individual sheets remain drafts</text>
+<defs><style>
+.b{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}.p{fill:#fff7ed;stroke:#c2410c;stroke-width:2;rx:8}.l{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2;rx:8}.s{fill:#fef2f2;stroke:#b91c1c;stroke-width:2;rx:8}.t{font:bold 17px Arial,sans-serif;fill:#111827}.sm{font:13px Arial,sans-serif;fill:#334155}.tiny{font:11px Arial,sans-serif;fill:#64748b}
+</style></defs>
+<text class="t" x="900" y="135" text-anchor="middle">SHEET STATUS</text>
+<g>
+<rect class="b" x="55" y="165" width="300" height="75"/><text class="t" x="205" y="195" text-anchor="middle">00 System Overview</text><text class="sm" x="205" y="220" text-anchor="middle">Block diagram — registered</text>
+<rect class="b" x="395" y="165" width="300" height="75"/><text class="t" x="545" y="195" text-anchor="middle">01 Input / Power</text><text class="sm" x="545" y="220" text-anchor="middle">Draft 0.3 — K0 integrated</text>
+<rect class="b" x="735" y="165" width="300" height="75"/><text class="t" x="885" y="195" text-anchor="middle">02 Logic DC/DC</text><text class="sm" x="885" y="220" text-anchor="middle">Draft 0.3 — 5V buck</text>
+<rect class="b" x="1075" y="165" width="300" height="75"/><text class="t" x="1225" y="195" text-anchor="middle">03 ESP32 / UI</text><text class="sm" x="1225" y="220" text-anchor="middle">Draft 0.1 — pin remap proposal</text>
+<rect class="b" x="1415" y="165" width="330" height="75"/><text class="t" x="1580" y="195" text-anchor="middle">04 Resistance Test</text><text class="sm" x="1580" y="220" text-anchor="middle">Draft 0.1 — 100ms per injector</text>
+<rect class="b" x="55" y="275" width="300" height="75"/><text class="t" x="205" y="305" text-anchor="middle">05 Injector Drivers</text><text class="sm" x="205" y="330" text-anchor="middle">Draft 0.2 — 4 low-side channels</text>
+<rect class="b" x="395" y="275" width="300" height="75"/><text class="t" x="545" y="305" text-anchor="middle">06 Pump Driver</text><text class="sm" x="545" y="330" text-anchor="middle">Draft 0.1 — 6A design branch</text>
+<rect class="b" x="735" y="275" width="300" height="75"/><text class="t" x="885" y="305" text-anchor="middle">07 Hardware E-STOP</text><text class="sm" x="885" y="330" text-anchor="middle">Draft 0.1 — K0/K2 latch</text>
+<rect class="l" x="1075" y="275" width="300" height="75"/><text class="t" x="1225" y="305" text-anchor="middle">08 Optional Sensors</text><text class="sm" x="1225" y="330" text-anchor="middle">DNP — not populated</text>
+<rect class="b" x="1415" y="275" width="330" height="75"/><text class="t" x="1580" y="305" text-anchor="middle">09 Connectors / Harness</text><text class="sm" x="1580" y="330" text-anchor="middle">Draft 0.1 — interface map</text>
+</g>
+<rect class="s" x="55" y="415" width="1690" height="165" rx="10"/>
+<text class="t" x="900" y="450" text-anchor="middle">CRITICAL OPEN ITEMS BEFORE CAD RELEASE</text>
+<text class="sm" x="95" y="490">• Verify pump start/stall current, power relay DC rating, MOSFET thermal limits and fuse/wire sizing.</text>
+<text class="sm" x="95" y="525">• Verify injector coil temperature during 2s continuous prime and actual TVS clamp waveforms.</text>
+<text class="sm" x="95" y="560">• Resolve USB-only / unpowered TC4427 input behavior and finalize input reverse-polarity protection.</text>
+<rect class="l" x="55" y="630" width="800" height="285" rx="10"/>
+<text class="t" x="455" y="670" text-anchor="middle">CAD / DOCUMENT DELIVERABLES</text>
+<text class="sm" x="95" y="715">1. Native editable KiCad project with multi-sheet schematic.</text>
+<text class="sm" x="95" y="755">2. Complete PDF, BOM and net/connector tables.</text>
+<text class="sm" x="95" y="795">3. Wiring harness reference and component alternatives.</text>
+<text class="sm" x="95" y="835">4. ERC/DRC report and documented exceptions.</text>
+<text class="sm" x="95" y="875">5. Gerber/Drill only after all safety checks and approval.</text>
+<rect class="s" x="895" y="630" width="850" height="285" rx="10"/>
+<text class="t" x="1320" y="670" text-anchor="middle">CURRENT RELEASE STATUS</text>
+<text class="sm" x="935" y="715">• Current files are concept SVG diagrams and text specifications.</text>
+<text class="sm" x="935" y="755">• No editable native KiCad project has been created yet.</text>
+<text class="sm" x="935" y="795">• ERC/DRC has not been run.</text>
+<text class="sm" x="935" y="835">• No live-load or hardware thermal validation has been performed.</text>
+<text class="sm" x="935" y="875">• PCB fabrication and live operation are not approved.</text>
+<rect class="b" x="55" y="960" width="1690" height="105" rx="10"/>
+<text class="t" x="900" y="1000" text-anchor="middle">NEXT: VERIFY ALL SHEETS → RESOLVE OPEN ITEMS → CREATE NATIVE CAD → ERC/DRC → PDF/BOM → APPROVAL</text>
+<text x="900" y="1120" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#b91c1c">INTEGRATION PLAN ONLY — NOT A RELEASED DESIGN PACKAGE</text>
+</svg>
