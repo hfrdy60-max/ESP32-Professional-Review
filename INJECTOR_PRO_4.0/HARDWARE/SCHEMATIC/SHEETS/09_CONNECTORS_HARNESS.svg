@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1750" height="1120" viewBox="0 0 1750 1120">
+<rect width="1750" height="1120" fill="#fff"/>
+<text x="875" y="45" text-anchor="middle" font-family="Arial,sans-serif" font-size="29" font-weight="bold" fill="#111827">INJECTOR PRO — SHEET 09: CONNECTORS &amp; HARNESS MAP</text>
+<text x="875" y="78" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#64748b">Power / injector / pump / UI / safety harness interfaces • Draft 0.1</text>
+<defs><style>
+.b{fill:#f8fafc;stroke:#334155;stroke-width:2;rx:8}.p{fill:#fff7ed;stroke:#c2410c;stroke-width:2;rx:8}.l{fill:#eff6ff;stroke:#1d4ed8;stroke-width:2;rx:8}.s{fill:#fef2f2;stroke:#b91c1c;stroke-width:2;rx:8}.t{font:bold 18px Arial,sans-serif;fill:#111827}.sm{font:14px Arial,sans-serif;fill:#334155}.tiny{font:12px Arial,sans-serif;fill:#64748b}.w{stroke:#475569;stroke-width:2.2;fill:none}
+</style></defs>
+<!-- power area -->
+<rect class="p" x="45" y="130" width="500" height="300" rx="12"/>
+<text class="t" x="295" y="168" text-anchor="middle">POWER CONNECTORS</text>
+<rect class="b" x="80" y="205" width="195" height="70"/><text class="t" x="177" y="235" text-anchor="middle">J_PWR_IN</text><text class="sm" x="177" y="258" text-anchor="middle">+12V / GND • ≥20A DC</text>
+<rect class="b" x="315" y="205" width="195" height="70"/><text class="t" x="412" y="235" text-anchor="middle">J_PUMP</text><text class="sm" x="412" y="258" text-anchor="middle">+12V_PUMP / PUMP_SW</text>
+<text class="tiny" x="80" y="315">Locking automotive connector or power terminal.</text>
+<text class="tiny" x="80" y="345">Do not use 2.54mm signal headers for power loads.</text>
+<!-- injectors -->
+<rect class="p" x="590" y="130" width="530" height="300" rx="12"/>
+<text class="t" x="855" y="168" text-anchor="middle">INJECTOR OUTPUTS</text>
+<g>
+<rect class="b" x="625" y="205" width="210" height="65"/><text class="t" x="730" y="235" text-anchor="middle">J_INJ1</text><text class="sm" x="730" y="258" text-anchor="middle">common / CH1 low</text>
+<rect class="b" x="865" y="205" width="210" height="65"/><text class="t" x="970" y="235" text-anchor="middle">J_INJ2</text><text class="sm" x="970" y="258" text-anchor="middle">common / CH2 low</text>
+<rect class="b" x="625" y="295" width="210" height="65"/><text class="t" x="730" y="325" text-anchor="middle">J_INJ3</text><text class="sm" x="730" y="348" text-anchor="middle">common / CH3 low</text>
+<rect class="b" x="865" y="295" width="210" height="65"/><text class="t" x="970" y="325" text-anchor="middle">J_INJ4</text><text class="sm" x="970" y="348" text-anchor="middle">common / CH4 low</text>
+</g>
+<text class="tiny" x="625" y="400">Each channel connector: ≥3A DC continuous verified from maker data.</text>
+<!-- relay sockets -->
+<rect class="p" x="1165" y="130" width="540" height="300" rx="12"/>
+<text class="t" x="1435" y="168" text-anchor="middle">AUTOMOTIVE RELAY SOCKETS</text>
+<rect class="b" x="1200" y="205" width="140" height="75"/><text class="t" x="1270" y="235" text-anchor="middle">K0</text><text class="sm" x="1270" y="260" text-anchor="middle">main</text>
+<rect class="b" x="1365" y="205" width="140" height="75"/><text class="t" x="1435" y="235" text-anchor="middle">K1</text><text class="sm" x="1435" y="260" text-anchor="middle">rail SPDT</text>
+<rect class="b" x="1530" y="205" width="140" height="75"/><text class="t" x="1600" y="235" text-anchor="middle">K2</text><text class="sm" x="1600" y="260" text-anchor="middle">latch</text>
+<text class="tiny" x="1200" y="330">Standard 30/85/86/87/87a numbering; verify exact relay case/coil suppression.</text>
+<text class="tiny" x="1200" y="360">87a is NC; leave unconnected unless the sheet explicitly uses it.</text>
+<!-- ui -->
+<rect class="l" x="45" y="480" width="540" height="300" rx="12"/>
+<text class="t" x="315" y="518" text-anchor="middle">USER INTERFACE</text>
+<rect class="b" x="80" y="555" width="210" height="65"/><text class="t" x="185" y="584" text-anchor="middle">J_OLED</text><text class="sm" x="185" y="607" text-anchor="middle">GND/3V3/SDA/SCL</text>
+<rect class="b" x="330" y="555" width="210" height="65"/><text class="t" x="435" y="584" text-anchor="middle">J_ENC</text><text class="sm" x="435" y="607" text-anchor="middle">CLK/DT/SW/3V3/GND</text>
+<rect class="b" x="80" y="650" width="210" height="65"/><text class="t" x="185" y="679" text-anchor="middle">J_KEYS</text><text class="sm" x="185" y="702" text-anchor="middle">BACK/OK/P+/P−/GND</text>
+<rect class="b" x="330" y="650" width="210" height="65"/><text class="t" x="435" y="679" text-anchor="middle">J_BUZ</text><text class="sm" x="435" y="702" text-anchor="middle">Piezo +/−</text>
+<!-- estop -->
+<rect class="s" x="625" y="480" width="500" height="300" rx="12"/>
+<text class="t" x="875" y="518" text-anchor="middle">HARDWIRED SAFETY BUTTONS</text>
+<rect class="b" x="670" y="555" width="190" height="70"/><text class="t" x="765" y="585" text-anchor="middle">J_ESTOP</text><text class="sm" x="765" y="608" text-anchor="middle">NC loop</text>
+<rect class="b" x="890" y="555" width="190" height="70"/><text class="t" x="985" y="585" text-anchor="middle">J_START</text><text class="sm" x="985" y="608" text-anchor="middle">NO momentary</text>
+<rect class="b" x="780" y="650" width="190" height="70"/><text class="t" x="875" y="680" text-anchor="middle">J_OFF</text><text class="sm" x="875" y="703" text-anchor="middle">NC momentary</text>
+<!-- optional sensors -->
+<rect class="l" x="1165" y="480" width="540" height="300" rx="12"/>
+<text class="t" x="1435" y="518" text-anchor="middle">OPTIONAL / DNP INPUTS</text>
+<rect class="b" x="1205" y="555" width="205" height="70"/><text class="t" x="1307" y="585" text-anchor="middle">J_NTC</text><text class="sm" x="1307" y="608" text-anchor="middle">future 10k B3950</text>
+<rect class="b" x="1450" y="555" width="205" height="70"/><text class="t" x="1552" y="585" text-anchor="middle">J_VSUP</text><text class="sm" x="1552" y="608" text-anchor="middle">future voltage ADC</text>
+<text class="tiny" x="1205" y="680">No 39k/10k divider on GPIO33 until redesign is approved.</text>
+<!-- routing notes -->
+<rect class="b" x="45" y="835" width="1660" height="190"/>
+<text class="t" x="875" y="875" text-anchor="middle">HARNESS ROUTING RULES</text>
+<text class="sm" x="85" y="915">• Power / pump and injector wires are kept separate from OLED, encoder and ADC harnesses.</text>
+<text class="sm" x="85" y="950">• Each injector uses an independent two-wire pair; the pump has its own dedicated feed/return pair.</text>
+<text class="sm" x="85" y="985">• Wire gauge is selected only after cable length, current, temperature, bundle and voltage-drop calculations.</text>
+<text x="875" y="1080" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#b91c1c">CONNECTOR MAP ONLY — EXACT PART NUMBERS / PIN-1 ORIENTATION / WIRE GAUGES REMAIN TO BE VERIFIED</text>
+</svg>
