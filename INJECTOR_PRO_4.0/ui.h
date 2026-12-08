@@ -1,26 +1,8 @@
 #pragma once
 // inj_ui.h : صفحه‌ها، منو، آزمون‌ها (شستشو، تست‌ها، Ultra Max) به‌همراه صفحه‌های جدید
-volatile int32_t encCount = 0;
-volatile uint8_t encState = 0;
-void IRAM_ATTR encISR() {
- static const int8_t tbl[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
- static volatile uint32_t lastEdgeUs = 0;
- uint32_t nowUs = micros();
- if ((uint32_t)(nowUs - lastEdgeUs) < 100U) return; // reject switching-noise edges
- lastEdgeUs = nowUs;
- uint32_t levels = GPIO.in; // encoder pins 18/19 are in the low GPIO register
- encState = ((encState << 2) | (((levels >> PIN_ENC_CLK) & 1U) << 1) | ((levels >> PIN_ENC_DT) & 1U)) & 0x0F;
- encCount += tbl[encState];
-}
-int encDelta() {
- static int32_t last = 0;
- int32_t c = encCount;
- int d = (c - last) / ENC_STEPS;
- if (d) last += d * ENC_STEPS;
- return d * ENC_DIR;
-}
-Btn btnEnc  = {PIN_ENC_SW, false, 0};
-Btn btnBack = {PIN_BACK,   false, 0};
+Btn btnNext = {PIN_NEXT, false, 0};
+Btn btnPrev = {PIN_PREV, false, 0};
+Btn btnBack = {PIN_BACK, false, 0};
 Btn btnOk   = {PIN_OK,     false, 0};
 Btn btnPUp  = {PIN_P_UP,   false, 0};
 Btn btnPDn  = {PIN_P_DN,   false, 0};
@@ -1158,7 +1140,7 @@ static void calTryRecord() {
  if (rc == RC_DOWN) { cs.dirAsk = true; cs.dirAskT = now; }
  if (rc != RC_OK) { calMsgRc = rc; calMsgAt = now; beep(rc == RC_SETTLE ? 1000 : 600, 120); dirty = true; }
 }
-void calRunLoop(int d, bool encPress, bool okBtn, bool back) {
+void calRunLoop(int d, bool okBtn, bool back) {
  static uint32_t cu = 0, cd = 0, bothT = 0, backT = 0, okT = 0;
  static bool okLong = false;
  static bool repDone = false;
@@ -1171,8 +1153,7 @@ void calRunLoop(int d, bool encPress, bool okBtn, bool back) {
   if (!bothT) bothT = now;
   else if (!repDone && now - bothT > 600) { repDone = true; beep(1200, 30); calRepeat(0); return; }
  } else { bothT = 0; repDone = false; }
- if (encPress) { calTryRecord(); return; }
- // دکمه‌ی OK هم مثل انکودر «ثبت» می‌کند؛ نگه‌داشتن OK (۰٫۷ ثانیه) = مرحله‌ی بعد
+ // فشار کوتاه OK = ثبت؛ نگه‌داشتن OK (۰٫۷ ثانیه) = مرحله‌ی بعد
  if (okBtn) { if (btnOk.state) { okT = now; okLong = false; } else { calTryRecord(); return; } }
  if (okT) {
   if (!btnOk.state) { okT = 0; if (!okLong) calTryRecord(); return; }
@@ -1716,7 +1697,7 @@ void leakCalCancel() {
  stopAll(); pumpOfsLock = false; calStage = 0; calMenu = 2;
  gotoScreen(SCR_CAL, -1);
 }
-void leakCalLoop(int d, bool encPress, bool okBtn, bool back) {
+void leakCalLoop(int d, bool okBtn, bool back) {
  static uint32_t upAt = 0, downAt = 0;
  if (back) { beep(1500, 20); leakCalCancel(); return; }
  if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { leakCalCancel(); beep(600, 300); return; }
@@ -1726,7 +1707,7 @@ void leakCalLoop(int d, bool encPress, bool okBtn, bool back) {
  next = roundf(next * 2.0f) / 2.0f;
  next = constrain(next, 0.0f, min(100.0f, cset.pctMax));
  if (next != pumpManualPct) { pumpManualPct = next; dirty = true; }
- if (encPress || okBtn) {
+ if (okBtn) {
   leak5BarDuty = pumpManualPct;
   saveLeak5BarCalibration();
   stopAll(); pumpOfsLock = false; calStage = 0; calMenu = 2;
