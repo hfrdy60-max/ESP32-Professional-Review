@@ -33,7 +33,7 @@ jobs:
         run: arduino-cli lib install "Adafruit SSD1306"
 
       - name: Compile INJECTOR PRO 4.0 for ESP32 Dev Module (min_spiffs OTA partition)
-        run: arduino-cli compile --warnings all --fqbn esp32:esp32:esp32 --build-property build.partitions=min_spiffs INJECTOR_PRO_4.0
+        run: arduino-cli compile --warnings all --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs INJECTOR_PRO_4.0
 
       - name: Compile standalone BLE board test
         run: arduino-cli compile --warnings all --fqbn esp32:esp32:esp32 BLE_BOARD_TEST
