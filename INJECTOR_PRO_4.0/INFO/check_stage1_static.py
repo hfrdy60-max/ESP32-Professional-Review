@@ -176,7 +176,7 @@ need("factoryResetAllowed()" in ble and "bool factoryResetAllowed()" in ui,
 need("bool calSettingsValid = true" in storage and
      "if (!calSettingsValid) return false;" in cal,
      "Invalid persisted calibration settings must block main operation.")
-need("char ts[8], vs[16], sb[24];" in ui,
+need("char ts[8], vs[16], sb[32];" in ui,
      "Voltage display buffer must be large enough for the formatted value.")
 need("calGridDataValid" in storage and "pointsValid" in storage and
      "stepsValid" in storage and "blobLastReadCorrupt" in storage,
