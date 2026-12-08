@@ -228,6 +228,7 @@ void saveCfg();
 bool linkUp();
 void bleCmd(char *line);
 void pumpSaveLast();
+bool storageCanWriteNow();
 void emergencyStop();
 bool runResistance();
 void bleTick();
