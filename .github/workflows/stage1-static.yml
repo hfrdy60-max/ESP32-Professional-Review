@@ -1,0 +1,26 @@
+name: INJECTOR PRO 4.1 stage 1 static audit
+
+on:
+  push:
+    branches: [development]
+    paths:
+      - "INJECTOR_PRO_4.0/**"
+      - ".github/workflows/stage1-static.yml"
+  pull_request:
+    branches: [development]
+    paths:
+      - "INJECTOR_PRO_4.0/**"
+      - ".github/workflows/stage1-static.yml"
+
+jobs:
+  stage1-static:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run stage 1 source invariants
+        run: python INJECTOR_PRO_4.0/INFO/check_stage1_static.py
