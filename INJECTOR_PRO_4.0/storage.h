@@ -197,14 +197,28 @@ static bool calGridDataValid(const GridData &g) {
   if (!isfinite(g.f[i][j]) || g.f[i][j] < 0.5f || g.f[i][j] > 1.5f) return false;
  return true;
 }
-void calSanitizeSet() {
- if (!isfinite(cset.qs)) { cset.qs = 200.0f; calSettingsValid = false; blobSaveFault = true; }
- if (!isfinite(cset.vref)) { cset.vref = 12.5f; calSettingsValid = false; blobSaveFault = true; }
- if (!isfinite(cset.tref)) { cset.tref = 35.0f; calSettingsValid = false; blobSaveFault = true; }
- if (!isfinite(cset.vk)) { cset.vk = 1.0f; calSettingsValid = false; blobSaveFault = true; }
- if (!isfinite(cset.tmax)) { cset.tmax = 60.0f; calSettingsValid = false; blobSaveFault = true; }
- if (!isfinite(cset.pctMax)) { cset.pctMax = 100.0f; calSettingsValid = false; blobSaveFault = true; }
- if (!isfinite(cset.pctMinStart)) { cset.pctMinStart = 15.0f; calSettingsValid = false; blobSaveFault = true; }
+bool calSanitizeSet() {
+ bool valid = true;
+ if (!isfinite(cset.qs)) { cset.qs = 200.0f; valid = false; }
+ if (!isfinite(cset.vref)) { cset.vref = 12.5f; valid = false; }
+ if (!isfinite(cset.tref)) { cset.tref = 35.0f; valid = false; }
+ if (!isfinite(cset.vk)) { cset.vk = 1.0f; valid = false; }
+ if (!isfinite(cset.tmax)) { cset.tmax = 60.0f; valid = false; }
+ if (!isfinite(cset.pctMax)) { cset.pctMax = 100.0f; valid = false; }
+ if (!isfinite(cset.pctMinStart)) { cset.pctMinStart = 15.0f; valid = false; }
+ if (cset.qs < 10.0f || cset.qs > 2000.0f ||
+     cset.vref < 6.0f || cset.vref > 18.0f ||
+     cset.tref < -10.0f || cset.tref > 80.0f ||
+     cset.vk < 0.5f || cset.vk > 2.0f ||
+     cset.tmax < 30.0f || cset.tmax > 90.0f ||
+     cset.pctMax < 20.0f || cset.pctMax > 100.0f ||
+     cset.pctMinStart < 0.0f || cset.pctMinStart > 50.0f) valid = false;
+ for (int i = 0; i < 5; i++) if (cset.dead[i] < 100 || cset.dead[i] > 5000) valid = false;
+ if (cset.deadheadSec < 10 || cset.deadheadSec > 600 ||
+     cset.pTarget < 10 || cset.pTarget > 1000 ||
+     cset.qcTol < 1 || cset.qcTol > 500 ||
+     cset.leakLimit < 1 || cset.leakLimit > 500 ||
+     cset.smooth > 1 || cset.qcStep >= CAL_MAXSTEPS) valid = false;
  cset.qs = constrain(cset.qs, 10.0f, 2000.0f);
  for (int i = 0; i < 5; i++) cset.dead[i] = constrain((int)cset.dead[i], 100, 5000);
  cset.vref = constrain(cset.vref, 6.0f, 18.0f);
@@ -218,11 +232,14 @@ void calSanitizeSet() {
  cset.qcTol = constrain((int)cset.qcTol, 1, 500);
  cset.leakLimit = constrain((int)cset.leakLimit, 1, 500);
  cset.smooth = cset.smooth ? 1 : 0;
+ cset.qcStep = constrain((int)cset.qcStep, 0, CAL_MAXSTEPS - 1);
+ if (!valid) blobSaveFault = true;
+ return valid;
 }
 void calSaveSet()  {
  calSanitizeSet();
  blobPut("cset", &cset, sizeof(cset));
- calSettingsValid = true; // Values are now validated in RAM; the write result is still tracked by blobSaveFault.
+ calSettingsValid = true; // Explicitly saved, range-checked values are valid in RAM; write failure remains logged.
 }
 struct PtBlob   { uint8_t n; uint8_t pad[3]; CalPt p[CAL_MAXPTS]; };
 struct StepBlob { uint8_t n; uint8_t cur; uint8_t pad[2]; CalStepDef s[CAL_MAXSTEPS]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
@@ -252,8 +269,8 @@ void calLoadAll() {
  calDefaultSet(); calDefaultGrid(); calN = 0; memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
  blobGet("cset", &cset, sizeof(cset));
  bool badSetBlob = blobLastReadCorrupt;
- calSanitizeSet();
- if (badSetBlob) { calSettingsValid = false; calN = 0; }
+ bool validSet = calSanitizeSet();
+ if (!validSet || badSetBlob) { calSettingsValid = false; calN = 0; }
 
  bool haveGrid = blobGet("grid", &grid, sizeof(grid));
  if (haveGrid && !calGridDataValid(grid)) {
@@ -274,7 +291,7 @@ void calLoadAll() {
   }
  }
  if (pointsValid) { calN = pb.n; memcpy(calPts, pb.p, sizeof(CalPt) * CAL_MAXPTS); }
- else if (blobLastReadCorrupt || (havePoints && pb.n > CAL_MAXPTS)) { calN = 0; blobSaveFault = true; }
+ else if (blobLastReadCorrupt || havePoints) { calN = 0; blobSaveFault = true; }
  if (!calSettingsValid) calN = 0; // Do not pair old flow points with recovered default settings.
 
  static StepBlob sb;
