@@ -89,6 +89,7 @@ CalPt      calPts[CAL_MAXPTS + 1];   uint8_t calN = 0;
 CalStepDef calSteps[CAL_MAXSTEPS]; uint8_t calNSteps = 0, calCur = 0;
 uint8_t    calDone[(CAL_MAXSTEPS + 7) / 8];
 GridData   grid;
+bool calSettingsValid = true;
 Preferences calPrefs;
 uint16_t crc16(const uint8_t *p, size_t n) {
  uint16_t c = 0xFFFF;
@@ -103,6 +104,7 @@ static const uint16_t BLOB_PENDING_BYTES = 1536;
 struct PendingBlob { bool used; char key[16]; uint16_t len; uint8_t data[BLOB_PENDING_BYTES]; };
 static PendingBlob blobPending[BLOB_PENDING_SLOTS] = {};
 static bool blobSaveFault = false;
+static bool blobLastReadCorrupt = false;
 static uint32_t blobRetryAt = 0;
 static void blobPut(const char *key, const void *data, uint16_t len) {
  if (!key || !data || strlen(key) >= sizeof(blobPending[0].key) || len > BLOB_PENDING_BYTES) {
@@ -147,9 +149,16 @@ static void blobFlushTick() {
  }
 }
 static bool blobGet(const char *key, void *data, uint16_t len) {
- if (!calPrefs.begin("injcal3", true)) return false;
+ blobLastReadCorrupt = false;
+ if (!calPrefs.begin("injcal3", true)) {
+  blobLastReadCorrupt = true; blobSaveFault = true; return false;
+ }
  size_t n = calPrefs.getBytesLength(key);
  bool ok = false;
+ if (n == 0) {
+  calPrefs.end();
+  return false; // A missing key is normal on first boot.
+ }
  if (data && n == sizeof(BlobHdr) + (size_t)len && n <= sizeof(blobScratch)) {
   size_t got = calPrefs.getBytes(key, blobScratch, n);
   if (got == n) {
@@ -160,9 +169,11 @@ static bool blobGet(const char *key, void *data, uint16_t len) {
   }
  }
  calPrefs.end();
+ if (!ok) { blobLastReadCorrupt = true; blobSaveFault = true; }
  return ok;
 }
 void calDefaultSet() {
+ calSettingsValid = true;
  memset(&cset, 0, sizeof(cset));
  cset.qs = 200.0f;
  const uint16_t d[5] = {1900, 1400, 1000, 750, 600};
@@ -176,7 +187,24 @@ void calDefaultGrid() {
  const float v[3] = {11.0f, 12.5f, 14.0f}, t[3] = {20.0f, 35.0f, 50.0f};
  for (int i = 0; i < 3; i++) { grid.vAx[i] = v[i]; grid.tAx[i] = t[i]; for (int j = 0; j < 3; j++) grid.f[i][j] = 1.0f; }
 }
+static bool calGridDataValid(const GridData &g) {
+ for (int i = 0; i < 3; i++) {
+  if (!isfinite(g.vAx[i]) || !isfinite(g.tAx[i])) return false;
+  if (i > 0 && (!(g.vAx[i] > g.vAx[i - 1]) || !(g.tAx[i] > g.tAx[i - 1]))) return false;
+ }
+ if (g.vAx[0] < 5.0f || g.vAx[2] > 20.0f || g.tAx[0] < -20.0f || g.tAx[2] > 100.0f) return false;
+ for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++)
+  if (!isfinite(g.f[i][j]) || g.f[i][j] < 0.5f || g.f[i][j] > 1.5f) return false;
+ return true;
+}
 void calSanitizeSet() {
+ if (!isfinite(cset.qs)) { cset.qs = 200.0f; calSettingsValid = false; blobSaveFault = true; }
+ if (!isfinite(cset.vref)) { cset.vref = 12.5f; calSettingsValid = false; blobSaveFault = true; }
+ if (!isfinite(cset.tref)) { cset.tref = 35.0f; calSettingsValid = false; blobSaveFault = true; }
+ if (!isfinite(cset.vk)) { cset.vk = 1.0f; calSettingsValid = false; blobSaveFault = true; }
+ if (!isfinite(cset.tmax)) { cset.tmax = 60.0f; calSettingsValid = false; blobSaveFault = true; }
+ if (!isfinite(cset.pctMax)) { cset.pctMax = 100.0f; calSettingsValid = false; blobSaveFault = true; }
+ if (!isfinite(cset.pctMinStart)) { cset.pctMinStart = 15.0f; calSettingsValid = false; blobSaveFault = true; }
  cset.qs = constrain(cset.qs, 10.0f, 2000.0f);
  for (int i = 0; i < 5; i++) cset.dead[i] = constrain((int)cset.dead[i], 100, 5000);
  cset.vref = constrain(cset.vref, 6.0f, 18.0f);
@@ -191,7 +219,11 @@ void calSanitizeSet() {
  cset.leakLimit = constrain((int)cset.leakLimit, 1, 500);
  cset.smooth = cset.smooth ? 1 : 0;
 }
-void calSaveSet()  { calSanitizeSet(); blobPut("cset", &cset, sizeof(cset)); }
+void calSaveSet()  {
+ calSanitizeSet();
+ blobPut("cset", &cset, sizeof(cset));
+ calSettingsValid = true; // Values are now validated in RAM; the write result is still tracked by blobSaveFault.
+}
 struct PtBlob   { uint8_t n; uint8_t pad[3]; CalPt p[CAL_MAXPTS]; };
 struct StepBlob { uint8_t n; uint8_t cur; uint8_t pad[2]; CalStepDef s[CAL_MAXSTEPS]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
 struct CurBlob  { uint8_t cur; uint8_t pad[3]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
@@ -218,21 +250,60 @@ void calRebuildTable();
 void calAutoGen(uint16_t pMin, uint16_t pMax, uint16_t rMin, uint16_t rMax, uint8_t n);
 void calLoadAll() {
  calDefaultSet(); calDefaultGrid(); calN = 0; memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
- blobGet("cset", &cset, sizeof(cset));
+ bool haveSet = blobGet("cset", &cset, sizeof(cset));
+ bool badSetBlob = blobLastReadCorrupt;
  calSanitizeSet();
- blobGet("grid", &grid, sizeof(grid));
+ if (badSetBlob) { calSettingsValid = false; calN = 0; }
+
+ bool haveGrid = blobGet("grid", &grid, sizeof(grid));
+ if (haveGrid && !calGridDataValid(grid)) {
+  calDefaultGrid(); blobSaveFault = true;
+ }
+
  static PtBlob pb;
  memset(&pb, 0, sizeof(pb));
- if (blobGet("pts", &pb, sizeof(PtBlob)) && pb.n <= CAL_MAXPTS) { calN = pb.n; memcpy(calPts, pb.p, sizeof(CalPt) * CAL_MAXPTS); }
+ bool havePoints = blobGet("pts", &pb, sizeof(PtBlob));
+ bool pointsValid = havePoints && pb.n <= CAL_MAXPTS;
+ if (pointsValid) {
+  for (uint8_t i = 0; i < pb.n; i++) {
+   if (!isfinite(pb.p[i].q) || !isfinite(pb.p[i].pct) ||
+       pb.p[i].q < 0.0f || pb.p[i].q > 5000.0f ||
+       pb.p[i].pct < 0.0f || pb.p[i].pct > 100.0f ||
+       (pb.p[i].step != 255 && pb.p[i].step >= CAL_MAXSTEPS) ||
+       pb.p[i].n > 4) { pointsValid = false; break; }
+  }
+ }
+ if (pointsValid) { calN = pb.n; memcpy(calPts, pb.p, sizeof(CalPt) * CAL_MAXPTS); }
+ else if (blobLastReadCorrupt || (havePoints && pb.n > CAL_MAXPTS)) { calN = 0; blobSaveFault = true; }
+
  static StepBlob sb;
  memset(&sb, 0, sizeof(sb));
- bool haveSteps = false;
- if (blobGet("stp", &sb, sizeof(StepBlob)) && sb.n >= 1 && sb.n <= CAL_MAXSTEPS) {
-  calNSteps = sb.n; calCur = sb.cur; memcpy(calSteps, sb.s, sizeof(calSteps)); memcpy(calDone, sb.done, sizeof(calDone)); haveSteps = true;
+ bool gotSteps = blobGet("stp", &sb, sizeof(StepBlob));
+ bool stepsValid = gotSteps && sb.n >= 1 && sb.n <= CAL_MAXSTEPS;
+ const uint8_t fullMask = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (stepsValid) {
+  for (uint8_t i = 0; i < sb.n; i++) {
+   const uint8_t m = sb.s[i].mask;
+   if (!m || (m & (uint8_t)~fullMask)) { stepsValid = false; break; }
+   if (i == 0) {
+    if (sb.s[i].rpm != 0 || sb.s[i].pulse != 0) { stepsValid = false; break; }
+   } else if (sb.s[i].rpm < 300 || sb.s[i].rpm > 6500 ||
+              sb.s[i].pulse < 500 || sb.s[i].pulse > 20000) {
+    stepsValid = false; break;
+   }
+  }
  }
- if (!haveSteps) { calAutoGen(1500, 8000, 1000, 6000, 12); }
+ if (stepsValid) {
+  calNSteps = sb.n; calCur = (sb.cur < sb.n) ? sb.cur : 0;
+  memcpy(calSteps, sb.s, sizeof(calSteps)); memcpy(calDone, sb.done, sizeof(calDone));
+ } else {
+  if (gotSteps || blobLastReadCorrupt) { calN = 0; blobSaveFault = true; }
+  calAutoGen(1500, 8000, 1000, 6000, 12);
+ }
  CurBlob cb;
- if (blobGet("cur", &cb, sizeof(cb))) { calCur = cb.cur; memcpy(calDone, cb.done, sizeof(calDone)); }
+ if (blobGet("cur", &cb, sizeof(cb)) && cb.cur < calNSteps) {
+  calCur = cb.cur; memcpy(calDone, cb.done, sizeof(calDone));
+ } else if (blobLastReadCorrupt) blobSaveFault = true;
  if (calCur >= calNSteps) calCur = 0;
  calSteps[0].rpm = 0; calSteps[0].pulse = 0;      // مرحله‌ی «مصرف صفر» همیشه اول است
  calRebuildTable();
