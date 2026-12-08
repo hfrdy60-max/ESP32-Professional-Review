@@ -92,6 +92,7 @@ void calRebuildTable() {
 }
 // اعتبارسنجی نرم‌افزاری پایه جدول کالیبراسیون؛ آزمون عملی با گیج همچنان الزامی است.
 bool calibrationValid() {
+ if (!calSettingsValid) return false; // corrupt/non-finite NVS settings require explicit correction
  if (!tblOk || calN < 2 || !(tblQ1 > tblQ0)) return false;
  for (uint8_t i = 0; i < calN; i++) {
   const float q = calPts[i].q;
