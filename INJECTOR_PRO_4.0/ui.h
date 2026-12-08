@@ -4,7 +4,12 @@ volatile int32_t encCount = 0;
 volatile uint8_t encState = 0;
 void IRAM_ATTR encISR() {
  static const int8_t tbl[16] = {0,-1,1,0, 1,0,0,-1, -1,0,0,1, 0,1,-1,0};
- encState = ((encState << 2) | (gpio_get_level((gpio_num_t)PIN_ENC_CLK) << 1) | gpio_get_level((gpio_num_t)PIN_ENC_DT)) & 0x0F;
+ static volatile uint32_t lastEdgeUs = 0;
+ uint32_t nowUs = micros();
+ if ((uint32_t)(nowUs - lastEdgeUs) < 100U) return; // reject switching-noise edges
+ lastEdgeUs = nowUs;
+ uint32_t levels = GPIO.in; // encoder pins 18/19 are in the low GPIO register
+ encState = ((encState << 2) | (((levels >> PIN_ENC_CLK) & 1U) << 1) | ((levels >> PIN_ENC_DT) & 1U)) & 0x0F;
  encCount += tbl[encState];
 }
 int encDelta() {
