@@ -64,7 +64,7 @@ bool storageCanWriteNow() {
  return pumpMode == PM_OFF && !injOn && !g_run && !resBusy && !calSessActive();
 }
 static void memoryDiagTick() {
-#if MEM_DEBUG
+#if INJ_MEM_DEBUG
  static uint32_t lastAt = 0;
  uint32_t now = millis();
  if (!serialLink && (uint32_t)(now - lastAt) >= 10000U) {
@@ -202,7 +202,7 @@ void loop() {
    if (back) {
     beep(1500, 20);
     if (wizIdx > 0) { wizIdx--; flipDir = -1; dirty = true; }
-    else { saveAll(); gotoScreen(wizKind == 0 ? paramRet : SCR_MAIN, -1); }
+    else { saveAll(); gotoScreen((uint8_t)(wizKind == 0 ? paramRet : (uint8_t)SCR_MAIN), -1); }
    }
   } break;
   case SCR_SETTINGS:
