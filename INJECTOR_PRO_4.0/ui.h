@@ -1,4 +1,7 @@
 #pragma once
+
+// calIdle() is implemented in ble.h, which is included after this UI header.
+static bool calIdle();
 // inj_ui.h : صفحه‌ها، منو، آزمون‌ها (شستشو، تست‌ها، Ultra Max) به‌همراه صفحه‌های جدید
 Btn btnNext = {PIN_NEXT, false, 0};
 Btn btnPrev = {PIN_PREV, false, 0};
