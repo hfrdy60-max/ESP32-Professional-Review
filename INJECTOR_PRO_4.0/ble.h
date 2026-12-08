@@ -507,10 +507,14 @@ void bleCmd(char *line) {
   uint8_t lv = 0, r = pinTry(t[1], &lv);
   if (r == 2) bleSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
   else if (r != 0 || lv != AUTH_TECH) bleSendf("ERR,PIN");
-  else if (pinStore(t[2], AUTH_TECH)) bleSendf("OK"); else bleSendf("ERR,FMT");
+  else if (!pinValidFormat(t[2], PIN_MIN_TECH)) bleSendf("ERR,FMT");
+  else bleSendf(pinStore(t[2], AUTH_TECH) ? "OK" : "ERR,NVS");
  }
- else if (!strcmp(c, "OPPIN") && n >= 2) { bleSendf(pinStore(t[1], AUTH_OP) ? "OK" : "ERR,FMT"); }   // رمز اپراتور (4 تا 6 رقم)
- else if (!strcmp(c, "OPPINCLR")) { pinClearOp(); bleSendf("OK"); }
+ else if (!strcmp(c, "OPPIN") && n >= 2) {
+  if (!pinValidFormat(t[1], PIN_MIN_OP)) bleSendf("ERR,FMT");
+  else bleSendf(pinStore(t[1], AUTH_OP) ? "OK" : "ERR,NVS");
+ }   // رمز اپراتور (4 تا 6 رقم)
+ else if (!strcmp(c, "OPPINCLR")) bleSendf(pinClearOp() ? "OK" : "ERR,NVS");
  else if (!strcmp(c, "LOGOUT")) { authClear(who); bleSendf("OK"); }
  else if (!strcmp(c, "WATCH") && n >= 2) { stOn = atoi(t[1]) != 0; bleSendf("OK"); }
  else if (!strcmp(c, "STATUS")) sendStatus();
