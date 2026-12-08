@@ -267,44 +267,6 @@ void bleProcess() {
  linkLossTick();
  bleProcessing = false;
 }
-// در dwell تست مقاومت فقط STOP و STATUS مجازند؛ سایر فرمان‌ها با BUSY رد می‌شوند
-// تا بعد از پایان تست به‌صورت ناخواسته اجرا نشوند.
-void bleProcessUrgent() {
- for (uint8_t k = 0; k < 2; k++) {
-  char tmp[96];
-  uint8_t src = AUTH_SER;
-  bool haveCommand = false;
-
-  portENTER_CRITICAL(&bleMux);
-  if (bleQT != bleQH) {
-   strcpy(tmp, bleQ[bleQT].s);
-   src = bleQ[bleQT].src;
-   bleQT = (uint8_t)((bleQT + 1U) % 16U);
-   haveCommand = true;
-  }
-  portEXIT_CRITICAL(&bleMux);
-
-  if (!haveCommand) break;
-
-  const char *comma = strchr(tmp, ',');
-  size_t commandLen = comma ? (size_t)(comma - tmp) : strlen(tmp);
-  bool isStop = (commandLen == 4U && memcmp(tmp, "STOP", 4U) == 0);
-  bool isStatus = (commandLen == 6U && memcmp(tmp, "STATUS", 6U) == 0);
-
-  uint8_t previousSrc = cmdSrc;
-  cmdSrc = src;
-  if (isStop || isStatus) {
-   bleCmd(tmp);
-  } else {
-   // فرمان‌هایی مثل START/SET/AUTH در حین dwell حذف می‌شوند؛
-   // نگه‌داشتن آن‌ها در صف باعث اجرای دیرهنگام بعد از تست می‌شد.
-   bleSendf("ERR,BUSY");
-  }
-  cmdSrc = previousSrc;
-
-  if (isStop || resAbort || !resBusy) break;
- }
-}
 void serialPoll() {
  for (uint8_t budget = 0; budget < 64 && Serial.available(); budget++) {
   char c = (char)Serial.read();
