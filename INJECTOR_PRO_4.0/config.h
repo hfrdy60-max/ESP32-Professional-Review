@@ -233,4 +233,5 @@ void emergencyStop();
 bool runResistance();
 void bleTick();
 void bleProcess();
+void bleProcessUrgent(); // فقط STOP و STATUS در حلقه‌های اندازه‌گیری محدود
 void serialPoll();
