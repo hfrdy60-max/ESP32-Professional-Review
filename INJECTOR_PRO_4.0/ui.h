@@ -1708,8 +1708,11 @@ void leakCalLoop(int d, bool okBtn, bool back) {
  next = constrain(next, 0.0f, min(100.0f, cset.pctMax));
  if (next != pumpManualPct) { pumpManualPct = next; dirty = true; }
  if (okBtn) {
-  leak5BarDuty = pumpManualPct;
-  saveLeak5BarCalibration();
+  if (!saveLeak5BarCalibration()) {
+   beep(600, 350);
+   dirty = true;
+   return; // Do not leave calibration or claim success when NVS rejected the write.
+  }
   stopAll(); pumpOfsLock = false; calStage = 0; calMenu = 2;
   gotoScreen(SCR_CAL, -1); beep(2200, 80); return;
  }
