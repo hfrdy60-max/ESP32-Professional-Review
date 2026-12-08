@@ -230,6 +230,10 @@ struct CalSess {
 } cs = {CM_OFF, 0, 0.0f, 0, 0, 0, 12.0f, 0, false, false, 0, 0, 0, 0, 0.0f, {1, 1, 1}, 0};
 uint32_t phoneHbAt = 0;
 bool calSessActive() { return cs.mode != CM_OFF; }
+static bool calResPending = false;
+static uint8_t calPendingMode = CM_OFF, calPendingIdx = 0, calPendingGv = 0, calPendingGt = 0, calPendingSrc = 0;
+static uint8_t calPendingReturnScreen = SCR_MAIN;
+bool calSessPending() { return calResPending; }
 static uint8_t calMapped() { return (cs.mode == CM_GRID) ? cs.gsteps[cs.idx] : cs.idx; }
 static uint8_t calLimit() { return (cs.mode == CM_GRID) ? 3 : calNSteps; }
 uint32_t calStabSec() { uint32_t t0 = max(cs.stepT0, cs.moveT); return (millis() - t0) / 1000; }
@@ -273,32 +277,71 @@ bool calGoto(uint8_t idx) {
  return true;
 }
 void calSessStop() {
+ if (calResPending) {
+  calResPending = false;
+  resCancel(RES_OWNER_CAL);
+  screen = calPendingReturnScreen;
+  calStage = 0;
+ }
  injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false;
  cs.mode = CM_OFF; cs.paused = false; phoneLostFlag = false; calStage = 0; dirty = true;
  flipDir = -1;
 }
-// تست مقاومت قبل از هر کالیبراسیون: دستگاه تعداد انژکتور واقعی را از آن می‌فهمد
-static bool calEnsureRes() {
- if (!runResistance()) return false;
- uint8_t full = (uint8_t)((1 << cfg.cyl) - 1);
- if ((injEnMask & full) == 0) { beep(600, 500); return false; }
- return true;
-}
-bool calSessBegin(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
- if (!pumpPwmReady) { beep(600, 300); return false; }
- if (alarmOverLatch) { beep(600, 300); return false; }
- if (!calEnsureRes()) return false;
- if (mode == CM_MAIN) { if (idx >= calNSteps) idx = 0; }
- else if (mode == CM_GRID) {
+static bool calSessActivate(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
+ if (mode == CM_MAIN) {
+  if (idx >= calNSteps) idx = 0;
+ } else if (mode == CM_GRID) {
   int nz = (int)calNSteps - 1;
   if (!tblOk || nz < 3 || gv > 2 || gt > 2) return false;
-  cs.gsteps[0] = (uint8_t)(1 + (int)((nz - 1) * 0.20f + 0.5f)); cs.gsteps[1] = (uint8_t)(1 + (int)((nz - 1) * 0.50f + 0.5f)); cs.gsteps[2] = (uint8_t)(1 + (int)((nz - 1) * 0.85f + 0.5f));
+  cs.gsteps[0] = (uint8_t)(1 + (int)((nz - 1) * 0.20f + 0.5f));
+  cs.gsteps[1] = (uint8_t)(1 + (int)((nz - 1) * 0.50f + 0.5f));
+  cs.gsteps[2] = (uint8_t)(1 + (int)((nz - 1) * 0.85f + 0.5f));
   cs.gv = gv; cs.gt = gt; cs.gn = 0; cs.gsum = 0.0f; idx = 0;
  } else return false;
  cs.mode = mode; cs.src = src; cs.pct = 0.0f;
  screen = SCR_CAL; calStage = 1; flipDir = 1;
  if (!calGoto(idx)) { cs.mode = CM_OFF; calStage = 0; return false; }
  phoneHbAt = millis(); beep(1800, 40);
+ return true;
+}
+bool calSessBegin(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
+ if (!pumpPwmReady || alarmOverLatch || calSessActive() || calResPending) { beep(600, 300); return false; }
+ if (mode == CM_MAIN) { if (idx >= calNSteps) idx = 0; }
+ else if (mode == CM_GRID) {
+  int nz = (int)calNSteps - 1;
+  if (!tblOk || nz < 3 || gv > 2 || gt > 2) return false;
+  idx = 0;
+ } else return false;
+
+ calPendingMode = mode; calPendingIdx = idx; calPendingGv = gv; calPendingGt = gt; calPendingSrc = src;
+ calPendingReturnScreen = screen;
+ calResPending = true;
+ uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (!resStart(full, RES_OWNER_CAL)) {
+  calResPending = false;
+  screen = calPendingReturnScreen;
+  return false;
+ }
+ return true;
+}
+bool calSessResistanceComplete(bool ok) {
+ if (!calResPending) return false;
+ calResPending = false;
+ uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (!ok || !(injEnMask & full)) {
+  screen = calPendingReturnScreen;
+  calStage = 0;
+  dirty = true;
+  beep(600, 400);
+  return false;
+ }
+ if (!calSessActivate(calPendingMode, calPendingIdx, calPendingGv, calPendingGt, calPendingSrc)) {
+  screen = calPendingReturnScreen;
+  calStage = 0;
+  dirty = true;
+  beep(600, 300);
+  return false;
+ }
  return true;
 }
 void calPause() {   // قطع ارتباط گوشی هنگام فرمان پمپ: توان به‌صورت امن پایین می‌آید
