@@ -17,6 +17,7 @@ static uint32_t g_loopMaxUs = 0;
 static uint32_t g_displayLastUs = 0, g_displayMaxUs = 0;
 static uint8_t g_lastDisplayFrame[1024];
 static bool g_displayFrameValid = false;
+extern bool displayReady;
 static uint8_t i2cFaultStreak = 0;
 static bool i2cRecoverBus() {
  Wire.end();
