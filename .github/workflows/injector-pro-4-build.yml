@@ -37,3 +37,6 @@ jobs:
 
       - name: Compile standalone BLE board test
         run: arduino-cli compile --warnings all --fqbn esp32:esp32:esp32 BLE_BOARD_TEST
+
+      - name: Run stage 1 static regression checks
+        run: python3 INJECTOR_PRO_4.0/INFO/check_stage1_static.py
