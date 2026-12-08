@@ -162,11 +162,11 @@ static bool injRmtStopChannels() {
  portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = true; portEXIT_CRITICAL(&injRmtMux);
  for (uint8_t i = 0; i < 4; i++) if (injPulseTimers[i]) (void)esp_timer_stop(injPulseTimers[i]);
 
- uint32_t waitStart = millis();
+ uint32_t stopStart = millis();
  while (true) {
   portENTER_CRITICAL(&injRmtMux); bool busy = injPulseCallbackBusy; portEXIT_CRITICAL(&injRmtMux);
   if (!busy) break;
-  if ((uint32_t)(millis() - waitStart) >= INJ_RMT_STOP_TIMEOUT_MS) {
+  if ((uint32_t)(millis() - stopStart) >= INJ_RMT_STOP_TIMEOUT_MS) {
    g_run = false; injRmtFault = true;
    for (uint8_t k = 0; k < 4; k++) { pinMode(INJ_PINS[k], OUTPUT); digitalWrite(INJ_PINS[k], LOW); }
    return false; // Keep allocated channel handles valid if a callback did not exit.
@@ -180,8 +180,10 @@ static bool injRmtStopChannels() {
  bool disableOk = true;
  for (uint8_t i = 0; i < 4; i++) {
   if (injRmtEnabled[i] && injRmtChan[i]) {
-   // Let the final already-submitted pulse finish before disabling the persistent channel.
-   if (rmt_tx_wait_all_done(injRmtChan[i], INJ_RMT_STOP_TIMEOUT_MS) != ESP_OK) {
+   // All channels share one stop deadline; do not spend 100 ms on each channel.
+   uint32_t elapsed = (uint32_t)(millis() - stopStart);
+   uint32_t remainingMs = elapsed >= INJ_RMT_STOP_TIMEOUT_MS ? 0U : INJ_RMT_STOP_TIMEOUT_MS - elapsed;
+   if (rmt_tx_wait_all_done(injRmtChan[i], remainingMs) != ESP_OK) {
     injRmtFault = true; disableOk = false; continue;
    }
    if (rmt_disable(injRmtChan[i]) == ESP_OK) injRmtEnabled[i] = false;
