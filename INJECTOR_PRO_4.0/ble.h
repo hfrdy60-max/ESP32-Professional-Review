@@ -100,6 +100,7 @@ static BleTxStatusCb bleTxStatusCallbacks;
 static BLE2902 bleCccdDescriptor;
 void bleInit() {
  BLEDevice::init("INJ-WASH");
+ BLEDevice::setMTU(185); // 182-byte ATT notification payload when the peer accepts MTU 185
 #if BLE_SECURE
  BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT_MITM);
  BLEDevice::setSecurityCallbacks(&bleSecCallbacks);
@@ -133,33 +134,39 @@ static void bleTxService() {
   txT = txH; txRetryCount = 0; txStatusSeen = false;
   return;
  }
- if (txT == txH) { txRetryCount = 0; return; }
- uint32_t interval = txRetryCount ? 100UL : 10UL;
- if ((uint32_t)(millis() - last) < interval) return;
- last = millis();
+ const uint32_t serviceStartUs = micros();
+ for (uint8_t burst = 0; burst < 3; burst++) {
+  if (txT == txH) { txRetryCount = 0; return; }
+  uint32_t interval = txRetryCount ? 100UL : 3UL;
+  if ((uint32_t)(millis() - last) < interval) return;
+  last = millis();
 
- uint8_t buf[20]; size_t m = 0;
- uint16_t next = txT;
- while (m < sizeof(buf) && next != txH) {
-  buf[m++] = (uint8_t)txq[next];
-  next = (uint16_t)((next + 1U) % sizeof(txq));
- }
- if (!m) return;
+  uint8_t buf[182]; size_t m = 0;
+  uint16_t next = txT;
+  while (m < sizeof(buf) && next != txH) {
+   buf[m++] = (uint8_t)txq[next];
+   next = (uint16_t)((next + 1U) % sizeof(txq));
+  }
+  if (!m) return;
 
- txStatusSeen = false;
- txStatusCode = 0xFF;
- bleTx->setValue(buf, m);
- bleTx->notify(); // در Core 3.0.7 نتیجه به‌صورت callback هم‌زمان onStatus گزارش می‌شود.
+  txStatusSeen = false;
+  txStatusCode = 0xFF;
+  bleTx->setValue(buf, m);
+  bleTx->notify(); // callback status is inspected without waiting or retry loops
 
- if (txStatusSeen && txStatusCode == (uint8_t)BLECharacteristicCallbacks::SUCCESS_NOTIFY) {
-  txT = next;
-  txRetryCount = 0;
- } else if (txRetryCount < 2) {
-  txRetryCount++; // حداکثر دو بار تلاش مجدد؛ بدون انتظار یا حلقه‌ی نامحدود
- } else {
-  txT = next;     // پس از سه تلاش ناموفق، صف قفل نمی‌شود
-  txRetryCount = 0;
-  if (txDropped < 65535U) txDropped++;
+  if (txStatusSeen && txStatusCode == (uint8_t)BLECharacteristicCallbacks::SUCCESS_NOTIFY) {
+   txT = next;
+   txRetryCount = 0;
+  } else {
+   if (txRetryCount < 2) txRetryCount++;
+   else {
+    txT = next;
+    txRetryCount = 0;
+    if (txDropped < 65535U) txDropped++;
+   }
+   return;
+  }
+  if ((uint32_t)(micros() - serviceStartUs) >= 2000U) return;
  }
 }
 void bleSend(const char *s) {
