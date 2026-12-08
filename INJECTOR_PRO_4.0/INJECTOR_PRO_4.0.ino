@@ -71,7 +71,7 @@ static void memoryDiagTick() {
   lastAt = now;
   if (Serial.availableForWrite() < 160) return; // لاگ منابع نباید loop را به‌خاطر UART متوقف کند.
   UBaseType_t stackWords = uxTaskGetStackHighWaterMark(NULL);
-  Serial.printf("[MEM] free=%u min=%u largest=%u stack_hw=%u loop_max_us=%lu oled_last_us=%lu oled_max_us=%lu txDropped=%u reset=%d\\n",
+  Serial.printf("[MEM] free=%u min=%u largest=%u stack_hw=%u loop_max_us=%lu oled_last_us=%lu oled_max_us=%lu txDropped=%u reset=%d cfgSaveFault=%u blobSaveFault=%u\\n",
    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
@@ -82,7 +82,7 @@ static void memoryDiagTick() {
 #else
    0U,
 #endif
-   (int)esp_reset_reason());
+   (int)esp_reset_reason(), cfgSaveFault ? 1U : 0U, blobSaveFault ? 1U : 0U);
  }
 #endif
 }
