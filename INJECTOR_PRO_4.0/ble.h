@@ -592,7 +592,12 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "TEL") && n >= 2) { telOn = atoi(t[1]) != 0; bleSendf("OK"); }
  else if (!strcmp(c, "PUMPCTL") && n >= 2) {
-  if (!calIdle()) bleSendf("ERR,BUSY"); else { pumpCtl = atoi(t[1]) != 0; saveCfg(); dirty = true; bleSendf("OK"); }
+  if (!calIdle()) bleSendf("ERR,BUSY");
+  else {
+   pumpCtl = L(1) != 0;
+   if (saveCfg()) bleSendf("OK"); else bleSendf("ERR,NVS");
+   dirty = true;
+  }
  }
  // ---------- تنظیمات کالیبراسیون
  else if (!strcmp(c, "GETCS")) sendCset();
