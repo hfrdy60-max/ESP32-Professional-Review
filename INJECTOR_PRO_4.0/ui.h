@@ -1826,3 +1826,16 @@ void renderCurrent() {
  }
  if (screen != SCR_RUN) drawAlarmOverlay();
 }
+
+ // Storage-changing BLE operations are only safe when every actuator/state-machine is idle.
+bool storageMutationAllowed() {
+ return calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
+        !testPrepActive && !washDrainActive && !umPumpOn &&
+        screen != SCR_RUN && screen != SCR_PAUSE && screen != SCR_UMAX &&
+        screen != SCR_QC && screen != SCR_LEAKT && screen != SCR_COIL &&
+        screen != SCR_RES;
+}
+bool factoryResetAllowed() {
+ return storageMutationAllowed() &&
+        (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_FACTORY);
+}
