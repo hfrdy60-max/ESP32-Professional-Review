@@ -50,6 +50,15 @@ static rmt_symbol_word_t injPulseSymbol[4];
 static void injPulseTimerCb(void *arg) {
  uint8_t i = (uint8_t)(uintptr_t)arg;
  if (i >= 4) return;
+ // If the main loop stops refreshing its heartbeat, fail closed from the timer task.
+ if ((uint32_t)(millis() - g_loopBeatMs) > 500UL) {
+  g_run = false;
+  injRmtFault = true;
+  g_loopWatchdogTrip = true;
+  digitalWrite(PIN_RAIL, RELAY_OFF);
+  ledcWrite(PIN_PUMP, 0);
+  return;
+ }
  portENTER_CRITICAL(&injRmtMux);
  if (!g_run || injRmtReconfiguring || !injRmtEnabled[i] || !injRmtChan[i] || !(injAppliedMask & (1U << i))) {
   portEXIT_CRITICAL(&injRmtMux); return;
@@ -112,6 +121,7 @@ static bool injRmtStopChannels() {
    for (uint8_t k = 0; k < 4; k++) { pinMode(INJ_PINS[k], OUTPUT); digitalWrite(INJ_PINS[k], LOW); }
    return false; // handleها حذف نمی‌شوند تا callback به منبع آزادشده دسترسی نداشته باشد.
   }
+  feedLoopWDT(); // bounded RMT shutdown wait
   delay(1); // انتظار محدود همراه yield
  }
  for (uint8_t i = 0; i < 4; i++) {
