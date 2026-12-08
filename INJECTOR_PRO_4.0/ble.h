@@ -329,6 +329,29 @@ static uint8_t cmdLevel(const char *c) {
  for (size_t i = 0; i < sizeof(l1) / sizeof(l1[0]); i++) if (!strcmp(c, l1[i])) return 1;
  return 2;
 }
+// قرارداد تعداد آرگومان‌ها؛ n شامل نام فرمان است. آرگومان اضافی نباید بی‌صدا نادیده گرفته شود.
+static bool cmdArgCountValid(const char *c, int n) {
+ struct CmdArity { const char *name; uint8_t minCount, maxCount; };
+ static const CmdArity specs[] = {
+  {"PING",1,1},{"HELLO",1,1},{"AUTH",2,2},{"PINSET",1,1},{"PINCHG",3,3},
+  {"OPPIN",2,2},{"OPPINCLR",1,1},{"LOGOUT",1,1},{"WATCH",2,2},{"STATUS",1,1},
+  {"HB",1,1},{"ACK",1,1},{"GETCFG",1,1},{"SET",3,3},{"START",2,2},{"STOP",1,1},
+  {"LIVE",3,3},{"NEXT",1,1},{"DIRTY",2,2},{"PUMPOFS",2,2},{"SENS",1,1},
+  {"TEL",2,2},{"PUMPCTL",2,2},{"GETCS",1,1},{"SETCS",19,19},{"VCAL",2,2},
+  {"CALSTART",1,2},{"CALGRID",3,3},{"CALSTOP",1,1},{"CALNEXT",1,1},{"CALPREV",1,1},
+  {"CALREPEAT",1,1},{"CALGOTO",2,2},{"CALPCT",2,2},{"CALADJ",2,2},{"CALREC",1,2},
+  {"PTS",1,1},{"TBLGET",1,1},{"PTADD",3,5},{"PTSET",4,4},{"PTDEL",2,2},
+  {"PTCLR",1,1},{"CALFIN",1,1},{"STP",1,1},{"STPSET",5,5},{"STPADD",4,5},
+  {"STPDEL",2,2},{"STPGEN",6,6},{"GRID",1,1},{"GRIDSET",4,4},{"GRIDAX",7,7},
+  {"CALFAC",1,1},{"LEAKGO",1,1},{"LEAKP1",2,2},{"LEAKP2",2,2},{"LEAKOK",1,1},
+  {"LEAKX",1,1},{"QCSTART",1,1},{"QCP",2,2},{"QCOK",1,1},{"OK",1,1},{"BACK",1,1}
+ };
+ for (size_t i = 0; i < sizeof(specs) / sizeof(specs[0]); i++) {
+  if (!strcmp(c, specs[i].name))
+   return n >= specs[i].minCount && n <= specs[i].maxCount;
+ }
+ return true; // فرمان ناشناخته در مسیر معمول ERR,CMD پاسخ می‌گیرد.
+}
 static bool isNum(const char *s) {
  if (*s == '-' || *s == '+') s++;
  if (!*s) return false;
@@ -356,6 +379,7 @@ void bleCmd(char *line) {
  if (!n) return;
  for (char *p = t[0]; *p; p++) *p = toupper(*p);
  const char *c = t[0];
+ if (!cmdArgCountValid(c, n)) { bleSendf("ERR,ARG"); return; }
  uint8_t who = cmdSrc;
  uint8_t need = cmdLevel(c);
  if (resBusy) {   // تست مقاومت منتظر جواب/در حال اجراست: فقط فرمان‌های بی‌خطر
