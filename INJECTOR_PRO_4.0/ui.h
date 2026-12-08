@@ -747,7 +747,7 @@ void launchTest() {
  else if (curTest == TST_SINGLE) testTotal = (uint32_t)sg.sec * 1000UL;
  else                            testTotal = (uint32_t)cfg.timeSec * 1000UL;
  g_mask = (curTest == TST_SINGLE) ? (uint8_t)(1 << (sg.inj - 1)) : (uint8_t)((1 << cfg.cyl) - 1);
- g_mask &= injEnMask;   // فقط انژکتورهایی که تست مقاومت اجازه داده (قطع، اتصال کوتاه یا ردشده پالس نمی‌گیرند و پمپ مصرفشان را حساب نمی‌کند)
+ g_mask = (uint8_t)(g_mask & injEnMask);   // فقط انژکتورهایی که تست مقاومت اجازه داده (قطع، اتصال کوتاه یا ردشده پالس نمی‌گیرند و پمپ مصرفشان را حساب نمی‌کند)
  if (g_mask == 0) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
  injOn = false;
  beep(1800, 80);
