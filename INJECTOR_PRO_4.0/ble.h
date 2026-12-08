@@ -41,7 +41,7 @@ static void bleDropQueuedSourceExceptStop(uint8_t source) {
 static void bleFeedSrc(uint8_t src, char c) {
  LineBuf &b = lbuf[src];
  if (c == '\n' || c == '\r') {
-  if (b.over) { b.over = false; b.len = 0; if (bleErrLong < 255) bleErrLong++; return; }   // خط بلند کلاً دور ریخته می‌شود (بریده‌شده اجرا نمی‌شود)
+  if (b.over) { b.over = false; b.len = 0; if (bleErrLong < 255) bleErrLong = (uint8_t)(bleErrLong + 1U); return; }   // خط بلند کلاً دور ریخته می‌شود (بریده‌شده اجرا نمی‌شود)
   if (!b.len) return;
   b.s[b.len] = 0;
   bool isStop = !strcmp(b.s, "STOP");
@@ -56,14 +56,13 @@ static void bleFeedSrc(uint8_t src, char c) {
   } else {
    uint8_t nx = (uint8_t)((bleQH + 1U) % 16U);
    if (nx != bleQT) { strcpy(bleQ[bleQH].s, b.s); bleQ[bleQH].src = src; bleQH = nx; }
-   else if (bleErrFull < 255) bleErrFull++;
+   else if (bleErrFull < 255) bleErrFull = (uint8_t)(bleErrFull + 1U);
   }
   portEXIT_CRITICAL(&bleMux);
   b.len = 0;
  } else if (b.len < sizeof(b.s) - 1) b.s[b.len++] = c;
  else b.over = true;
 }
-static void bleFeed(char c) { bleFeedSrc(AUTH_SER, c); }   // سریال
 #if ENABLE_BLE
 #define BLE_SECURE 1   // 1 = جفت‌سازی با رمز عددی روی OLED و رمزنگاری اتصال (اگر کامپایل مشکل داد 0 کنید)
 #define NUS_SVC "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
@@ -189,7 +188,7 @@ static void bleTxService() {
    else {
     txT = next;
     txRetryCount = 0;
-    if (txDropped < 65535U) txDropped++;
+    if (txDropped < 65535U) txDropped = (uint16_t)(txDropped + 1U);
    }
    return;
   }
@@ -275,8 +274,8 @@ void bleProcess() {
  if (bleProcessing) return; // جلوگیری از ورود بازگشتی هنگام اجرای فرمان‌های طولانی
  bleProcessing = true;
  // تعداد گزارش خطا در هر دور محدود است تا موج ورودی loop را اشغال نکند.
- if (bleErrLong) { bleErrLong--; bleSendf("ERR,LONG"); }
- else if (bleErrFull) { bleErrFull--; bleSendf("ERR,QFULL"); }
+ if (bleErrLong) { bleErrLong = (uint8_t)(bleErrLong - 1U); bleSendf("ERR,LONG"); }
+ else if (bleErrFull) { bleErrFull = (uint8_t)(bleErrFull - 1U); bleSendf("ERR,QFULL"); }
  #if ENABLE_BLE
  if (txDropped && txFree() > 32) { uint16_t d = txDropped; txDropped = 0; bleSendf("ERR,TXDROP,%u", d); }
  #endif
