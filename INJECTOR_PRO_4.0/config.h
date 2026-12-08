@@ -14,6 +14,9 @@
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+// Loop heartbeat: shared with the RMT timer task for stale-loop fail-safe.
+volatile uint32_t g_loopBeatMs = 0;
+volatile bool g_loopWatchdogTrip = false;
 #define ENABLE_BLE 1   // Wokwi = 0 (دستورها از طریق سریال)  |  دستگاه واقعی = 1 (بلوتوث برای کالیبراسیون از گوشی)
 #define CAL_DEBUG 1    // 1 = دلیل رد‌شدن ثبت نقطه و وضعیت کالیبراسیون را در Serial Monitor چاپ می‌کند
 #define CAL_STRICT 1   // Firmware برد واقعی: ثبت نقطه فقط با سنسورهای سالم، پنجره ولتاژ/دما، پایداری دما و حداقل ۳۰ ثانیه تثبیت مجاز است.
