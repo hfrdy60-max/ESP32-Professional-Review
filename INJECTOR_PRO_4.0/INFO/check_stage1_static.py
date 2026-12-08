@@ -51,12 +51,19 @@ need("curTest == TST_LEAK" in leak_branch and "resStart(" not in leak_branch,
      "Leak-test entry must use previous resistance approval, not resStart().")
 
 # BLE command contract: every implemented command has explicit arity metadata.
-handlers = set(re.findall(r'!strcmp\\(c,\\s*"([A-Z0-9_]+)"\\)', ble))
-arity_block_match = re.search(
-    r"static const CmdArity specs\\[\\] = \\{(.*?)\\n \\};", ble, re.S
-)
-need(arity_block_match is not None, "BLE command arity table is missing.")
-arity = set(re.findall(r'\\{"([A-Z0-9_]+)",\\s*\\d+,\\s*\\d+\\}', arity_block_match.group(1)))
+handlers = set()
+for part in ble.split('!strcmp(c, "')[1:]:
+    command = part.split('"', 1)[0]
+    if command and command.replace("_", "").isalnum():
+        handlers.add(command)
+arity_start = "static const CmdArity specs[] = {"
+need(arity_start in ble, "BLE command arity table is missing.")
+arity_block = ble.split(arity_start, 1)[1].split("\n };", 1)[0]
+arity = set()
+for part in arity_block.split('{"')[1:]:
+    command = part.split('"', 1)[0]
+    if command:
+        arity.add(command)
 need(handlers == arity,
      f"BLE arity table mismatch; missing={sorted(handlers-arity)}, "
      f"unused={sorted(arity-handlers)}.")
