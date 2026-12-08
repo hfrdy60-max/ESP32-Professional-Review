@@ -275,6 +275,7 @@ void calLoadAll() {
  }
  if (pointsValid) { calN = pb.n; memcpy(calPts, pb.p, sizeof(CalPt) * CAL_MAXPTS); }
  else if (blobLastReadCorrupt || (havePoints && pb.n > CAL_MAXPTS)) { calN = 0; blobSaveFault = true; }
+ if (!calSettingsValid) calN = 0; // Do not pair old flow points with recovered default settings.
 
  static StepBlob sb;
  memset(&sb, 0, sizeof(sb));
