@@ -17,10 +17,32 @@ static uint32_t g_loopMaxUs = 0;
 static uint32_t g_displayLastUs = 0, g_displayMaxUs = 0;
 static uint8_t g_lastDisplayFrame[1024];
 static bool g_displayFrameValid = false;
+static uint8_t i2cFaultStreak = 0;
+static bool i2cRecoverBus() {
+ Wire.end();
+ pinMode(PIN_SDA, INPUT_PULLUP); pinMode(PIN_SCL, INPUT_PULLUP);
+ for (uint8_t i = 0; i < 9 && digitalRead(PIN_SDA) == LOW; i++) {
+  pinMode(PIN_SCL, OUTPUT); digitalWrite(PIN_SCL, LOW); delayMicroseconds(5);
+  pinMode(PIN_SCL, INPUT_PULLUP); delayMicroseconds(5);
+ }
+ pinMode(PIN_SDA, OUTPUT); digitalWrite(PIN_SDA, LOW); delayMicroseconds(5);
+ pinMode(PIN_SCL, INPUT_PULLUP); delayMicroseconds(5);
+ pinMode(PIN_SDA, INPUT_PULLUP); delayMicroseconds(5);
+ Wire.begin(PIN_SDA, PIN_SCL); Wire.setClock(400000); Wire.setTimeOut(20);
+ return digitalRead(PIN_SDA) == HIGH && digitalRead(PIN_SCL) == HIGH;
+}
 void displayFlushMeasured() {
  uint32_t t0 = micros();
  display.display();
  g_displayLastUs = micros() - t0;
+ if (digitalRead(PIN_SDA) == LOW || digitalRead(PIN_SCL) == LOW) {
+  if (i2cFaultStreak < 255) i2cFaultStreak++;
+  bool recovered = i2cRecoverBus();
+  if (!recovered || i2cFaultStreak >= 3) {
+   displayReady = false;
+   pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop();
+  }
+ } else i2cFaultStreak = 0;
  if (g_displayLastUs > g_displayMaxUs) g_displayMaxUs = g_displayLastUs;
  if (g_displayLastUs == 0) g_displayLastUs = 1;
 }
@@ -72,6 +94,7 @@ void setup() {
  pinMode(PIN_P_DN, INPUT_PULLUP);
  Wire.begin(PIN_SDA, PIN_SCL);
  Wire.setClock(400000);
+ Wire.setTimeOut(20);
  displayReady = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
  if (!displayReady) Serial.println("FATAL: OLED not found; outputs locked OFF, BLE/serial diagnostics remain available.");
  if (displayReady) display.cp437(true);
