@@ -21,18 +21,26 @@ bool saveLeak5BarCalibration(float requestedDuty) {
  return true;
 }
 static bool pumpLastSavePending = false;
+static uint32_t pumpLastRetryAt = 0;
 void pumpSaveLast() {
  if (fabsf(pumpLastDuty - pumpLastSaved) < 0.5f) return;
  pumpLastSavePending = true;
 }
 static void pumpSaveLastTick() {
+ uint32_t now = millis();
  if (!pumpLastSavePending || !storageCanWriteNow()) return;
- if (!prefs.begin("inj", false)) { cfgSaveFault = true; return; }
+ if (pumpLastRetryAt && (int32_t)(now - pumpLastRetryAt) < 0) return;
+ if (!prefs.begin("inj", false)) {
+  cfgSaveFault = true; pumpLastRetryAt = now + 2000UL; return;
+ }
  size_t wrote = prefs.putFloat("plast", pumpLastDuty);
  prefs.end();
- if (wrote != sizeof(float)) { cfgSaveFault = true; return; }
+ if (wrote != sizeof(float)) {
+  cfgSaveFault = true; pumpLastRetryAt = now + 2000UL; return;
+ }
  pumpLastSaved = pumpLastDuty;
  pumpLastSavePending = false;
+ pumpLastRetryAt = 0;
 }
 void loadCfg() {
  prefs.begin("inj", false);
