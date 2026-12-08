@@ -250,7 +250,7 @@ void calRebuildTable();
 void calAutoGen(uint16_t pMin, uint16_t pMax, uint16_t rMin, uint16_t rMax, uint8_t n);
 void calLoadAll() {
  calDefaultSet(); calDefaultGrid(); calN = 0; memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
- bool haveSet = blobGet("cset", &cset, sizeof(cset));
+ blobGet("cset", &cset, sizeof(cset));
  bool badSetBlob = blobLastReadCorrupt;
  calSanitizeSet();
  if (badSetBlob) { calSettingsValid = false; calN = 0; }
