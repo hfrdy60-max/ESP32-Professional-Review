@@ -1138,7 +1138,7 @@ void drawCalRun() {
  display.fillRect(17, 53, bw, 6, WHITE);
  if (sec * 1000UL >= calSettleMs() && nw == 0 && (animF / 6) % 2 == 0) display.fillRect(76, 52, 4, 8, WHITE);
 }
-// کنترل با دستگاه: انکودر = ±0.5% ، +/- = ±5% ، فشردن انکودر = ثبت ، OK = مرحله‌ی بعد ، BACK = قبلی (نگه‌داشتن = خروج بدون ذخیره) ،
+// کنترل با دستگاه: NEXT/PREV = ±0.5% ، +/- = ±5% ، فشار کوتاه SELECT = ثبت ، نگه‌داشتن SELECT = مرحله‌ی بعد ، BACK = قبلی (نگه‌داشتن = خروج بدون ذخیره) ،
 // نگه‌داشتن هم‌زمان +/- = تکرار مرحله
 static void calTryRecord() {
  uint32_t now = millis();
