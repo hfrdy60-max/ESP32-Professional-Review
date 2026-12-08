@@ -632,7 +632,6 @@ static bool resAdvanceChannel() {
  return false;
 }
 static void resComplete(bool ok);
-// این تابع پس از تکمیل/لغو و بیرون از حلقه‌ی نمونه‌برداری نتیجه را به مالک تحویل می‌دهد.
 
 void sendRes(uint8_t phase, uint8_t mask);
 // آزمون مستقل سلامت سیم‌پیچ: اندازه‌گیری اولیه، دو پله تحریک گروهی و اندازه‌گیری مجدد تکی.
