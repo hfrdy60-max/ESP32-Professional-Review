@@ -89,13 +89,25 @@ void drawNum(int16_t x, int16_t y, long v, uint16_t col = WHITE) {
   x += FA_DIGIT_W;
  }
 }
+static inline void drawPixel2xFast(uint8_t *fb, int16_t x, int16_t y, uint16_t col) {
+ for (int8_t dy = 0; dy < 2; dy++) for (int8_t dx = 0; dx < 2; dx++) {
+  int16_t px = x + dx, py = y + dy;
+  if (px < 0 || px >= 128 || py < 0 || py >= 64) continue;
+  uint16_t index = (uint16_t)(py >> 3) * 128U + (uint16_t)px;
+  uint8_t bit = (uint8_t)(1U << (py & 7));
+  if (col == WHITE) fb[index] |= bit; else fb[index] &= (uint8_t)~bit;
+ }
+}
 void drawNumBig(int16_t x, int16_t y, long v, uint16_t col = WHITE) {
  char b[12]; snprintf(b, sizeof(b), "%ld", v);
+ uint8_t *fb = display.getBuffer();
+ if (!fb) return;
  for (char *p = b; *p; p++) {
   if (*p >= '0' && *p <= '9') {
    for (int j = 0; j < 16; j++) {
     uint8_t row = FA_DIGITS[*p - '0'][j];
-    for (int i = 0; i < FA_DIGIT_W; i++) if (row & (0x80 >> i)) display.fillRect(x + i * 2, y + j * 2, 2, 2, col);
+    for (int i = 0; i < FA_DIGIT_W; i++)
+     if (row & (0x80 >> i)) drawPixel2xFast(fb, x + i * 2, y + j * 2, col);
    }
   }
   x += FA_DIGIT_W * 2;
