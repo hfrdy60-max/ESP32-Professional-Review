@@ -724,7 +724,8 @@ void bleCmd(char *line) {
   calSaveGrid(); bleSendf("OK");
  }
  else if (!strcmp(c, "CALFAC")) {   // تنظیمات کارخانه: فقط بعد از ورود با رمز
-  if (!calIdle()) bleSendf("ERR,BUSY"); else { calFactoryReset(); bleSendf("OK"); }
+  if (!calIdle()) bleSendf("ERR,BUSY");
+  else bleSendf(calFactoryReset() ? "OK" : "ERR,NVS");
  }
  // ---------- تست افت فشار و چک سریع
  else if (!strcmp(c, "LEAKGO")) {
