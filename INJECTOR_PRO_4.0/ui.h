@@ -969,10 +969,14 @@ void drawSettings() {
 }
 // تنظیمات کارخانه: نگه داشتن OK به مدت 2 ثانیه کالیبراسیون را پاک می‌کند
 static bool facMessageActive = false;
+static bool facMessageOk = true;
 static uint32_t facMessageAt = 0;
 void drawFactory() {
  display.clearDisplay();
- if (facMessageActive) { drawFaCenter(NB_CLRD, 24); return; }
+ if (facMessageActive) {
+  drawFaCenter(facMessageOk ? NB_CLRD : NB_CLRQ, 24);
+  return;
+ }
  drawFaCenter(NB_CLRQ, 4);
  drawFaCenter(NB_HOLD, 24);
  display.drawRect(14, 46, 100, 10, WHITE);
