@@ -153,7 +153,12 @@ void loop() {
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   // دمای بالا: توقف کامل تا خنک‌شدن
  serialPoll();
  if (displayReady) bleProcess(); // بدون OLED هیچ فرمانی که بتواند خروجی را فعال کند پذیرفته نمی‌شود.
- if (!displayReady) { pumpHardOff(); injStop(); bleTxService(); delay(10); return; }
+ if (!displayReady) {
+  pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop();
+  // خرابی OLED نباید موتور مقاومت را در حالت نیمه‌فعال رها کند.
+  if (resBusy) { resAbort = true; resTick(); }
+  bleTxService(); delay(10); return;
+ }
  calSafetyTick(ENABLE_BLE && bleConnected);
  lkTick();
  alarmBeepTick();
@@ -365,7 +370,7 @@ void loop() {
   }
   dirty = false;
  }
- if (cfgPending && millis() - cfgPendingAt > 2000 && screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) { cfgPending = false; saveCfg(); }
+ if (cfgPending && !resBusy && millis() - cfgPendingAt > 2000 && screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) { cfgPending = false; saveCfg(); }
  blobFlushTick();
  pumpSaveLastTick();
  bleTick();
