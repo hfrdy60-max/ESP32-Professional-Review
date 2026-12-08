@@ -106,7 +106,11 @@ const uint8_t PIN_VSENS = 33;   // تقسیم‌ولتاژ 39K/10K + خازن 10
 const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
 const int ENC_DIR = 1;
 const int ENC_STEPS = 4;
-const uint32_t RES_DWELL_MS = 100; // زمان اندازه‌گیری هر انژکتور: 100ms؛ اجرای غیرمسدودکننده در SW-01 هنوز لازم است.
+const uint32_t RES_DWELL_MS = 100; // پنجره‌ی اندازه‌گیری هر انژکتور
+const uint32_t RES_SAMPLE_INTERVAL_MS = 5;
+const uint32_t RES_FINAL_SAMPLE_INTERVAL_MS = 2;
+const uint32_t RES_CHANNEL_TIMEOUT_MS = 1000;
+const uint32_t RES_SESSION_TIMEOUT_MS = 5000;
 const uint32_t LEAK_PHASE_MS   = 10000;
 const uint32_t CLEAN_STEP_MS   = 20000;
 const uint8_t  CLEAN_STEPS     = 12;
@@ -137,6 +141,9 @@ volatile bool bleConnected = false;
 volatile bool bleStopPending = false; // توقف فوری latch شده از callback ورودی
 bool blePressOK = false, blePressBack = false;
 enum { RS_OK = 0, RS_BAD = 1, RS_OPEN = 2, RS_SHORT = 3 };
+enum ResOwner : uint8_t {
+ RES_OWNER_NONE = 0, RES_OWNER_MENU, RES_OWNER_TEST, RES_OWNER_COIL, RES_OWNER_UMAX, RES_OWNER_CAL
+};
 // فقط انژکتور High-Z با مقاومت 9.0 تا 17.0 اهم مجاز به دریافت پالس است.
 // کمتر از 9 اهم یا بیشتر از 17 اهم هرگز با تأیید اپراتور مجاز نمی‌شود.
 uint8_t classify(uint16_t tenths) {
@@ -230,7 +237,11 @@ void bleCmd(char *line);
 void pumpSaveLast();
 bool storageCanWriteNow();
 void emergencyStop();
-bool runResistance();
+bool resStart(uint8_t mask, uint8_t owner);
+void resTick();
+bool resCancel(uint8_t owner);
+bool calSessPending();
+bool calSessResistanceComplete(bool ok);
 void bleTick();
 void bleProcess();
 void bleProcessUrgent(); // فقط STOP و STATUS در حلقه‌های اندازه‌گیری محدود
