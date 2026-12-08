@@ -403,6 +403,13 @@ uint8_t  resStatus[4] = {RS_OPEN, RS_OPEN, RS_OPEN, RS_OPEN};
 bool     resAllOk = false;
 bool     resFromWash = false;
 uint32_t resShownAt = 0;
+enum ResPhase : uint8_t { RES_PHASE_IDLE = 0, RES_PHASE_DWELL, RES_PHASE_FINAL };
+static uint8_t resPhase = RES_PHASE_IDLE, resOwner = RES_OWNER_NONE;
+static uint8_t resRequestedMask = 0, resNewEnableMask = 0;
+static uint8_t resChannel = 0, resOrdinal = 0, resCount = 0, resFinalCount = 0;
+static uint16_t resLiveTenths = 0;
+static uint32_t resSessionAt = 0, resChannelAt = 0, resSampleAt = 0, resUiAt = 0;
+static uint32_t resFinalAt = 0, resFinalSum = 0;
 const FaImg *mainItems[ACT_COUNT] = {
  &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_FULL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_COIL, &FA_M_SETTINGS
 };
@@ -551,12 +558,140 @@ void drawMeasuring(uint8_t idx, uint8_t ord, uint8_t cnt, uint16_t tenths, uint3
  int w = (int)(100UL * ((uint32_t)ord * RES_DWELL_MS + part) / ((uint32_t)cnt * RES_DWELL_MS));
  display.drawRect(14, 46, 100, 10, WHITE);
  display.fillRect(14, 46, w, 10, WHITE);
- displayFlushMeasured();
 }
-// تست مقاومت فقط روی انژکتورهای انتخاب‌شده با mask (بیت0 = انژکتور1)
-// تست مقاومت فقط روی انژکتورهای انتخاب‌شده با mask (بیت0 = انژکتور1)
-// قاعده‌ها: فقط مقاومت 9.0 تا 17.0 اهم مجوز پالس می‌گیرد؛ اتصال کوتاه، مدار باز و هر مقدار خارج از محدوده رد می‌شود.
-// هیچ تأیید دستی برای دورزدن قفل مقاومت وجود ندارد؛ انژکتور ردشده در injEnMask غیرفعال می‌ماند.
+// موتور تست مقاومت: هر tick فقط یک نمونه/مرحله انجام می‌دهد؛ هیچ حلقه‌ی انتظار یا delay ندارد.
+bool resStart(uint8_t mask, uint8_t owner) {
+ const uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
+ mask &= (uint8_t)(full & 0x0F);
+ if (!mask || resBusy || owner == RES_OWNER_NONE || owner > RES_OWNER_CAL) return false;
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || injRmtFault) return false;
+
+ stopAll();
+ if (injRmtFault) return false;
+
+ resAbort = false;
+ resBusy = true;
+ resMeasured = false;
+ resAllOk = true;
+ resOwner = owner;
+ resPhase = RES_PHASE_DWELL;
+ resRequestedMask = mask;
+ resNewEnableMask = 0;
+ resCount = (uint8_t)__builtin_popcount(mask);
+ resOrdinal = 0;
+ resFinalCount = 0;
+ resFinalSum = 0;
+ resSessionAt = millis();
+ resChannelAt = resSessionAt;
+ resSampleAt = 0;
+ resUiAt = 0;
+ resLiveTenths = 0;
+
+ injEnMask &= (uint8_t)~mask; // لغو مجوز قبلی پیش از شروع؛ هیچ مسیر خطایی آن را برنمی‌گرداند.
+ for (uint8_t i = 0; i < 4; i++) {
+  if (mask & (1U << i)) { resTenths[i] = 0; resStatus[i] = RS_OPEN; }
+  pinMode(INJ_PINS[i], OUTPUT);
+  digitalWrite(INJ_PINS[i], LOW);
+ }
+ resChannel = 0;
+ while (resChannel < cfg.cyl && !(mask & (1U << resChannel))) resChannel++;
+ if (resChannel >= cfg.cyl) {
+  resBusy = false; resPhase = RES_PHASE_IDLE; resOwner = RES_OWNER_NONE;
+  return false;
+ }
+ digitalWrite(INJ_PINS[resChannel], HIGH);
+
+ if (owner == RES_OWNER_COIL) { screen = SCR_COIL; flipDir = 0; }
+ else if (owner == RES_OWNER_UMAX) { screen = SCR_UMAX; flipDir = 0; }
+ else { screen = SCR_RES; flipDir = 0; }
+ dirty = true;
+ return true;
+}
+bool resCancel(uint8_t owner) {
+ if (!resBusy || resOwner != owner) return false;
+ resAbort = true;
+ return true;
+}
+uint8_t resCurrentOwner() { return resOwner; }
+static bool resAdvanceChannel() {
+ digitalWrite(INJ_PINS[resChannel], LOW);
+ for (uint8_t i = (uint8_t)(resChannel + 1U); i < cfg.cyl; i++) {
+  if (resRequestedMask & (1U << i)) {
+   resChannel = i;
+   resOrdinal++;
+   resChannelAt = millis();
+   resSampleAt = 0;
+   resFinalCount = 0;
+   resFinalSum = 0;
+   resLiveTenths = 0;
+   resPhase = RES_PHASE_DWELL;
+   digitalWrite(INJ_PINS[resChannel], HIGH);
+   return true;
+  }
+ }
+ return false;
+}
+static void resComplete(bool ok);
+void resTick() {
+ if (!resBusy) return;
+ const uint32_t now = millis();
+ if (resAbort || bleStopPending || voltageLowLatch || ntcFaultShutdown ||
+     deadTripped || alarmOverLatch || injRmtFault) {
+  resComplete(false);
+  return;
+ }
+ if ((uint32_t)(now - resSessionAt) > RES_SESSION_TIMEOUT_MS ||
+     (uint32_t)(now - resChannelAt) > RES_CHANNEL_TIMEOUT_MS) {
+  resComplete(false);
+  return;
+ }
+
+ if (resPhase == RES_PHASE_DWELL) {
+  if (!resSampleAt || (uint32_t)(now - resSampleAt) >= RES_SAMPLE_INTERVAL_MS) {
+   resLiveTenths = adcToTenths(readResMv());
+   resSampleAt = now;
+   // تشخیص اتصال کوتاه شدید پس از 60ms؛ این خروج زودهنگام فقط برای حفاظت است.
+   if (resLiveTenths < 10 && (uint32_t)(now - resChannelAt) > 60U) {
+    resTenths[resChannel] = resLiveTenths;
+    resStatus[resChannel] = RS_SHORT;
+    resAllOk = false;
+    if (!resAdvanceChannel()) resComplete(true);
+    return;
+   }
+  }
+  if ((uint32_t)(now - resChannelAt) >= RES_DWELL_MS) {
+   digitalWrite(INJ_PINS[resChannel], LOW);
+   resPhase = RES_PHASE_FINAL;
+   resFinalAt = now;
+   resFinalCount = 0;
+   resFinalSum = 0;
+  }
+ } else if (resPhase == RES_PHASE_FINAL) {
+  if ((uint32_t)(now - resFinalAt) >= RES_FINAL_SAMPLE_INTERVAL_MS) {
+   resFinalSum += readResMv();
+   resFinalCount++;
+   resFinalAt = now;
+   if (resFinalCount >= 4) {
+    resTenths[resChannel] = adcToTenths(resFinalSum / 4U);
+    resStatus[resChannel] = classify(resTenths[resChannel]);
+    if (resStatus[resChannel] == RS_OK) resNewEnableMask |= (uint8_t)(1U << resChannel);
+    else resAllOk = false;
+    if (!resAdvanceChannel()) resComplete(true);
+    return;
+   }
+  }
+ } else {
+  resComplete(false);
+  return;
+ }
+
+ if (!resUiAt || (uint32_t)(now - resUiAt) >= 100U) {
+  resUiAt = now;
+  dirty = true;
+ }
+}
+// این تابع پس از تکمیل/لغو و بیرون از حلقه‌ی نمونه‌برداری نتیجه را به مالک تحویل می‌دهد.
+
 bool runResistanceMask(uint8_t mask) {
  stopAll();
  resAbort = false; resBusy = true; resMeasured = false;
@@ -624,11 +759,6 @@ bool runResistanceMask(uint8_t mask) {
  return true;
 }
 void sendRes(uint8_t phase, uint8_t mask);
-bool runResistance() {
- bool r = runResistanceMask(0x0F);
- if (r) sendRes(0, 0x0F);
- return r;
-}
 // آزمون مستقل سلامت سیم‌پیچ: اندازه‌گیری اولیه، دو پله تحریک گروهی و اندازه‌گیری مجدد تکی.
 static const uint32_t COIL_TEST_RPM = 6000;       // دوره هر کانال 20ms
 static const uint32_t COIL_TEST_STAGE_MS = 5000; // هر پله 5 ثانیه
@@ -688,45 +818,65 @@ static void coilTaskFail() {
  injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
  resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250);
 }
+static void coilResultFinish() {
+ resAllOk = true;
+ for (uint8_t i = 0; i < cfg.cyl; i++) if (resStatus[i] != RS_OK) resAllOk = false;
+ sendRes(0, (uint8_t)((1U << cfg.cyl) - 1U));
+ resFromWash = false;
+ coilTaskActive = false;
+ coilCancelRequested = false;
+ screen = SCR_RES; flipDir = 1; dirty = true;
+}
+static void coilResistanceComplete(bool ok) {
+ if (!coilTaskActive) return;
+ if (!ok) { coilTaskFail(); return; }
+ const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (coilTaskStage == 0) {
+  coilTaskMask = (uint8_t)(injEnMask & configuredMask);
+  if (!coilTaskMask) {
+   resAllOk = false;
+   coilResultFinish();
+   return;
+  }
+  coilTaskStage = 1;
+  if (!coilPulseStart(coilTaskMask, 3000, 15)) coilTaskFail();
+  return;
+ }
+ if (coilTaskStage == 1) {
+  coilTaskMask &= injEnMask;
+  if (!coilTaskMask) { coilTaskStage = 3; coilResultFinish(); return; }
+  coilTaskStage = 2;
+  if (!coilPulseStart(coilTaskMask, 5000, 25)) coilTaskFail();
+  return;
+ }
+ if (coilTaskStage == 2 || coilTaskStage == 3) coilResultFinish();
+}
 void coilHealthRun() {
  const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || injRmtFault || coilTaskActive) { beep(600, 300); return; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || injRmtFault || coilTaskActive || resBusy) { beep(600, 300); return; }
  resFromWash = false; coilCancelRequested = false;
- display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
- drawSmall(4, 25, "INITIAL RESISTANCE"); drawSmall(4, 52, "BACK = CANCEL"); displayFlushMeasured();
- if (!runResistanceMask(configuredMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
- if (coilCancelRequested || bleStopPending || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { coilTaskFail(); return; }
- coilTaskMask = (uint8_t)(injEnMask & configuredMask);
- if (!coilTaskMask) { resAllOk = false; sendRes(0, configuredMask); gotoScreen(SCR_RES, 1); return; }
- coilTaskStage = 1; coilTaskActive = true; screen = SCR_COIL; flipDir = 0; dirty = true;
- if (!coilPulseStart(coilTaskMask, 3000, 15)) { coilTaskFail(); return; }
+ coilTaskStage = 0; coilTaskActive = true; coilTaskMask = configuredMask;
+ screen = SCR_COIL; flipDir = 0; dirty = true;
+ if (!resStart(configuredMask, RES_OWNER_COIL)) { coilTaskFail(); return; }
 }
 void coilHealthTick() {
  if (!coilTaskActive) return;
- if (coilCancelRequested) { coilTaskFail(); return; }
- if (!coilPulseTick()) return;
- if (coilPulseAborted) { coilTaskFail(); return; }
- if (coilStageSettling && (uint32_t)(millis() - coilStageOffAt) < COIL_SETTLE_MS) return;
- coilStageSettling = false;
- if (coilTaskStage == 1) {
-  if (!runResistanceMask(coilTaskMask)) { coilTaskFail(); return; }
-  if (coilCancelRequested || bleStopPending || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { coilTaskFail(); return; }
-  coilTaskMask &= injEnMask;
-  if (!coilTaskMask) { coilTaskStage = 3; }
-  else {
-   coilTaskStage = 2;
-   if (!coilPulseStart(coilTaskMask, 5000, 25)) { coilTaskFail(); return; }
-   return;
-  }
+ if (coilCancelRequested || bleStopPending || injRmtFault || alarmOverLatch ||
+     voltageLowLatch || ntcFaultShutdown || deadTripped) {
+  if (resBusy && resCurrentOwner() == RES_OWNER_COIL) { resAbort = true; return; }
+  coilTaskFail();
+  return;
  }
- if (coilTaskStage == 2 || coilTaskStage == 3) {
-  if (coilTaskStage == 2 && !runResistanceMask(coilTaskMask)) { coilTaskFail(); return; }
-  if (coilCancelRequested || bleStopPending || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { coilTaskFail(); return; }
-  resAllOk = true;
-  for (uint8_t i = 0; i < cfg.cyl; i++) if (resStatus[i] != RS_OK) resAllOk = false;
-  sendRes(0, (uint8_t)((1U << cfg.cyl) - 1U));
-  resFromWash = false; coilTaskActive = false; coilCancelRequested = false;
-  screen = SCR_RES; flipDir = 1; dirty = true;
+ if (resBusy && resCurrentOwner() == RES_OWNER_COIL) return;
+ if (coilPulseActive) {
+  if (!coilPulseTick()) return;
+  if (coilPulseAborted) { coilTaskFail(); return; }
+  return;
+ }
+ if (coilStageSettling) {
+  if ((uint32_t)(millis() - coilStageOffAt) < COIL_SETTLE_MS) return;
+  coilStageSettling = false;
+  if (!resStart(coilTaskMask, RES_OWNER_COIL)) coilTaskFail();
  }
 }
 
@@ -759,7 +909,7 @@ void launchTest() {
  screen = SCR_RUN; flipDir = 0; dirty = true;
 }
 void beginTest() {
- // تست نشتی از آزمون مقاومت عبور نمی‌کند؛ اما برای بازکردن اولیه فقط به مجوز مقاومت قبلی و سالم نیاز دارد.
+ // تست نشتی عمداً تست مقاومت جدید اجرا نمی‌کند؛ فقط به مجوز قبلیِ انژکتورهای سالم نیاز دارد.
  if (curTest == TST_LEAK) {
   uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
   if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax || !resMeasured || !(injEnMask & expected)) {
@@ -769,12 +919,9 @@ void beginTest() {
   launchTest();
   return;
  }
- // سایر آزمون‌ها: تست مقاومت اجباری است و فقط 9.0 تا 17.0 اهم مجاز می‌شوند.
- if (runResistance()) {
-  resFromWash = true;
-  gotoScreen(SCR_RES, 1);
- } else {
-  resFromWash = false;
+ // همه‌ی مسیرهای دیگر از یک تست مقاومت غیرمسدودکننده عبور می‌کنند.
+ resFromWash = false;
+ if (!resStart((uint8_t)((1U << cfg.cyl) - 1U), RES_OWNER_TEST)) {
   gotoScreen(SCR_MAIN, -1);
  }
 }
@@ -1280,6 +1427,8 @@ const FaImg *const UM_IMGS[UP_COUNT] = {
 uint8_t  umPhase = UP_OFF, umMask = 0x0F, umDirty = 0;
 bool     umNext = false, umGotDirty = false;
 uint32_t umStart = 0, umDur = 0, umT0 = 0;
+static bool umResPending = false;
+static uint8_t umResPhase = UP_OFF, umResMask = 0;
    // لینک سریال (برای تست در Wokwi)، تله‌متری، ذخیره معوق
 // ---- Ultra Max logic
 void umPump(bool on, uint8_t mode = PM_WORK) {
@@ -1333,6 +1482,8 @@ void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
  umStart = millis();
 }
 void umaxEnd(bool ok) {
+ if (resBusy && resCurrentOwner() == RES_OWNER_UMAX) { resAbort = true; return; }
+ umResPending = false;
  if (ok) g_mask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask); // تخلیه نهایی از همه انژکتورهای سالم استفاده می‌کند.
  injOn = false;
  stopAll();
@@ -1439,7 +1590,8 @@ void umTimedTick() {
  if (!injOn) { injOn = true; injStart(); }
 }
 void umaxBegin() {
- if (startBlocked()) return;
+ if (startBlocked() || resBusy) return;
+ umResPending = false;
  if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); return; }
  if (ENABLE_BLE && !bleConnected) {
   display.clearDisplay();
@@ -1459,24 +1611,33 @@ void umaxBegin() {
  bleSendf("UM_START,%u,%u,%lu,%lu", cfg.cyl, UM_FLOW_RPM, (unsigned long)UM_FLOW_PULSE_US, (unsigned long)(UM_FLOW_MS / 1000));
  umGoto(UP_R1);
 }
+static void umaxResistanceComplete(bool ok) {
+ if (!umResPending) return;
+ uint8_t ph = umResPhase;
+ uint8_t m = umResMask;
+ umResPending = false;
+ umPumpOn = false;
+ if (!ok) { umaxEnd(false); return; }
+ sendRes(ph == UP_R1 ? 1 : ph == UP_R2 ? 2 : 3, m);
+ if (ph == UP_R1) {
+  umMask &= injEnMask;
+  if (umMask == 0) { umaxEnd(false); return; }
+ }
+ umGoto(ph == UP_R1 ? UP_LEAK : ph == UP_R2 ? UP_WASH_B : UP_VALVE3);
+}
 void umaxLoop(bool back, bool ok) {
  if (testPrepActive && testPrepOwner == PREP_OWNER_UMAX) { testPrepTick(back); return; }
+ if (resBusy && resCurrentOwner() == RES_OWNER_UMAX) { if (back) resAbort = true; return; }
  if (back) { umaxEnd(false); return; }
  if (ok) umNext = true;
  if (umIsTimed(umPhase)) { umTimedTick(); return; }
  switch (umPhase) {
   case UP_R1: case UP_R2: case UP_R3: {
+   if (umResPending) break;
    uint8_t ph = umPhase;
    uint8_t m = (ph == UP_R3) ? umDirty : umMask;
-   bool okr = runResistanceMask(m);
-   umPumpOn = false;
-   if (!okr) { umaxEnd(false); break; }
-   sendRes(ph == UP_R1 ? 1 : ph == UP_R2 ? 2 : 3, m);
-   if (ph == UP_R1) {   // فقط انژکتورهای High-Z تأییدشده (9.0–17.0Ω) وارد مراحل بعد می‌شوند.
-    umMask &= injEnMask;
-    if (umMask == 0) { umaxEnd(false); break; }
-   }
-   umGoto(ph == UP_R1 ? UP_LEAK : ph == UP_R2 ? UP_WASH_B : UP_VALVE3);
+   umResPhase = ph; umResMask = m; umResPending = true;
+   if (!resStart(m, RES_OWNER_UMAX)) { umResPending = false; umaxEnd(false); }
   } break;
   case UP_LEAK:
    if (umPumpOn && millis() - umStart > UM_LEAK_PUMP_MAX_MS) { umPump(false); bleSendf("UM_PUMPOFF"); }
@@ -1495,6 +1656,63 @@ void umaxLoop(bool back, bool ok) {
   case UP_VALVE3:   if (umNext) umGoto(UP_FLOW3); break;
   case UP_FLOW3_IN: if (umNext) umGoto(UP_END); break;
   default: break;
+ }
+}
+// نتیجه‌ی موتور مشترک مقاومت؛ هر مالک فقط پس از DONE/ABORTED وارد مرحله‌ی بعد می‌شود.
+static void resComplete(bool ok) {
+ uint8_t owner = resOwner;
+ uint8_t mask = resRequestedMask;
+ if (resChannel < 4) digitalWrite(INJ_PINS[resChannel], LOW);
+ for (uint8_t i = 0; i < 4; i++) if (mask & (1U << i)) digitalWrite(INJ_PINS[i], LOW);
+ if (ok) injEnMask |= (uint8_t)(resNewEnableMask & mask);
+ resBusy = false;
+ resPhase = RES_PHASE_IDLE;
+ resOwner = RES_OWNER_NONE;
+ resAbort = false;
+ if (!ok) {
+  resMeasured = false;
+  stopAll();
+  switch (owner) {
+   case RES_OWNER_COIL: coilTaskFail(); break;
+   case RES_OWNER_UMAX: umResPending = false; umaxEnd(false); break;
+   case RES_OWNER_CAL:  calSessResistanceComplete(false); break;
+   case RES_OWNER_MENU:
+   case RES_OWNER_TEST:
+   default:
+    resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 120); break;
+  }
+  return;
+ }
+
+ resMeasured = true;
+ resShownAt = millis();
+ bleSendf("RESEN,%u", injEnMask);
+ if (resAllOk) beep(2000, 80); else beep(600, 300);
+ switch (owner) {
+  case RES_OWNER_MENU:
+   resFromWash = false;
+   sendRes(0, mask);
+   gotoScreen(SCR_RES, 0);
+   break;
+  case RES_OWNER_TEST:
+   resFromWash = true;
+   sendRes(0, mask);
+   gotoScreen(SCR_RES, 1);
+   break;
+  case RES_OWNER_COIL:
+   coilResistanceComplete(true);
+   break;
+  case RES_OWNER_UMAX:
+   umaxResistanceComplete(true);
+   break;
+  case RES_OWNER_CAL:
+   sendRes(0, mask);
+   calSessResistanceComplete(true);
+   break;
+  default:
+   resFromWash = false;
+   gotoScreen(SCR_MAIN, -1);
+   break;
  }
 }
 void drawUmax() {
@@ -1654,6 +1872,64 @@ void drawCal() {
  if (calStage == 0) { drawCalMenu((int)(animF % 100000)); return; }
  drawCalRun();
 }
+void resTick() {
+ if (!resBusy) return;
+ const uint32_t now = millis();
+ if (resAbort || bleStopPending || voltageLowLatch || ntcFaultShutdown ||
+     deadTripped || alarmOverLatch || injRmtFault) {
+  resComplete(false);
+  return;
+ }
+ if ((uint32_t)(now - resSessionAt) > RES_SESSION_TIMEOUT_MS ||
+     (uint32_t)(now - resChannelAt) > RES_CHANNEL_TIMEOUT_MS) {
+  resComplete(false);
+  return;
+ }
+
+ if (resPhase == RES_PHASE_DWELL) {
+  if (!resSampleAt || (uint32_t)(now - resSampleAt) >= RES_SAMPLE_INTERVAL_MS) {
+   resLiveTenths = adcToTenths(readResMv());
+   resSampleAt = now;
+   if (resLiveTenths < 10 && (uint32_t)(now - resChannelAt) > 60U) {
+    resTenths[resChannel] = resLiveTenths;
+    resStatus[resChannel] = RS_SHORT;
+    resAllOk = false;
+    if (!resAdvanceChannel()) resComplete(true);
+    dirty = true;
+    return;
+   }
+  }
+  if ((uint32_t)(now - resChannelAt) >= RES_DWELL_MS) {
+   digitalWrite(INJ_PINS[resChannel], LOW);
+   resPhase = RES_PHASE_FINAL;
+   resFinalAt = now;
+   resFinalCount = 0;
+   resFinalSum = 0;
+  }
+ } else if (resPhase == RES_PHASE_FINAL) {
+  if ((uint32_t)(now - resFinalAt) >= RES_FINAL_SAMPLE_INTERVAL_MS) {
+   resFinalSum += readResMv();
+   resFinalCount++;
+   resFinalAt = now;
+   if (resFinalCount >= 4) {
+    resTenths[resChannel] = adcToTenths(resFinalSum / 4U);
+    resStatus[resChannel] = classify(resTenths[resChannel]);
+    if (resStatus[resChannel] == RS_OK) resNewEnableMask |= (uint8_t)(1U << resChannel);
+    else resAllOk = false;
+    if (!resAdvanceChannel()) resComplete(true);
+    dirty = true;
+    return;
+   }
+  }
+ } else {
+  resComplete(false);
+  return;
+ }
+ if (!resUiAt || (uint32_t)(now - resUiAt) >= 100U) {
+  resUiAt = now;
+  dirty = true;
+ }
+}
 void renderCurrent() {
  if (passkeyActive()) { drawPasskey(); return; }
  switch (screen) {
@@ -1661,16 +1937,27 @@ void renderCurrent() {
   case SCR_SETTINGS: drawSettings();   break;
   case SCR_PARAM:    drawParam();      break;
   case SCR_CONFIRM:  drawConfirm();    break;
-  case SCR_RES:      drawResults();    break;
+  case SCR_RES:
+   if (resBusy) drawMeasuring(resChannel, resOrdinal, resCount, resLiveTenths, millis() - resChannelAt);
+   else drawResults();
+   break;
   case SCR_PAUSE:    drawPause();      break;
   case SCR_DONE:     drawDone();       break;
-  case SCR_UMAX:     drawUmax();       break;
+  case SCR_UMAX:
+   if (resBusy && resCurrentOwner() == RES_OWNER_UMAX)
+    drawMeasuring(resChannel, resOrdinal, resCount, resLiveTenths, millis() - resChannelAt);
+   else drawUmax();
+   break;
   case SCR_CAL:      drawCal();        break;
   case SCR_FACTORY:  drawFactory();    break;
   case SCR_PIN:      drawPin();        break;
   case SCR_QC:       drawQC();         break;
   case SCR_LEAKT:    drawLeakT();      break;
-  case SCR_COIL:     drawCoilProgress(); break;
+  case SCR_COIL:
+   if (resBusy && resCurrentOwner() == RES_OWNER_COIL)
+    drawMeasuring(resChannel, resOrdinal, resCount, resLiveTenths, millis() - resChannelAt);
+   else drawCoilProgress();
+   break;
   default: break;
  }
  if (screen != SCR_RUN) drawAlarmOverlay();
