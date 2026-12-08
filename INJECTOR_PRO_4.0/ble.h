@@ -1,4 +1,6 @@
 #pragma once
+#include <errno.h>
+#include <stdlib.h>
 // inj_ble.h : بلوتوث (Nordic UART) یا سریال؛ دستورهای کالیبراسیون از گوشی با رمز
 // ---- ورودی خط‌به‌خط (بلوتوث و سریال جدا از هم)، صف فرمان، ارسال بدون قفل‌کردن حلقه‌ی اصلی
 static volatile bool bleNeedAdv = false;
@@ -370,8 +372,18 @@ static bool isNum(const char *s) {
  for (; *s; s++) if (*s < '0' || *s > '9') return false;
  return true;
 }
+static bool parseLongStrict(const char *s, long &value) {
+ if (!isNum(s)) return false;
+ errno = 0;
+ char *end = nullptr;
+ long parsed = strtol(s, &end, 10);
+ if (errno == ERANGE || end == s || !end || *end != '\\0') return false;
+ value = parsed;
+ return true;
+}
 void bleCmd(char *line) {
  char *t[24];
+ long numericArgs[24] = {0};
  int n = 0; bool tooManyArgs = false;
  for (char *s = strtok(line, ","); s; s = strtok(NULL, ",")) {
   if (n < (int)(sizeof(t) / sizeof(t[0]))) t[n++] = s;
@@ -380,7 +392,6 @@ void bleCmd(char *line) {
  if (tooManyArgs) { bleSendf("ERR,ARG"); return; }
  if (!n) return;
  for (char *p = t[0]; *p; p++) *p = toupper(*p);
- auto L = [&](int i) -> long { return i < n ? atol(t[i]) : 0L; };
  const char *c = t[0];
  uint8_t who = cmdSrc;
  uint8_t need = cmdLevel(c);
@@ -394,15 +405,22 @@ void bleCmd(char *line) {
   if (!authOk(who, need)) { bleSendf(authLevel(who) ? "ERR,PERM" : "ERR,AUTH"); return; }
   authTouch(who);
  }
- {  // اعتبارسنجی عددی: غیر از فرمان‌هایی که آرگومان متنی دارند، همه‌ی آرگومان‌ها باید عدد باشند
-  static const char *const txt[] = {"AUTH", "PINSET", "PINCHG", "OPPIN", "START", "SET"};
-  bool isTxt = false;
-  for (size_t i = 0; i < sizeof(txt) / sizeof(txt[0]); i++) if (!strcmp(c, txt[i])) isTxt = true;
-  bool bad = false;
-  if (!isTxt) { for (int i = 1; i < n; i++) if (!isNum(t[i])) bad = true; }
-  else if (!strcmp(c, "SET") && n >= 3 && !isNum(t[2])) bad = true;
-  if (bad) { bleSendf("ERR,ARG"); return; }
+ {  // همه‌ی آرگومان‌های عددی پیش از هر اثر جانبی parse و overflow-check می‌شوند.
+  static const char *const textOnly[] = {"AUTH", "PINSET", "PINCHG", "OPPIN", "START"};
+  bool textCommand = false;
+  for (size_t i = 0; i < sizeof(textOnly) / sizeof(textOnly[0]); i++)
+   if (!strcmp(c, textOnly[i])) { textCommand = true; break; }
+
+  for (int i = 1; i < n; i++) {
+   if (!strcmp(c, "SET") && i == 1) continue; // نام پارامتر متنی است؛ مقدار در آرگومان بعدی عددی است.
+   if (textCommand) continue;
+   if (!parseLongStrict(t[i], numericArgs[i])) { bleSendf("ERR,ARG"); return; }
+  }
+  if (!strcmp(c, "SET") && n >= 3 && !parseLongStrict(t[2], numericArgs[2])) {
+   bleSendf("ERR,ARG"); return;
+  }
  }
+ auto L = [&](int i) -> long { return (i >= 0 && i < n) ? numericArgs[i] : 0L; };
  if (!strcmp(c, "PING")) bleSendf("PONG");
  else if (!strcmp(c, "HELLO")) bleSendf("HI,%s,%u,%u,%u,%u,%u", FW_VER, cfg.cyl, pinIsSet(AUTH_TECH) ? 1 : 0, authLevel(who), pinIsSet(AUTH_OP) ? 1 : 0, PROTO_VER);
  else if (!strcmp(c, "AUTH") && n >= 2) {
