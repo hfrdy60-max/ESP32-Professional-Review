@@ -5,6 +5,7 @@ bool  pumpCtl = true;                          // کنترل پمپ: true = بر
 float pumpLastDuty = 70.0f, pumpLastSaved = 70.0f;   // آخرین درصد کار پمپ (ثابت‌شده در حافظه)
 float leak5BarDuty = 15.0f;                          // duty مستقل برای رسیدن دستی به 5.00 bar
 bool leak5BarCalibrated = false;                     // تا تأیید اپراتور با گیج، تست نشتی 5bar مجاز نیست
+bool cfgSaveFault = false;                       // خطای ذخیره تنظیمات عادی NVS
 bool saveLeak5BarCalibration(float requestedDuty) {
  if (!isfinite(requestedDuty)) return false;
  const float value = constrain(requestedDuty, 0.0f, min(100.0f, cset.pctMax));
@@ -26,7 +27,10 @@ void pumpSaveLast() {
 }
 static void pumpSaveLastTick() {
  if (!pumpLastSavePending || !storageCanWriteNow()) return;
- prefs.begin("inj", false); prefs.putFloat("plast", pumpLastDuty); prefs.end();
+ if (!prefs.begin("inj", false)) { cfgSaveFault = true; return; }
+ size_t wrote = prefs.putFloat("plast", pumpLastDuty);
+ prefs.end();
+ if (wrote != sizeof(float)) { cfgSaveFault = true; return; }
  pumpLastSaved = pumpLastDuty;
  pumpLastSavePending = false;
 }
@@ -50,22 +54,25 @@ void loadCfg() {
  prefs.remove("stats");   // پاک کردن آمار/تاریخچه قدیمی از حافظه
  prefs.end();
 }
-void saveCfg() {
- prefs.begin("inj", false);
- prefs.putUChar("cyl", cfg.cyl);
- prefs.putUShort("time", cfg.timeSec);
- prefs.putUShort("mrpm", man.rpm);
- prefs.putUShort("mpulse", man.pulse);
- prefs.putUShort("mtime", man.timeSec);
- prefs.putUShort("utime", ultraSec);
- prefs.putUChar("sinj", sg.inj);
- prefs.putUShort("srpm", sg.rpm);
- prefs.putUShort("spulse", sg.pulse);
- prefs.putUShort("stime", sg.sec);
- prefs.putBool("pctl", pumpCtl);
+bool saveCfg() {
+ if (!prefs.begin("inj", false)) { cfgSaveFault = true; return false; }
+ bool ok = true;
+ ok = (prefs.putUChar("cyl", cfg.cyl) == sizeof(uint8_t)) && ok;
+ ok = (prefs.putUShort("time", cfg.timeSec) == sizeof(uint16_t)) && ok;
+ ok = (prefs.putUShort("mrpm", man.rpm) == sizeof(uint16_t)) && ok;
+ ok = (prefs.putUShort("mpulse", man.pulse) == sizeof(uint16_t)) && ok;
+ ok = (prefs.putUShort("mtime", man.timeSec) == sizeof(uint16_t)) && ok;
+ ok = (prefs.putUShort("utime", ultraSec) == sizeof(uint16_t)) && ok;
+ ok = (prefs.putUChar("sinj", sg.inj) == sizeof(uint8_t)) && ok;
+ ok = (prefs.putUShort("srpm", sg.rpm) == sizeof(uint16_t)) && ok;
+ ok = (prefs.putUShort("spulse", sg.pulse) == sizeof(uint16_t)) && ok;
+ ok = (prefs.putUShort("stime", sg.sec) == sizeof(uint16_t)) && ok;
+ ok = (prefs.putBool("pctl", pumpCtl) == sizeof(bool)) && ok;
  prefs.end();
+ cfgSaveFault = !ok;
+ return ok;
 }
-void saveAll() { saveCfg(); }
+bool saveAll() { return saveCfg(); }
 // ===================== ذخیره‌سازی کالیبراسیون (NVS) =====================
 // namespace جدا: فقط «تنظیمات کارخانه» آن را پاک می‌کند. رمز و حالت «کنترل پمپ» در namespace دیگر می‌مانند.
 const uint32_t CAL_MAGIC = 0x494E4A33UL;
