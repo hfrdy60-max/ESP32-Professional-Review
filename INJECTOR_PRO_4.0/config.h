@@ -229,7 +229,7 @@ void injStart();
 void injStop();
 void pumpHardOff();
 void pumpPrime();
-void saveCfg();
+bool saveCfg();
 bool linkUp();
 void bleCmd(char *line);
 void pumpSaveLast();
