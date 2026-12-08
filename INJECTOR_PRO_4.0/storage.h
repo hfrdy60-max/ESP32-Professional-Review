@@ -8,7 +8,7 @@ bool leak5BarCalibrated = false;                     // تا تأیید اپرا
 bool cfgSaveFault = false;                       // خطای ذخیره تنظیمات عادی NVS
 bool saveLeak5BarCalibration(float requestedDuty) {
  if (!isfinite(requestedDuty)) return false;
- const float value = constrain(requestedDuty, 0.0f, min(100.0f, cset.pctMax));
+ const float value = constrain(requestedDuty, 0.0f, 100.0f); // UI has already applied the configured pump ceiling.
  if (!prefs.begin("inj", false)) return false;
  // Invalidate first. If a later write fails, a partial calibration is not accepted.
  bool invalidated = (prefs.putBool("l5ok", false) == 1U);
