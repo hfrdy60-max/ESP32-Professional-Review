@@ -43,22 +43,40 @@ static void pumpSaveLastTick() {
  pumpLastRetryAt = 0;
 }
 void loadCfg() {
- prefs.begin("inj", false);
+ if (!prefs.begin("inj", false)) {
+  cfgSaveFault = true; // Keep the compile-time safe defaults; do not read through an unopened NVS handle.
+  pumpLastDuty = pumpLastSaved = 70.0f;
+  leak5BarDuty = 15.0f; leak5BarCalibrated = false;
+  return;
+ }
  cfg.cyl       = constrain(prefs.getUChar("cyl", 4), 1, 4);
  cfg.timeSec   = constrain(prefs.getUShort("time", 60), 10, 600);
  man.rpm       = constrain(prefs.getUShort("mrpm", 1500), 300, 6500);
  man.pulse     = constrain(prefs.getUShort("mpulse", 3000), 500, 20000);
  man.timeSec   = constrain(prefs.getUShort("mtime", 60), 10, 900);
  ultraSec      = constrain(prefs.getUShort("utime", 120), 10, 1800);
- sg.inj        = constrain(prefs.getUChar("sinj", 1), 1, 4);
+ sg.inj        = constrain(prefs.getUChar("sinj", 1), 1, cfg.cyl);
  sg.rpm        = constrain(prefs.getUShort("srpm", 1500), 300, 6500);
  sg.pulse      = constrain(prefs.getUShort("spulse", 3000), 500, 20000);
  sg.sec        = constrain(prefs.getUShort("stime", 60), 10, 900);
  pumpCtl       = prefs.getBool("pctl", true);
- pumpLastDuty  = constrain(prefs.getFloat("plast", 70.0f), 0.0f, 100.0f);
- pumpLastSaved = pumpLastDuty;
- leak5BarDuty = constrain(prefs.getFloat("l5pct", 15.0f), 0.0f, 100.0f);
- leak5BarCalibrated = prefs.getBool("l5ok", false);
+
+ float storedPumpDuty = prefs.getFloat("plast", 70.0f);
+ if (!isfinite(storedPumpDuty) || storedPumpDuty < 0.0f || storedPumpDuty > 100.0f) {
+  pumpLastDuty = pumpLastSaved = 70.0f;
+  cfgSaveFault = true;
+ } else pumpLastDuty = pumpLastSaved = storedPumpDuty;
+
+ float storedLeakDuty = prefs.getFloat("l5pct", 15.0f);
+ bool storedLeakValid = prefs.getBool("l5ok", false);
+ if (!isfinite(storedLeakDuty) || storedLeakDuty < 0.0f || storedLeakDuty > 100.0f) {
+  leak5BarDuty = 15.0f;
+  leak5BarCalibrated = false;
+  cfgSaveFault = true;
+ } else {
+  leak5BarDuty = storedLeakDuty;
+  leak5BarCalibrated = storedLeakValid;
+ }
  prefs.remove("stats");   // پاک کردن آمار/تاریخچه قدیمی از حافظه
  prefs.end();
 }
@@ -380,13 +398,32 @@ static void pinHash(const char *pin, const uint8_t *salt, uint8_t *out) {
  }
  for (int i = 0; i < 8; i++) out[i] = (uint8_t)(h >> (8 * i));
 }
+bool authStorageFault = false;
 static void authLoadOne(const char *key, AuthBlob &b) {
  memset(&b, 0, sizeof(b));
- secPrefs.begin("injsec", true);
- if (secPrefs.getBytesLength(key) == sizeof(b)) secPrefs.getBytes(key, &b, sizeof(b));
+ if (!secPrefs.begin("injsec", true)) {
+  // Fail closed: a storage error must never be mistaken for an unconfigured PIN.
+  b.set = 1;
+  authStorageFault = true;
+  return;
+ }
+ size_t storedLen = secPrefs.getBytesLength(key);
+ bool valid = false;
+ if (storedLen == sizeof(b)) {
+  valid = (secPrefs.getBytes(key, &b, sizeof(b)) == sizeof(b) && b.set <= 1);
+ }
  secPrefs.end();
+ if (storedLen != 0 && !valid) {
+  memset(&b, 0, sizeof(b));
+  b.set = 1; // Lock this access level instead of silently allowing first-time PIN setup.
+  authStorageFault = true;
+ }
 }
-void authLoad() { authLoadOne("auth", authB); authLoadOne("oper", authO); }
+void authLoad() {
+ authStorageFault = false;
+ authLoadOne("auth", authB);
+ authLoadOne("oper", authO);
+}
 bool pinIsSet(uint8_t lvl = AUTH_TECH) { return (lvl == AUTH_TECH ? authB : authO).set == 1; }
 bool pinValidFormat(const char *p, uint8_t minLen = 4) {
  size_t n = strlen(p);
