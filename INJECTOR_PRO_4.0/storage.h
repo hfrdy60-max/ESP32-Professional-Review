@@ -5,12 +5,18 @@ bool  pumpCtl = true;                          // کنترل پمپ: true = بر
 float pumpLastDuty = 70.0f, pumpLastSaved = 70.0f;   // آخرین درصد کار پمپ (ثابت‌شده در حافظه)
 float leak5BarDuty = 15.0f;                          // duty مستقل برای رسیدن دستی به 5.00 bar
 bool leak5BarCalibrated = false;                     // تا تأیید اپراتور با گیج، تست نشتی 5bar مجاز نیست
-void saveLeak5BarCalibration() {
- prefs.begin("inj", false);
- prefs.putFloat("l5pct", constrain(leak5BarDuty, 0.0f, 100.0f));
- prefs.putBool("l5ok", true);
+bool saveLeak5BarCalibration() {
+ const float value = constrain(leak5BarDuty, 0.0f, 100.0f);
+ if (!prefs.begin("inj", false)) return false;
+ // Invalidate first. If a later write fails, a partial calibration is not accepted.
+ bool invalidated = (prefs.putBool("l5ok", false) == 1U);
+ size_t pctWritten = invalidated ? prefs.putFloat("l5pct", value) : 0U;
+ bool validated = (pctWritten == sizeof(float)) && (prefs.putBool("l5ok", true) == 1U);
  prefs.end();
+ if (!validated) return false;
+ leak5BarDuty = value;
  leak5BarCalibrated = true;
+ return true;
 }
 static bool pumpLastSavePending = false;
 void pumpSaveLast() {
@@ -250,16 +256,26 @@ bool pinValidFormat(const char *p, uint8_t minLen = 4) {
 }
 bool pinStore(const char *pin, uint8_t lvl = AUTH_TECH) {
  if (!pinValidFormat(pin, lvl == AUTH_TECH ? PIN_MIN_TECH : PIN_MIN_OP)) return false;
- AuthBlob &b = (lvl == AUTH_TECH) ? authB : authO;
- b.set = 1;
- for (int i = 0; i < 8; i++) b.salt[i] = (uint8_t)(esp_random() & 0xFF);
- pinHash(pin, b.salt, b.hash);
- secPrefs.begin("injsec", false); secPrefs.putBytes(lvl == AUTH_TECH ? "auth" : "oper", &b, sizeof(b)); secPrefs.end();
+ AuthBlob candidate = {};
+ candidate.set = 1;
+ for (int i = 0; i < 8; i++) candidate.salt[i] = (uint8_t)(esp_random() & 0xFF);
+ pinHash(pin, candidate.salt, candidate.hash);
+ if (!secPrefs.begin("injsec", false)) return false;
+ size_t wrote = secPrefs.putBytes(lvl == AUTH_TECH ? "auth" : "oper", &candidate, sizeof(candidate));
+ secPrefs.end();
+ if (wrote != sizeof(candidate)) return false;
+ // Publish the new credential in RAM only after NVS confirms the full write.
+ (lvl == AUTH_TECH ? authB : authO) = candidate;
  return true;
 }
-void pinClearOp() {
- memset(&authO, 0, sizeof(authO));
- secPrefs.begin("injsec", false); secPrefs.putBytes("oper", &authO, sizeof(authO)); secPrefs.end();
+bool pinClearOp() {
+ AuthBlob cleared = {};
+ if (!secPrefs.begin("injsec", false)) return false;
+ size_t wrote = secPrefs.putBytes("oper", &cleared, sizeof(cleared));
+ secPrefs.end();
+ if (wrote != sizeof(cleared)) return false;
+ authO = cleared;
+ return true;
 }
 uint32_t pinLockLeftSec() { return (pinLockUntil && (int32_t)(pinLockUntil - millis()) > 0) ? (pinLockUntil - millis() + 999) / 1000 : 0; }
 // 0 = درست، 1 = اشتباه، 2 = قفل. lvlOut = سطح رمز مطابق (تکنسین اول بررسی می‌شود)
