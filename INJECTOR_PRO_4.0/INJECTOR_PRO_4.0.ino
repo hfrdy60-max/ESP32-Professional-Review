@@ -325,7 +325,8 @@ void loop() {
    else if (facArmed) {
     if (!facHold) facHold = millis();
     if ((uint32_t)(millis() - facHold) >= 2000U) {
-     calFactoryReset(); beep(2000, 80);
+     facMessageOk = calFactoryReset();
+     beep(facMessageOk ? 2000 : 600, facMessageOk ? 80 : 350);
      facMessageActive = true; facMessageAt = millis();
      facHold = 0; facArmed = false; dirty = true;
      break;
