@@ -5,8 +5,6 @@ These checks verify source-level invariants only. They are not substitutes for
 ESP32 hardware tests, oscilloscope measurements, ADC calibration, or load tests.
 """
 from pathlib import Path
-import re
-import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -113,6 +111,22 @@ need("h->magic == CAL_MAGIC" in storage and
 need("len > BLOB_PENDING_BYTES" in storage and
      "BLOB_PENDING_SLOTS = 4" in storage,
      "NVS pending-blob queue bounds are missing.")
+need("blobRetryAt" in storage and "now + 2000UL" in storage,
+     "Failed NVS blob writes must use delayed retry, not retry every loop.")
+need('if (!calPrefs.begin("injcal3", true)) return false;' in storage,
+     "NVS read path must reject namespace-open failure.")
+need("size_t wrote = secPrefs.putBytes" in storage and
+     "if (wrote != sizeof(candidate)) return false;" in storage,
+     "PIN changes must be committed to NVS before RAM state is updated.")
+need("bool pinClearOp()" in storage and
+     "if (wrote != sizeof(cleared)) return false;" in storage,
+     "PIN clearing must verify the NVS write.")
+need("bool saveLeak5BarCalibration(float requestedDuty)" in storage and
+     'prefs.putBool("l5ok", false)' in storage and
+     'prefs.putBool("l5ok", true)' in storage,
+     "Leak calibration must invalidate the old record before committing a new value.")
+need("if (!saveLeak5BarCalibration(pumpManualPct))" in ui,
+     "UI must stay in calibration when leak-calibration storage fails.")
 
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")
