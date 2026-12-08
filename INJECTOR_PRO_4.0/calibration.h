@@ -1,4 +1,9 @@
 #pragma once
+static void calSerialDebug(const char *s) {
+ if (!s) return;
+ size_t need = strlen(s) + 2U;
+ if (Serial.availableForWrite() >= (int)need) Serial.println(s);
+}
 // inj_calib.h : مدل مصرف، نقاط، PCHIP، جدول V/T، جلسه‌ی کالیبراسیون، تست افت فشار و چک سریع
 // ===================== مدل مصرف انژکتورها =====================
 // Q_total (cc/min) = تعداد انژکتور فعال × Qstatic × (پالس - deadtime(V)) ÷ پریود
@@ -344,7 +349,7 @@ static void calDbgRec(uint8_t rc) {
  char b[200];
  snprintf(b, sizeof(b), "[CAL] REC rc=%u %s | V=%.2f(ref %.2f) T=%.1f(ref %.1f) stab=%lus tStable=%d dir=%d pct=%.1f step=%u", rc, rc < 14 ? nm[rc] : "?", supplyV, cset.vref, tempC, cset.tref,
   (unsigned long)calStabSec(), tempStable() ? 1 : 0, (int)cs.lastDir, cs.pct, (unsigned)cs.idx);
- Serial.println(b);
+ calSerialDebug(b);
 }
 #endif
 // ثبت نقطه‌ی جاری. هر نقطه همان لحظه در NVS ذخیره می‌شود. force = تأیید هشدار «از بالا آمدی»
@@ -363,7 +368,7 @@ uint8_t calRecord(bool force) {
   if (!calAddPoint(q, cs.pct, v10, i, (uint8_t)__builtin_popcount(calEffMask(s)))) return RC_FULL;
   calSetDone(i, true); calRebuildTable(); calSavePts();
 #if CAL_DEBUG
-  { char b[80]; snprintf(b, sizeof(b), "[CAL] SAVED step %u -> q=%.1f pct=%.1f (points=%u)", (unsigned)i, q, cs.pct, (unsigned)calN); Serial.println(b); }
+  { char b[80]; snprintf(b, sizeof(b), "[CAL] SAVED step %u -> q=%.1f pct=%.1f (points=%u)", (unsigned)i, q, cs.pct, (unsigned)calN); calSerialDebug(b); }
 #endif
   pumpLastDuty = cs.pct; pumpSaveLast();
   bleSendf("CALSAVED,%u,%u,%u,%u", (unsigned)i, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f), (unsigned)v10);
