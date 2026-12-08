@@ -580,7 +580,7 @@ bool runResistanceMask(uint8_t mask) {
    g_loopBeatMs = millis(); // resistance dwell heartbeat
    feedLoopWDT();
    // سرویس سنسورها و ارتباط در طول dwell؛ STOP و خطاهای ایمنی بدون انتظار برای پایان کل تست پردازش می‌شوند.
-   pumpTick(); serialPoll(); bleProcess(); bleTick(); beepTick();
+   pumpTick(); serialPoll(); bleProcessUrgent(); bleTick(); beepTick();
    if (bleStopPending) resAbort = true;
    if (resAbort || voltageLowLatch || ntcFaultShutdown || deadTripped || alarmOverLatch || injRmtFault) { aborted = true; break; }
    liveT = adcToTenths(readResMv());
