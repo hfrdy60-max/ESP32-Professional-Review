@@ -560,6 +560,8 @@ bool runResistanceMask(uint8_t mask) {
   uint32_t lastMeasureDrawAt = 0;
   uint16_t liveT = 0;
   while ((uint32_t)(millis() - t0) < RES_DWELL_MS) {
+   g_loopBeatMs = millis(); // resistance dwell heartbeat
+   feedLoopWDT();
    // سرویس سنسورها و ارتباط در طول dwell؛ STOP و خطاهای ایمنی بدون انتظار برای پایان کل تست پردازش می‌شوند.
    pumpTick(); serialPoll(); bleProcess(); bleTick(); beepTick();
    if (bleStopPending) resAbort = true;
