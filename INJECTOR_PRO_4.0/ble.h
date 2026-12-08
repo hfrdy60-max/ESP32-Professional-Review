@@ -203,7 +203,7 @@ void bleSend(const char *s) {
  size_t reserve = telemetry ? 512U : 0U;
  // ارسال non-blocking؛ پیام یا کامل وارد صف می‌شود یا کامل رد می‌شود.
  if (n >= sizeof(txq) || txFree() < n + reserve) {
-  if (txDropped < 65535U) txDropped++;
+  if (txDropped < 65535U) txDropped = (uint16_t)(txDropped + 1U);
   return;
  }
  for (size_t i = 0; i < n; i++) { txq[txH] = s[i]; txH = (uint16_t)((txH + 1U) % sizeof(txq)); }
