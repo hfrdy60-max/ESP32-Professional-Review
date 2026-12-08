@@ -409,6 +409,9 @@ void pumpTick() {
  if (pumpCtl && pumpMode == PM_WORK && pumpCur > 0.0f) pumpLastDuty = constrain(pumpCur - (pumpOfsLock ? 0 : pumpOfs), 0.0f, 100.0f);
  float vs = voltOk ? supplyV : cset.vref;
  float duty = pumpCur / 100.0f * cset.vref / vs;               // جبران ولتاژ تغذیه
+ if (!isfinite(duty) || !isfinite(pumpCur) || !isfinite(vs) || vs <= 0.0f) {
+  pumpOor = true; pumpHardOff(); return;
+ }
  duty = constrain(duty, 0.0f, 1.0f);
  float cap = cset.pctMax / 100.0f;                              // سقف توان در سمت دستگاه
  if (duty > cap) duty = cap;
