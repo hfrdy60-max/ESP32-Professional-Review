@@ -174,10 +174,16 @@ static bool injRmtStopChannels() {
   feedLoopWDT();
   delay(1);
  }
+ // A callback may have re-armed its one-shot timer just before clearing the busy flag.
+ for (uint8_t i = 0; i < 4; i++) if (injPulseTimers[i]) (void)esp_timer_stop(injPulseTimers[i]);
 
  bool disableOk = true;
  for (uint8_t i = 0; i < 4; i++) {
   if (injRmtEnabled[i] && injRmtChan[i]) {
+   // Let the final already-submitted pulse finish before disabling the persistent channel.
+   if (rmt_tx_wait_all_done(injRmtChan[i], INJ_RMT_STOP_TIMEOUT_MS) != ESP_OK) {
+    injRmtFault = true; disableOk = false; continue;
+   }
    if (rmt_disable(injRmtChan[i]) == ESP_OK) injRmtEnabled[i] = false;
    else { injRmtFault = true; disableOk = false; }
   }
