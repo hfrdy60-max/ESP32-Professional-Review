@@ -1092,7 +1092,7 @@ void drawCalRun() {
  uint8_t cur = grid ? cs.gn + 1 : si + 1, tot = grid ? 3 : calNSteps;
  drawNum(xl, 0, cur); xl += numWidth(cur); drawSmall(xl + 1, 0, "/"); xl += 8; drawNum(xl, 0, tot); xl += numWidth(tot);
  if (!grid && calIsDone(si)) drawSmall(xl + 2, 0, "*");
- char ts[8], vs[8], sb[24];
+ char ts[8], vs[16], sb[24];
  if (tempOk) snprintf(ts, sizeof(ts), "%d", (int)lroundf(tempC)); else strcpy(ts, "--");
  if (voltOk) { int v10 = (int)lroundf(supplyV * 10.0f); snprintf(vs, sizeof(vs), "%d.%d", v10 / 10, v10 % 10); } else strcpy(vs, "--");
  snprintf(sb, sizeof(sb), "%sC %sV", ts, vs);
