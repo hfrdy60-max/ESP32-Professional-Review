@@ -165,7 +165,8 @@ uint32_t readResMv() {
  return (s[2] + s[3] + s[4] + s[5] + s[6]) / 5;
 }
 uint16_t usToTenthsMs(uint32_t us) { return (us + 50) / 100; }
-Adafruit_SSD1306 display(128, 64, &Wire, -1);
+Adafruit_SSD1306 display(128, 64, &Wire, -1, 800000UL, 400000UL);
+void displayFlushMeasured();
 struct Cfg {
  uint8_t  cyl     = 4;
  uint16_t timeSec = 60;
