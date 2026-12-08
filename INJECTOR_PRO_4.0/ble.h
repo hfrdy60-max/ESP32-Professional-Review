@@ -503,7 +503,7 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "PINSET")) { bleSendf("ERR,LOCAL"); }   // رمز تکنسین فقط روی خود دستگاه تعیین می‌شود (تنظیمات ← کالیبراسیون)
  else if (!strcmp(c, "PINCHG") && n >= 3) {   // تغییر رمز تکنسین (حداقل 6 رقم)
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   uint8_t lv = 0, r = pinTry(t[1], &lv);
   if (r == 2) bleSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
   else if (r != 0 || lv != AUTH_TECH) bleSendf("ERR,PIN");
@@ -511,12 +511,12 @@ void bleCmd(char *line) {
   else bleSendf(pinStore(t[2], AUTH_TECH) ? "OK" : "ERR,NVS");
  }
  else if (!strcmp(c, "OPPIN") && n >= 2) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (!pinValidFormat(t[1], PIN_MIN_OP)) bleSendf("ERR,FMT");
   else bleSendf(pinStore(t[1], AUTH_OP) ? "OK" : "ERR,NVS");
  }   // رمز اپراتور (4 تا 6 رقم)
  else if (!strcmp(c, "OPPINCLR")) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   bleSendf(pinClearOp() ? "OK" : "ERR,NVS");
  }
  else if (!strcmp(c, "LOGOUT")) { authClear(who); bleSendf("OK"); }
@@ -529,13 +529,13 @@ void bleCmd(char *line) {
    sg.inj, sg.rpm, sg.pulse, sg.sec, ultraSec, pumpCtl ? 1 : 0);
  }
  else if (!strcmp(c, "SET") && n >= 3) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   bleSendf(bleSetKey(t[1], L(2)) ? "OK" : "ERR,KEY");
  }
  else if (!strcmp(c, "START") && n >= 2) {
   if (alarmOverLatch) { bleSendf("ERR,HOT"); return; }
   for (char *p = t[1]; *p; p++) *p = toupper(*p);
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (!strcmp(t[1], "UMAX")) { bleSendf("OK"); umaxBegin(); }
   else if (!strcmp(t[1], "RES")) {
    resFromWash = false;
@@ -591,7 +591,7 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "TEL") && n >= 2) { telOn = atoi(t[1]) != 0; bleSendf("OK"); }
  else if (!strcmp(c, "PUMPCTL") && n >= 2) {
-  if (!calIdle()) bleSendf("ERR,BUSY");
+  if (!storageMutationAllowed()) bleSendf("ERR,BUSY");
   else {
    pumpCtl = L(1) != 0;
    if (saveCfg()) bleSendf("OK"); else bleSendf("ERR,NVS");
@@ -601,7 +601,7 @@ void bleCmd(char *line) {
  // ---------- تنظیمات کالیبراسیون
  else if (!strcmp(c, "GETCS")) sendCset();
  else if (!strcmp(c, "SETCS") && n >= 19) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   cset.qs = L(1) / 10.0f;
   for (int i = 0; i < 5; i++) cset.dead[i] = (uint16_t)constrain(L(2 + i), 0, 60000);
   cset.vref = L(7) / 10.0f; cset.tref = L(8) / 10.0f; cset.vk = L(9) / 1000.0f; cset.tmax = L(10) / 10.0f;
@@ -652,7 +652,7 @@ void bleCmd(char *line) {
   bleSendf("TBL_END,64,1");
  }
  else if (!strcmp(c, "PTADD") && n >= 3) {   // PTADD,q×100,pct×100[,v10[,bulk]]
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   float q = L(1) / 100.0f, p = L(2) / 100.0f;
   if (q < 0 || q > 5000 || p < 0 || p > 100) { bleSendf("ERR,RANGE"); return; }
   if (!calAddPoint(q, p, (uint8_t)(n >= 4 ? L(3) : 0), 255)) { bleSendf("ERR,FULL"); return; }
@@ -661,23 +661,23 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "PTSET") && n >= 4) {
   int i = (int)L(1);
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (i < 0 || i >= calN) { bleSendf("ERR,RANGE"); return; }
   calPts[i].q = L(2) / 100.0f; calPts[i].pct = constrain(L(3) / 100.0f, 0.0f, 100.0f); calPts[i].w = 1; calPts[i].step = 255;
   calCommitPoints(); bleSendf("OK");
  }
  else if (!strcmp(c, "PTDEL") && n >= 2) {
   int i = (int)L(1);
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (i < 0 || i >= calN) { bleSendf("ERR,RANGE"); return; }
   calDelPoint((uint8_t)i); calCommitPoints(); bleSendf("OK");
  }
  else if (!strcmp(c, "PTCLR")) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   calN = 0; memset(calDone, 0, sizeof(calDone)); calCommitPoints(); calSaveSteps(); bleSendf("OK");
  }
  else if (!strcmp(c, "CALFIN")) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   calNormalize(); calRebuildTable(); calSavePts(); calSaveSteps(); calSaveGrid(); bleSendf("OK");
  }
  // ---------- مرحله‌ها
@@ -686,19 +686,19 @@ void bleCmd(char *line) {
   bleSendf("STP_END,%u,%u", calNSteps, calCur);
  }
  else if (!strcmp(c, "STPSET") && n >= 5) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (calStepSet((uint8_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint8_t)L(4))) { calSaveSteps(); bleSendf("OK"); } else bleSendf("ERR,RANGE");
  }
  else if (!strcmp(c, "STPADD") && n >= 4) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (calStepAdd((uint16_t)L(1), (uint16_t)L(2), (uint8_t)L(3))) { if (!(n >= 5 && L(4))) calSaveSteps(); bleSendf("OK"); } else bleSendf("ERR,FULL");
  }
  else if (!strcmp(c, "STPDEL") && n >= 2) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (calStepDel((uint8_t)L(1))) { calSaveSteps(); calSavePts(); calRebuildTable(); bleSendf("OK"); } else bleSendf("ERR,RANGE");
  }
  else if (!strcmp(c, "STPGEN") && n >= 6) {   // STPGEN,pulseMin,pulseMax,rpmMin,rpmMax,تعداد گام
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (L(1) < 500 || L(2) > 20000 || L(1) >= L(2) || L(3) < 300 || L(4) > 6500 || L(3) > L(4) || L(5) < 2 || L(5) > CAL_MAXSTEPS - 1) { bleSendf("ERR,RANGE"); return; }
   calAutoGen((uint16_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint16_t)L(4), (uint8_t)L(5));
   for (uint8_t i = 0; i < calN; i++) calPts[i].step = 255;
@@ -712,19 +712,19 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "GRIDSET") && n >= 4) {
   int i = (int)L(1), j = (int)L(2);
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (i < 0 || i > 2 || j < 0 || j > 2 || L(3) < 500 || L(3) > 1500) { bleSendf("ERR,RANGE"); return; }
   grid.f[i][j] = L(3) / 1000.0f; grid.filled |= (uint16_t)(1 << (i * 3 + j)); calSaveGrid(); bleSendf("OK");
  }
  else if (!strcmp(c, "GRIDAX") && n >= 7) {
-  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   float v[3] = {L(1) / 10.0f, L(2) / 10.0f, L(3) / 10.0f}, tt[3] = {L(4) / 10.0f, L(5) / 10.0f, L(6) / 10.0f};
   if (!(v[0] < v[1] && v[1] < v[2] && tt[0] < tt[1] && tt[1] < tt[2]) || v[0] < 5 || v[2] > 20 || tt[0] < -20 || tt[2] > 100) { bleSendf("ERR,RANGE"); return; }
   for (int i = 0; i < 3; i++) { grid.vAx[i] = v[i]; grid.tAx[i] = tt[i]; }
   calSaveGrid(); bleSendf("OK");
  }
  else if (!strcmp(c, "CALFAC")) {   // تنظیمات کارخانه: فقط بعد از ورود با رمز
-  if (!calIdle()) bleSendf("ERR,BUSY");
+  if (!factoryResetAllowed()) bleSendf("ERR,BUSY");
   else bleSendf(calFactoryReset() ? "OK" : "ERR,NVS");
  }
  // ---------- تست افت فشار و چک سریع
