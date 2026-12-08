@@ -327,13 +327,36 @@ void calLoadAll() {
  calRebuildTable();
 }
 // تنظیمات کارخانه: کالیبراسیون پاک می‌شود؛ رمز و «کنترل پمپ» دست نمی‌خورد
-void calFactoryReset() {
- calPrefs.begin("injcal3", false); calPrefs.clear(); calPrefs.end();
- prefs.begin("inj", false); prefs.remove("l5pct"); prefs.remove("l5ok"); prefs.end();
- leak5BarDuty = 15.0f; leak5BarCalibrated = false;
- calDefaultSet(); calDefaultGrid(); calN = 0; memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
+bool calFactoryReset() {
+ // Never allow deferred pre-reset data to be written back after NVS clear.
+ memset(blobPending, 0, sizeof(blobPending));
+ blobRetryAt = 0;
+ blobSaveFault = false;
+ cfgSaveFault = false;
+
+ bool calClearOk = false;
+ if (calPrefs.begin("injcal3", false)) {
+  calClearOk = calPrefs.clear();
+  calPrefs.end();
+ } else blobSaveFault = true;
+
+ bool leakFlagOk = false;
+ if (prefs.begin("inj", false)) {
+  leakFlagOk = (prefs.putBool("l5ok", false) == sizeof(bool));
+  prefs.end();
+ } else cfgSaveFault = true;
+
+ // Runtime always returns to an empty, non-runnable calibration after reset.
+ leak5BarDuty = 15.0f;
+ leak5BarCalibrated = false;
+ calDefaultSet(); calDefaultGrid(); calN = 0;
+ memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
  calAutoGen(1500, 8000, 1000, 6000, 12);
  calRebuildTable();
+
+ if (!calClearOk) blobSaveFault = true;
+ if (!leakFlagOk) cfgSaveFault = true;
+ return calClearOk && leakFlagOk;
 }
 // ===================== رمز (PIN) با دو سطح دسترسی =====================
 // تکنسین: کالیبراسیون، تنظیمات، کارخانه، «کنترل پمپ» و تعیین رمز اپراتور (حداقل 6 رقم، فقط روی خود دستگاه تعیین می‌شود)
