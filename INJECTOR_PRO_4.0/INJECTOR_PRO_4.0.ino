@@ -12,6 +12,19 @@
 #include "ui.h"
 #include "ble.h"
 
+// Diagnostic counters: max loop time and OLED transfer time are reported periodically.
+static uint32_t g_loopMaxUs = 0;
+static uint32_t g_displayLastUs = 0, g_displayMaxUs = 0;
+static uint8_t g_lastDisplayFrame[1024];
+static bool g_displayFrameValid = false;
+void displayFlushMeasured() {
+ uint32_t t0 = micros();
+ display.display();
+ g_displayLastUs = micros() - t0;
+ if (g_displayLastUs > g_displayMaxUs) g_displayMaxUs = g_displayLastUs;
+ if (g_displayLastUs == 0) g_displayLastUs = 1;
+}
+
 bool displayReady = false;
 static void memoryDiagTick() {
 #if MEM_DEBUG
@@ -19,7 +32,7 @@ static void memoryDiagTick() {
  uint32_t now = millis();
  if (!serialLink && (uint32_t)(now - lastAt) >= 10000U) {
   lastAt = now;
-  if (Serial.availableForWrite() < 96) return; // لاگ منابع نباید loop را به‌خاطر UART متوقف کند.
+  if (Serial.availableForWrite() < 160) return; // لاگ منابع نباید loop را به‌خاطر UART متوقف کند.
   UBaseType_t stackWords = uxTaskGetStackHighWaterMark(NULL);
   Serial.printf("[MEM] free=%u min=%u largest=%u loop_stack_hw=%u words\n",
    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
