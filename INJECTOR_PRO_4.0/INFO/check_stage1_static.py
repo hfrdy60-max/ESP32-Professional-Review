@@ -80,12 +80,12 @@ need("txq[8192]" in ble and "ERR,TXDROP" in ble,
 need("resBusy" in ble and '"ERR,BUSY"' in ble,
      "Commands outside the safe allowlist must be rejected during resistance dwell.")
 set_handler = ble.split('else if (!strcmp(c, "SET")', 1)[1].split("else if", 1)[0]
-need("if (!calIdle())" in set_handler,
-     "BLE configuration updates must be blocked during active tests.")
+need("storageMutationAllowed()" in set_handler,
+     "BLE configuration updates must use the full device-idle gate.")
 for command in ('PINCHG', 'OPPIN', 'OPPINCLR'):
     section = ble.split('else if (!strcmp(c, "' + command + '")', 1)[1].split("else if", 1)[0]
-    need("if (!calIdle())" in section,
-         f"{command} NVS writes must be blocked during active tests.")
+    need("storageMutationAllowed()" in section,
+         f"{command} NVS writes must use the full device-idle gate.")
 
 # RMT must have a bounded stop path and fail-closed handling.
 need("INJ_RMT_STOP_TIMEOUT_MS = 100" in pump,
