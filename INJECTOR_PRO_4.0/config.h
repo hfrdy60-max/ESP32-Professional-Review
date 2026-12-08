@@ -96,16 +96,14 @@ struct CalSet {
   uint8_t  pad[2];
 };
 const uint8_t PIN_SDA = 21, PIN_SCL = 22;
-const uint8_t PIN_ENC_CLK = 18, PIN_ENC_DT = 19, PIN_ENC_SW = 23;
-const uint8_t PIN_BACK = 5, PIN_OK = 4;
+const uint8_t PIN_NEXT = 18, PIN_PREV = 19; // ناوبری منو: هر فشار یک خانه
+const uint8_t PIN_BACK = 5, PIN_OK = 4; // STOP/BACK و تأیید موجود
 const uint8_t INJ_PINS[4] = {25, 26, 27, 14};
 const uint8_t PIN_PUMP = 32, PIN_BUZ = 13, PIN_RAIL = 15, PIN_RES = 34;
 // پمپ: PWM روی گیت ماسفت (پین 32) | دکمه‌های فشار | NTC و ولتاژ تغذیه
 const uint8_t PIN_P_UP = 16, PIN_P_DN = 17;   // دکمه فشار + و - (به GND)
 const uint8_t PIN_VSENS = 33;   // تقسیم‌ولتاژ 39K/10K + خازن 100nF به GND
 const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
-const int ENC_DIR = 1;
-const int ENC_STEPS = 4;
 const uint32_t RES_DWELL_MS = 100; // پنجره‌ی اندازه‌گیری هر انژکتور
 const uint32_t RES_SAMPLE_INTERVAL_MS = 5;
 const uint32_t RES_FINAL_SAMPLE_INTERVAL_MS = 2;
