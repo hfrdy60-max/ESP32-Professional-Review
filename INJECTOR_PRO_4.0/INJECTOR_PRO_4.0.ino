@@ -276,7 +276,7 @@ void loop() {
    if (sig != lastSig && millis() - lastDraw >= 150) {
     drawRun(el, rpmShown, pulseShown, remain, leakPhase);
     drawAlarmOverlay();
-    display.display();
+    displayFlushMeasured();
     lastSig = sig; lastDraw = millis();
    }
    break;
@@ -334,7 +334,9 @@ void loop() {
   pumpMode = PM_OFF;
   digitalWrite(PIN_RAIL, RELAY_OFF);
  }
- if (millis() - lastAnim >= 60) {
+ uint32_t animIntervalMs = 60U;
+ if (screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_QC || screen == SCR_LEAKT) animIntervalMs = 100U;
+ if (millis() - lastAnim >= animIntervalMs) {
   lastAnim = millis();
   animF++;
   if (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_PARAM || screen == SCR_PIN ||
@@ -352,7 +354,7 @@ void loop() {
    flipDir = 0;
   } else {
    renderCurrent();
-   display.display();
+   displayFlushMeasured();
   }
   dirty = false;
  }

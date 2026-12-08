@@ -302,7 +302,7 @@ void flipAnimateTick() {
  flipAnimLastAt = millis();
  uint8_t *b = display.getBuffer();
  if (flipAnimFrame >= 3) {
-  memcpy(b, bufNew, 1024); display.display(); flipAnimActive = false; return;
+  memcpy(b, bufNew, 1024); displayFlushMeasured(); flipAnimActive = false; return;
  }
  int s = 40 * (flipAnimFrame + 1);
  for (int pg = 0; pg < 8; pg++) {
@@ -315,7 +315,7 @@ void flipAnimateTick() {
  }
  int edge = (flipAnimDir > 0) ? 128 - s : s;
  if (edge >= 0 && edge < 128) for (int pg = 0; pg < 8; pg++) b[pg * 128 + edge] = 0xFF;
- display.display(); flipAnimFrame++;
+ displayFlushMeasured(); flipAnimFrame++;
 }
 enum TestId : uint8_t { TST_FULL, TST_LEAK, TST_CLEAN, TST_MANUAL, TST_ULTRA, TST_SINGLE, TST_UMAX, TST_COUNT };
 const FaImg *testNames[TST_COUNT] = {
@@ -551,7 +551,7 @@ void drawMeasuring(uint8_t idx, uint8_t ord, uint8_t cnt, uint16_t tenths, uint3
  int w = (int)(100UL * ((uint32_t)ord * RES_DWELL_MS + part) / ((uint32_t)cnt * RES_DWELL_MS));
  display.drawRect(14, 46, 100, 10, WHITE);
  display.fillRect(14, 46, w, 10, WHITE);
- display.display();
+ displayFlushMeasured();
 }
 // تست مقاومت فقط روی انژکتورهای انتخاب‌شده با mask (بیت0 = انژکتور1)
 // تست مقاومت فقط روی انژکتورهای انتخاب‌شده با mask (بیت0 = انژکتور1)
@@ -693,7 +693,7 @@ void coilHealthRun() {
  if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || injRmtFault || coilTaskActive) { beep(600, 300); return; }
  resFromWash = false; coilCancelRequested = false;
  display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
- drawSmall(4, 25, "INITIAL RESISTANCE"); drawSmall(4, 52, "BACK = CANCEL"); display.display();
+ drawSmall(4, 25, "INITIAL RESISTANCE"); drawSmall(4, 52, "BACK = CANCEL"); displayFlushMeasured();
  if (!runResistanceMask(configuredMask)) { resFromWash = false; gotoScreen(SCR_MAIN, -1); return; }
  if (coilCancelRequested || bleStopPending || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { coilTaskFail(); return; }
  coilTaskMask = (uint8_t)(injEnMask & configuredMask);
@@ -1357,7 +1357,7 @@ void drawTestPrep() {
  uint32_t elapsed = min((uint32_t)(millis() - testPrepAt), total);
  display.drawRect(4, 54, 120, 7, WHITE);
  display.fillRect(5, 55, (int)(118UL * elapsed / total), 5, WHITE);
- display.display();
+ displayFlushMeasured();
 }
 bool testPrepTick(bool back) {
  if (!testPrepActive) return false;
@@ -1444,7 +1444,7 @@ void umaxBegin() {
  if (ENABLE_BLE && !bleConnected) {
   display.clearDisplay();
   drawFaCenter(UM_M_CONN, 24);
-  display.display();
+  displayFlushMeasured();
   beep(600, 200);
   dirty = true;
   return;
