@@ -96,6 +96,9 @@ need("rmt_tx_wait_all_done(channel, 0)" in pump,
      "RMT timer callback must not block waiting for a previous transaction.")
 need("injRmtReconfiguring" in pump and "injRmtFault" in pump,
      "RMT reconfiguration/fault guards are missing.")
+need("injPulseCallbacksActive" in pump and "injPulseCallbackBusy" not in pump and
+     "bool busy = (injPulseCallbacksActive != 0)" in pump,
+     "RMT shutdown must wait for all concurrent channel callbacks, not a shared boolean.")
 need("while (true)" in pump and "INJ_RMT_STOP_TIMEOUT_MS" in pump,
      "RMT wait loop must retain its explicit timeout.")
 need("digitalWrite(INJ_PINS[k], LOW)" in pump,
