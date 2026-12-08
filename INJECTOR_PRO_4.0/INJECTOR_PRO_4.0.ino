@@ -100,9 +100,8 @@ void setup() {
  pinMode(PIN_RAIL, OUTPUT);  digitalWrite(PIN_RAIL, RELAY_OFF);
  pinMode(PIN_BUZ, OUTPUT);   digitalWrite(PIN_BUZ, LOW);
  beepInit();
- pinMode(PIN_ENC_CLK, INPUT_PULLUP);
- pinMode(PIN_ENC_DT, INPUT_PULLUP);
- pinMode(PIN_ENC_SW, INPUT_PULLUP);
+ pinMode(PIN_NEXT, INPUT_PULLUP);
+ pinMode(PIN_PREV, INPUT_PULLUP);
  pinMode(PIN_BACK, INPUT_PULLUP);
  pinMode(PIN_OK, INPUT_PULLUP);
  pinMode(PIN_P_UP, INPUT_PULLUP);
@@ -119,9 +118,6 @@ void setup() {
  pumpInit();
  if (!injRmtInit()) Serial.println("RMT INIT FAILED: injector outputs will remain disabled");
  bleInit();
- encState = ((digitalRead(PIN_ENC_CLK) << 1) | digitalRead(PIN_ENC_DT)) & 0x03;
- attachInterrupt(digitalPinToInterrupt(PIN_ENC_CLK), encISR, CHANGE);
- attachInterrupt(digitalPinToInterrupt(PIN_ENC_DT),  encISR, CHANGE);
  if (displayReady) {
   for (uint8_t f = 0; f < 16; f++) {
    display.clearDisplay(); drawInjV(34, f); drawInjV(94, f + 3); display.display();
@@ -162,10 +158,11 @@ void loop() {
  calSafetyTick(ENABLE_BLE && bleConnected);
  lkTick();
  alarmBeepTick();
- int  d       = encDelta();
- bool encPress = btnPressed(btnEnc);
- bool okBtn    = btnPressed(btnOk) || blePressOK;
- bool ok       = encPress || okBtn;
+ bool nextStep = btnPressed(btnNext);
+ bool prevStep = btnPressed(btnPrev);
+ int d = (nextStep ? 1 : 0) - (prevStep ? 1 : 0);
+ bool okBtn = btnPressed(btnOk) || blePressOK;
+ bool ok = okBtn;
  bool back     = btnPressed(btnBack) || blePressBack;
  blePressOK = false; blePressBack = false;
  if (ok || back || d) authTouch(0);
@@ -306,8 +303,8 @@ void loop() {
    break;
   case SCR_CAL:
    if (calStage == 0) calMenuLoop(d, ok, back);
-   else if (calStage == 2) leakCalLoop(d, encPress, okBtn, back);
-   else calRunLoop(d, encPress, okBtn, back);
+   else if (calStage == 2) leakCalLoop(d, okBtn, back);
+   else calRunLoop(d, okBtn, back);
    break;
   case SCR_QC:
    qcLoop(d, ok, back);
@@ -325,7 +322,7 @@ void loop() {
     }
     break;
    }
-   bool held = btnOk.state || btnEnc.state;
+   bool held = btnOk.state;
    if (!held) { facArmed = true; facHold = 0; }
    else if (facArmed) {
     if (!facHold) facHold = millis();
