@@ -21,7 +21,7 @@ volatile bool g_loopWatchdogTrip = false;
 #define ENABLE_BLE 1   // Wokwi = 0 (دستورها از طریق سریال)  |  دستگاه واقعی = 1 (بلوتوث برای کالیبراسیون از گوشی)
 #define CAL_DEBUG 1    // 1 = دلیل رد‌شدن ثبت نقطه و وضعیت کالیبراسیون را در Serial Monitor چاپ می‌کند
 #define CAL_STRICT 1   // Firmware برد واقعی: ثبت نقطه فقط با سنسورهای سالم، پنجره ولتاژ/دما، پایداری دما و حداقل ۳۰ ثانیه تثبیت مجاز است.
-#define MEM_DEBUG 1   // گزارش دوره‌ای Heap و Stack برای ممیزی منابع
+#define INJ_MEM_DEBUG 1   // گزارش دوره‌ای Heap و Stack برای ممیزی منابع
 #define SIM_ANALOG 0   // حالت پیش‌فرض سخت‌افزار واقعی ESP32-WROOM؛ برای Wokwi دستی 1 شود
 #if ENABLE_BLE
 #include <BLEDevice.h>
