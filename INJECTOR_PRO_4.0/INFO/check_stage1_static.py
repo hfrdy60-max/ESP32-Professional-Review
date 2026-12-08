@@ -142,6 +142,14 @@ need("if (!saveLeak5BarCalibration(pumpManualPct))" in ui,
      "UI must stay in calibration when leak-calibration storage fails.")
 need("cfgSaveFault=%u blobSaveFault=%u" in main,
      "Periodic diagnostics must expose NVS persistence faults.")
+need("bool calSettingsValid = true" in storage and
+     "if (!calSettingsValid) return false;" in cal,
+     "Invalid persisted calibration settings must block main operation.")
+need("calGridDataValid" in storage and "pointsValid" in storage and
+     "stepsValid" in storage and "blobLastReadCorrupt" in storage,
+     "Calibration blob recovery must validate semantic data, not only CRC.")
+need("bool saveCfg()" in storage and "cfgSaveFault = !ok" in storage,
+     "Configuration writes must check and expose NVS write results.")
 
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")
