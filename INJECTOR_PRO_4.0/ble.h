@@ -377,7 +377,7 @@ static bool parseLongStrict(const char *s, long &value) {
  errno = 0;
  char *end = nullptr;
  long parsed = strtol(s, &end, 10);
- if (errno == ERANGE || end == s || !end || *end != '\\0') return false;
+ if (errno == ERANGE || end == s || !end || *end != '\0') return false;
  value = parsed;
  return true;
 }
