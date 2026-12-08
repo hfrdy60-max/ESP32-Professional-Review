@@ -17,6 +17,27 @@ static bool bleAuthedOnce = false;
 static bool bleProcessing = false;
 
 static uint32_t bleConnAt = 0;
+
+// Remove stale commands from a disconnected BLE client. Keep STOP so a stop
+// received immediately before link loss is never discarded.
+static void bleDropQueuedSourceExceptStop(uint8_t source) {
+ portENTER_CRITICAL(&bleMux);
+ uint8_t readAt = bleQT, writeAt = bleQT;
+ while (readAt != bleQH) {
+  LineQ &entry = bleQ[readAt];
+  uint8_t nextAt = (uint8_t)((readAt + 1U) % 16U);
+  if (entry.src != source || !strcmp(entry.s, "STOP")) {
+   if (writeAt != readAt) {
+    strcpy(bleQ[writeAt].s, entry.s);
+    bleQ[writeAt].src = entry.src;
+   }
+   writeAt = (uint8_t)((writeAt + 1U) % 16U);
+  }
+  readAt = nextAt;
+ }
+ bleQH = writeAt;
+ portEXIT_CRITICAL(&bleMux);
+}
 static void bleFeedSrc(uint8_t src, char c) {
  LineBuf &b = lbuf[src];
  if (c == '\n' || c == '\r') {
@@ -62,8 +83,12 @@ class BleSrvCb : public BLEServerCallbacks {
  void onDisconnect(BLEServer *) override {
   bleConnected = false; bleNeedAdv = true; bleDiscAt = millis();
   bleDisconnectAt = millis(); bleDisconnectGraceActive = true; bleLostEvent = true;
-  authClear(AUTH_BLE); stOn = false;
+  authClear(AUTH_BLE); bleAuthedOnce = false; stOn = false;
+  // Do not let buffered AUTH/START/configuration commands from the old peer
+  // execute after a new phone connects. An already-received STOP is retained.
+  bleDropQueuedSourceExceptStop(AUTH_BLE);
   lbuf[AUTH_BLE].len = 0; lbuf[AUTH_BLE].over = false; blePassKey = 0;
+  blePressOK = false; blePressBack = false;
  }
 };
 class BleRxCb : public BLECharacteristicCallbacks {
@@ -367,6 +392,65 @@ static bool parseLongStrict(const char *s, long &value) {
  value = parsed;
  return true;
 }
+static bool cmdNumericRangesValid(const char *c, int n, const long a[24]) {
+#define ARG_IN(i, lo, hi) (a[(i)] >= (long)(lo) && a[(i)] <= (long)(hi))
+ if (!strcmp(c, "WATCH") || !strcmp(c, "TEL") || !strcmp(c, "PUMPCTL"))
+  return ARG_IN(1, 0, 1);
+ if (!strcmp(c, "DIRTY")) return ARG_IN(1, 0, 15);
+ if (!strcmp(c, "PUMPOFS")) return ARG_IN(1, -(int)PUMP_OFS_MAX, (int)PUMP_OFS_MAX);
+ if (!strcmp(c, "LIVE")) return ARG_IN(1, 300, 6500) && ARG_IN(2, 500, 20000);
+ if (!strcmp(c, "VCAL")) return ARG_IN(1, 500, 2000);
+ if (!strcmp(c, "CALSTART"))
+  return n < 2 || (a[1] >= 0 && a[1] < (long)calNSteps);
+ if (!strcmp(c, "CALGRID")) return ARG_IN(1, 0, 2) && ARG_IN(2, 0, 2);
+ if (!strcmp(c, "CALGOTO")) return a[1] >= 0 && a[1] < (long)calNSteps;
+ if (!strcmp(c, "CALPCT")) return ARG_IN(1, 0, 1000);
+ if (!strcmp(c, "CALADJ")) return ARG_IN(1, -1000, 1000);
+ if (!strcmp(c, "CALREC")) return n < 2 || ARG_IN(1, 0, 1);
+ if (!strcmp(c, "SETCS")) {
+  if (!ARG_IN(1, 100, 20000)) return false; // Qstatic ×10: 10..2000 cc/min
+  for (int i = 2; i <= 6; i++) if (!ARG_IN(i, 100, 5000)) return false;
+  return ARG_IN(7, 60, 180) && ARG_IN(8, -100, 800) &&
+         ARG_IN(9, 500, 2000) && ARG_IN(10, 300, 900) &&
+         ARG_IN(11, 200, 1000) && ARG_IN(12, 0, 500) &&
+         ARG_IN(13, 10, 600) && ARG_IN(14, 10, 1000) &&
+         ARG_IN(15, 1, 500) && ARG_IN(16, 1, 500) &&
+         ARG_IN(17, 0, 1) && ARG_IN(18, 0, CAL_MAXSTEPS - 1);
+ }
+ if (!strcmp(c, "PTADD")) {
+  if (!ARG_IN(1, 0, 500000) || !ARG_IN(2, 0, 10000)) return false;
+  if (n >= 4 && !ARG_IN(3, 0, 255)) return false;
+  return n < 5 || ARG_IN(4, 0, 1);
+ }
+ if (!strcmp(c, "PTSET"))
+  return ARG_IN(1, 0, CAL_MAXPTS - 1) && a[1] < (long)calN &&
+         ARG_IN(2, 0, 500000) && ARG_IN(3, 0, 10000);
+ if (!strcmp(c, "PTDEL"))
+  return ARG_IN(1, 0, CAL_MAXPTS - 1) && a[1] < (long)calN;
+ if (!strcmp(c, "STPSET"))
+  return ARG_IN(1, 1, CAL_MAXSTEPS - 1) && a[1] < (long)calNSteps &&
+         ARG_IN(2, 300, 6500) && ARG_IN(3, 500, 20000) && ARG_IN(4, 0, 15);
+ if (!strcmp(c, "STPADD"))
+  return ARG_IN(1, 300, 6500) && ARG_IN(2, 500, 20000) &&
+         ARG_IN(3, 0, 15) && (n < 5 || ARG_IN(4, 0, 1));
+ if (!strcmp(c, "STPDEL"))
+  return ARG_IN(1, 1, CAL_MAXSTEPS - 1) && a[1] < (long)calNSteps;
+ if (!strcmp(c, "STPGEN"))
+  return ARG_IN(1, 500, 20000) && ARG_IN(2, 501, 20000) && a[1] < a[2] &&
+         ARG_IN(3, 300, 6500) && ARG_IN(4, 300, 6500) && a[3] <= a[4] &&
+         ARG_IN(5, 2, CAL_MAXSTEPS - 1);
+ if (!strcmp(c, "GRIDSET"))
+  return ARG_IN(1, 0, 2) && ARG_IN(2, 0, 2) && ARG_IN(3, 500, 1500);
+ if (!strcmp(c, "GRIDAX"))
+  return ARG_IN(1, 50, 200) && ARG_IN(2, 50, 200) && ARG_IN(3, 50, 200) &&
+         a[1] < a[2] && a[2] < a[3] &&
+         ARG_IN(4, -200, 1000) && ARG_IN(5, -200, 1000) && ARG_IN(6, -200, 1000) &&
+         a[4] < a[5] && a[5] < a[6];
+ if (!strcmp(c, "LEAKP1") || !strcmp(c, "LEAKP2") || !strcmp(c, "QCP"))
+  return ARG_IN(1, 0, 1000);
+#undef ARG_IN
+ return true;
+}
 void bleCmd(char *line) {
  char *t[24];
  long numericArgs[24] = {0};
@@ -407,6 +491,7 @@ void bleCmd(char *line) {
    bleSendf("ERR,ARG"); return;
   }
  }
+ if (!cmdNumericRangesValid(c, n, numericArgs)) { bleSendf("ERR,RANGE"); return; }
  auto L = [&](int i) -> long { return (i >= 0 && i < n) ? numericArgs[i] : 0L; };
  if (!strcmp(c, "PING")) bleSendf("PONG");
  else if (!strcmp(c, "HELLO")) bleSendf("HI,%s,%u,%u,%u,%u,%u", FW_VER, cfg.cyl, pinIsSet(AUTH_TECH) ? 1 : 0, authLevel(who), pinIsSet(AUTH_OP) ? 1 : 0, PROTO_VER);
