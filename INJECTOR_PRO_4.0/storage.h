@@ -88,6 +88,7 @@ static const uint16_t BLOB_PENDING_BYTES = 1536;
 struct PendingBlob { bool used; char key[16]; uint16_t len; uint8_t data[BLOB_PENDING_BYTES]; };
 static PendingBlob blobPending[BLOB_PENDING_SLOTS] = {};
 static bool blobSaveFault = false;
+static uint32_t blobRetryAt = 0;
 static void blobPut(const char *key, const void *data, uint16_t len) {
  if (!key || !data || strlen(key) >= sizeof(blobPending[0].key) || len > BLOB_PENDING_BYTES) {
   blobSaveFault = true; return;
@@ -103,7 +104,9 @@ static void blobPut(const char *key, const void *data, uint16_t len) {
  p.len = len; memcpy(p.data, data, len); p.used = true;
 }
 static void blobFlushTick() {
+ uint32_t now = millis();
  if (!storageCanWriteNow()) return;
+ if (blobRetryAt && (int32_t)(now - blobRetryAt) < 0) return;
  for (uint8_t i = 0; i < BLOB_PENDING_SLOTS; i++) {
   PendingBlob &p = blobPending[i];
   if (!p.used) continue;
@@ -111,16 +114,25 @@ static void blobFlushTick() {
   BlobHdr *h = (BlobHdr *)blobScratch;
   h->magic = CAL_MAGIC; h->len = p.len; h->crc = crc16(p.data, p.len);
   memcpy(blobScratch + sizeof(BlobHdr), p.data, p.len);
-  calPrefs.begin("injcal3", false);
+  if (!calPrefs.begin("injcal3", false)) {
+   blobSaveFault = true;
+   blobRetryAt = now + 2000UL;
+   return;
+  }
   size_t wrote = calPrefs.putBytes(p.key, blobScratch, total);
   calPrefs.end();
-  if (wrote == total) p.used = false;
-  else blobSaveFault = true;
+  if (wrote == total) {
+   p.used = false;
+   blobRetryAt = now + 50UL; // spread flash writes instead of running them back-to-back
+  } else {
+   blobSaveFault = true;
+   blobRetryAt = now + 2000UL; // avoid retrying a failed NVS write on every loop pass
+  }
   return; // at most one flash write per idle loop pass
  }
 }
 static bool blobGet(const char *key, void *data, uint16_t len) {
- calPrefs.begin("injcal3", true);
+ if (!calPrefs.begin("injcal3", true)) return false;
  size_t n = calPrefs.getBytesLength(key);
  bool ok = false;
  if (data && n == sizeof(BlobHdr) + (size_t)len && n <= sizeof(blobScratch)) {
