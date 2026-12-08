@@ -1776,7 +1776,7 @@ void resTick() {
    }
   }
   if ((uint32_t)(now - resChannelAt) >= RES_DWELL_MS) {
-   digitalWrite(INJ_PINS[resChannel], LOW);
+   // خروجی اندازه‌گیری تا پایان 4 نمونه‌ی نهایی HIGH می‌ماند؛ همان ترتیب الگوریتم قبلی حفظ می‌شود.
    resPhase = RES_PHASE_FINAL;
    resFinalAt = now;
    resFinalCount = 0;
@@ -1788,6 +1788,7 @@ void resTick() {
    resFinalCount++;
    resFinalAt = now;
    if (resFinalCount >= 4) {
+    digitalWrite(INJ_PINS[resChannel], LOW);
     resTenths[resChannel] = adcToTenths(resFinalSum / 4U);
     resStatus[resChannel] = classify(resTenths[resChannel]);
     if (resStatus[resChannel] == RS_OK) resNewEnableMask |= (uint8_t)(1U << resChannel);
