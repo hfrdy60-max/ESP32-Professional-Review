@@ -285,8 +285,16 @@ void injRmtUpdate() {
 }
 
 void injStart() {
+ // Fail closed: never energize the rail or pump when the RMT engine is unavailable/faulted.
+ if (!injRmtCoreReady || injRmtFault) {
+  g_run = false; injStartPending = false;
+  injRmtFault = true;
+  pumpHardOff();
+  digitalWrite(PIN_RAIL, RELAY_OFF);
+  return;
+ }
  digitalWrite(PIN_RAIL, RELAY_ON);
- g_run = false; injRmtReconfiguring = true; injRmtFault = false;
+ g_run = false; injRmtReconfiguring = true;
  injStartAt = millis(); injStartPending = true; // فرصت 40ms رله بدون متوقف‌کردن loop
 }
 
@@ -475,6 +483,7 @@ void pumpTick() {
 // تا وقتی دما بالاست هیچ تستی شروع نمی‌شود
 bool alarmAckOver() { return !alarmOverLatch; }
 bool startBlocked() {
+ if (!injRmtCoreReady || injRmtFault) { beep(600, 300); return true; }
  if (!pumpPwmReady) { beep(600, 300); return true; }
  if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown) { beep(600, 300); return true; }
  if (!calibrationValid()) { Serial.println("START BLOCKED: valid pump calibration required"); beep(600, 300); return true; }
