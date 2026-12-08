@@ -142,6 +142,17 @@ need("if (!saveLeak5BarCalibration(pumpManualPct))" in ui,
      "UI must stay in calibration when leak-calibration storage fails.")
 need("cfgSaveFault=%u blobSaveFault=%u" in main,
      "Periodic diagnostics must expose NVS persistence faults.")
+factory = storage.split("bool calFactoryReset()", 1)[1].split("// ===================== رمز", 1)[0]
+need("memset(blobPending, 0, sizeof(blobPending))" in factory and
+     factory.index("memset(blobPending, 0, sizeof(blobPending))") < factory.index('calPrefs.begin("injcal3", false)'),
+     "Factory reset must discard deferred calibration writes before clearing NVS.")
+need("bool calFactoryReset()" in storage and "return calClearOk && leakFlagOk;" in factory,
+     "Factory reset must verify both NVS namespaces and return its result.")
+need("facMessageOk = calFactoryReset()" in main and
+     "facMessageOk ? NB_CLRD : NB_CLRQ" in ui,
+     "Local UI must distinguish successful factory reset from NVS failure.")
+need('bleSendf(calFactoryReset() ? "OK" : "ERR,NVS")' in ble,
+     "BLE factory reset must not report success if NVS clear fails.")
 need("bool calSettingsValid = true" in storage and
      "if (!calSettingsValid) return false;" in cal,
      "Invalid persisted calibration settings must block main operation.")
