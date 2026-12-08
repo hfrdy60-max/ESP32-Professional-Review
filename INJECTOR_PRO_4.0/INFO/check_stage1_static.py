@@ -161,6 +161,18 @@ need("calGridDataValid" in storage and "pointsValid" in storage and
      "Calibration blob recovery must validate semantic data, not only CRC.")
 need("bool saveCfg()" in storage and "cfgSaveFault = !ok" in storage,
      "Configuration writes must check and expose NVS write results.")
+load_cfg = storage.split("void loadCfg()", 1)[1].split("bool saveCfg()", 1)[0]
+need('if (!prefs.begin("inj", false))' in load_cfg and
+     "isfinite(storedPumpDuty)" in load_cfg and
+     "isfinite(storedLeakDuty)" in load_cfg,
+     "Boot must reject unavailable NVS and invalid persisted pump/leak duties.")
+auth_load = storage.split("static void authLoadOne", 1)[1].split("void authLoad()", 1)[0]
+need('if (!secPrefs.begin("injsec", true))' in auth_load and
+     "b.set = 1" in auth_load and "storedLen != 0 && !valid" in auth_load,
+     "Corrupt PIN records must fail closed, not permit first-time PIN setup.")
+need("bool authStorageFault = false" in storage and
+     "authStorageFault=%u" in main,
+     "PIN storage faults must be visible in device diagnostics.")
 
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")
