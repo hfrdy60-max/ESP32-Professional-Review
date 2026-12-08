@@ -79,10 +79,19 @@ need("txq[8192]" in ble and "ERR,TXDROP" in ble,
      "BLE TX queue/drop reporting contract is missing.")
 need("resBusy" in ble and '"ERR,BUSY"' in ble,
      "Commands outside the safe allowlist must be rejected during resistance dwell.")
+set_handler = ble.split('else if (!strcmp(c, "SET")', 1)[1].split("else if", 1)[0]
+need("if (!calIdle())" in set_handler,
+     "BLE configuration updates must be blocked during active tests.")
+for command in ('PINCHG', 'OPPIN', 'OPPINCLR'):
+    section = ble.split('else if (!strcmp(c, "' + command + '")', 1)[1].split("else if", 1)[0]
+    need("if (!calIdle())" in section,
+         f"{command} NVS writes must be blocked during active tests.")
 
 # RMT must have a bounded stop path and fail-closed handling.
 need("INJ_RMT_STOP_TIMEOUT_MS = 100" in pump,
      "RMT stop timeout must remain bounded at 100 ms.")
+need("remainingMs = elapsed >= INJ_RMT_STOP_TIMEOUT_MS" in pump,
+     "All RMT channels must share one global stop deadline.")
 need("rmt_tx_wait_all_done(channel, 0)" in pump,
      "RMT timer callback must not block waiting for a previous transaction.")
 need("injRmtReconfiguring" in pump and "injRmtFault" in pump,
@@ -115,6 +124,10 @@ need("blobRetryAt" in storage and "now + 2000UL" in storage,
      "Failed NVS blob writes must use delayed retry, not retry every loop.")
 need('if (!calPrefs.begin("injcal3", true)) return false;' in storage,
      "NVS read path must reject namespace-open failure.")
+need("bool saveCfg()" in storage and "cfgSaveFault = !ok" in storage,
+     "Operating settings must report NVS write failures.")
+need("pumpLastRetryAt" in storage and "now + 2000UL" in storage,
+     "Failed last-pump-setting writes must use delayed retry.")
 need("size_t wrote = secPrefs.putBytes" in storage and
      "if (wrote != sizeof(candidate)) return false;" in storage,
      "PIN changes must be committed to NVS before RAM state is updated.")
@@ -127,6 +140,8 @@ need("bool saveLeak5BarCalibration(float requestedDuty)" in storage and
      "Leak calibration must invalidate the old record before committing a new value.")
 need("if (!saveLeak5BarCalibration(pumpManualPct))" in ui,
      "UI must stay in calibration when leak-calibration storage fails.")
+need("cfgSaveFault=%u blobSaveFault=%u" in main,
+     "Periodic diagnostics must expose NVS persistence faults.")
 
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")
