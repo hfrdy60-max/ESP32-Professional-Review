@@ -212,13 +212,14 @@ void emergencyStop() {
  // قطع پمپ و ریل پیش از انتظار احتمالی RMT؛ مسیر توقف پمپ به Timeout انژکتورها وابسته نمی‌ماند.
  pumpHardOff();
  digitalWrite(PIN_RAIL, RELAY_OFF);
+ resAbort = true;
  injStop();
  injOn = false;
  pumpOfsLock = false;
  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE;
 
  beep(900, 200);
- if (calSessActive()) calSessStop();
+ if (calSessActive() || calSessPending()) calSessStop();
  if (screen == SCR_CAL && calStage == 2) leakCalCancel();
  else if (screen == SCR_UMAX) umaxEnd(false);
  else if (screen == SCR_QC) qcEnd();
@@ -338,7 +339,7 @@ static bool bleSetKey(const char *k, long v) {
  dirty = true;
  return true;
 }
-static bool calIdle() { return idleScr() || (screen == SCR_CAL && calStage == 0); }
+static bool calIdle() { return !calSessPending() && (idleScr() || (screen == SCR_CAL && calStage == 0)); }
 // ---- وضعیت زنده برای گوشی (هر 500 میلی‌ثانیه، بعد از WATCH,1)
 static void sendStatus() {
  uint8_t lvlNow = authLevel(AUTH_BLE); if (!lvlNow) lvlNow = authLevel(AUTH_SER);
@@ -455,8 +456,9 @@ void bleCmd(char *line) {
   if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
   if (!strcmp(t[1], "UMAX")) { bleSendf("OK"); umaxBegin(); }
   else if (!strcmp(t[1], "RES")) {
-   bleSendf("OK");
-   if (runResistance()) { resFromWash = false; gotoScreen(SCR_RES, 1); } else gotoScreen(SCR_MAIN, -1);
+   resFromWash = false;
+   if (resStart(0x0F, RES_OWNER_MENU)) bleSendf("OK");
+   else bleSendf("ERR,BUSY");
   } else {
    int8_t tt = testByName(t[1]);
    if (tt < 0) { bleSendf("ERR,TEST"); return; }
@@ -474,9 +476,12 @@ void bleCmd(char *line) {
   if (screen == SCR_COIL) coilCancelRequested = true;
   resAbort = true;
   if (screen == SCR_CAL && calStage == 2) leakCalCancel();
-  else if (screen == SCR_RES) { resFromWash = false; gotoScreen(SCR_MAIN, -1); }
+  else if (calSessPending() || (screen == SCR_CAL && calSessActive())) calSessStop();
+  else if (screen == SCR_RES) {
+   resFromWash = false;
+   if (!resBusy) gotoScreen(SCR_MAIN, -1); // در حال اندازه‌گیری، نتیجه‌ی لغو را resTick تحویل می‌دهد.
+  }
   else if (screen == SCR_UMAX) umaxEnd(false);
-  else if (screen == SCR_CAL && calSessActive()) calSessStop();
   else if (screen == SCR_QC) qcEnd();
   else if (screen == SCR_LEAKT) lkEnd();
   else if (screen == SCR_RUN) finishTest(false, testPrepActive ? 0 : millis() - testStart);
@@ -534,7 +539,7 @@ void bleCmd(char *line) {
   if (calSessActive()) calSessStop();
   bleSendf(calSessBegin(CM_GRID, 0, (uint8_t)L(1), (uint8_t)L(2), 1) ? "OK" : "ERR,NA");
  }
- else if (!strcmp(c, "CALSTOP")) { if (calSessActive()) calSessStop(); bleSendf("OK"); }
+ else if (!strcmp(c, "CALSTOP")) { if (calSessActive() || calSessPending()) calSessStop(); bleSendf("OK"); }
  else if (!strcmp(c, "CALNEXT"))   bleSendf(calNext(1) ? "OK" : "ERR,NA");
  else if (!strcmp(c, "CALPREV"))   bleSendf(calPrev(1) ? "OK" : "ERR,NA");
  else if (!strcmp(c, "CALREPEAT")) bleSendf(calRepeat(1) ? "OK" : "ERR,NA");
