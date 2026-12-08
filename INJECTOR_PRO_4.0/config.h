@@ -1,6 +1,6 @@
 #pragma once
 // ============================================================================
-//  دستگاه شستشو و تست انژکتور - نسخه توسعه 4.1 (پایه منتقل‌شده از 3.0)   (ESP32 + OLED + انکودر + پمپ PWM)
+//  دستگاه شستشو و تست انژکتور - نسخه توسعه 4.1 (پایه منتقل‌شده از 3.0)   (ESP32 + OLED + چهار دکمه مستقل + پمپ PWM)
 //  inj_config.h : کتابخانه‌ها، پین‌ها، ثابت‌ها، ساختارها و وضعیت مشترک
 // ============================================================================
 #include <Arduino.h>
@@ -46,7 +46,7 @@ const uint32_t CAL_MAX_STEP_MS = 300000;// حداکثر زمان یک مرحله
 const float    CAL_V_WIN = 0.3f, CAL_T_WIN = 3.0f;   // پنجره‌ی ثبت نقطه (±ولت، ±درجه)
 const float    CAL_V_WARN = 0.3f;                    // هشدار جابه‌جایی ولتاژ نسبت به شروع مرحله
 const float    CAL_TSLOPE_MAX = 0.2f;                // درجه بر دقیقه
-const float    PCT_FINE = 0.5f, PCT_COARSE = 5.0f;   // گام انکودر / گام دکمه‌ی درشت در کالیبراسیون
+const float    PCT_FINE = 0.5f, PCT_COARSE = 5.0f;   // گام NEXT/PREV و گام دکمه‌های +/- در کالیبراسیون
 const uint32_t PHONE_HB_TIMEOUT_MS = 6000;           // قطع ضربان گوشی هنگام فرمان پمپ
 const uint32_t BLE_LOSS_GRACE_MS = 10000;             // مهلت بازگشت ارتباط BLE پیش از توقف چرخه
 const uint32_t AUTH_IDLE_MS = 300000;                // انقضای نشست تکنسین: 5 دقیقه بی‌کاری
@@ -69,7 +69,7 @@ const uint32_t PUMP_PRIME_MS = 800;
 const float    PUMP_DEF_WORK = 70.0f;     // اگر کالیبره نشده
 const float    PUMP_DEF_LEAK = 85.0f;
 const int8_t   PUMP_OFS_MAX  = 30;
-const int8_t   PUMP_OFS_STEP = 3;         // هر بار فشردن + / - : 3 درصد         // هر بار فشردن + / - : 5 درصد
+const int8_t   PUMP_OFS_STEP = 3;         // هر بار فشردن + / - : 3 درصد
 const float VSENS_K = (39.0f + 10.0f) / 10.0f; // تقسیم مقاومتی 39K بالا / 10K پایین
 const float V_ASSUMED = 12.0f, V_MIN_VALID = 5.0f;
 enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3, PM_LEAK5 = 4, PM_LEAKCAL = 5 };
