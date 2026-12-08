@@ -60,19 +60,27 @@ static void smoothPts(float *y, uint8_t n) {
 // فقط هنگام روشن‌شدن یا تغییر نقاط ساخته می‌شود، نه در هر چرخه
 void calRebuildTable() {
  tblOk = false;
- if (calN == 0) return;
+ for (uint16_t i = 0; i < TBL_N; i++) tblPct[i] = 0.0f;
+ if (calN == 0 || calN > CAL_MAXPTS) return;
  float x[CAL_MAXPTS], y[CAL_MAXPTS], d[CAL_MAXPTS];
- for (uint8_t i = 0; i < calN; i++) { x[i] = calPts[i].q; y[i] = calPts[i].pct; }
+ for (uint8_t i = 0; i < calN; i++) {
+  x[i] = calPts[i].q; y[i] = calPts[i].pct;
+  if (!isfinite(x[i]) || !isfinite(y[i]) || y[i] < 0.0f || y[i] > 100.0f) return;
+  if (i > 0 && !(x[i] > x[i - 1])) return;
+ }
  if (cset.smooth) smoothPts(y, calN);
+ for (uint8_t i = 0; i < calN; i++) if (!isfinite(y[i])) return;
  tblQ0 = x[0]; tblQ1 = x[calN - 1];
  if (calN == 1) { for (uint16_t i = 0; i < TBL_N; i++) tblPct[i] = y[0]; tblOk = true; return; }
  pchipSlopes(x, y, calN, d);
+ for (uint8_t i = 0; i < calN; i++) if (!isfinite(d[i])) return;
  uint8_t k = 0;
  for (uint16_t i = 0; i < TBL_N; i++) {
   float q = tblQ0 + (tblQ1 - tblQ0) * (float)i / (float)(TBL_N - 1);
   while (k + 2 < calN && q > x[k + 1]) k++;
   float h = x[k + 1] - x[k], t = (q - x[k]) / h, t2 = t * t, t3 = t2 * t;
   float v = (2 * t3 - 3 * t2 + 1) * y[k] + (t3 - 2 * t2 + t) * h * d[k] + (-2 * t3 + 3 * t2) * y[k + 1] + (t3 - t2) * h * d[k + 1];
+  if (!isfinite(v)) { for (uint16_t j = 0; j < TBL_N; j++) tblPct[j] = 0.0f; return; }
   tblPct[i] = constrain(v, 0.0f, 100.0f);
  }
  tblOk = true;
