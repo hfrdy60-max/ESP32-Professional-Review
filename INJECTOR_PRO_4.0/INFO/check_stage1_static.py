@@ -156,6 +156,16 @@ need("facMessageOk = calFactoryReset()" in main and
      "Local UI must distinguish successful factory reset from NVS failure.")
 need('bleSendf(calFactoryReset() ? "OK" : "ERR,NVS")' in ble,
      "BLE factory reset must not report success if NVS clear fails.")
+need("bool storageMutationAllowed()" in ui and
+     "!testPrepActive && !washDrainActive && !umPumpOn" in ui and
+     "pumpMode == PM_OFF" in ui,
+     "NVS mutations must be blocked while any pump/injector operation is active.")
+for command in ("PINCHG", "OPPIN", "OPPINCLR", "SET", "PUMPCTL"):
+    segment = ble.split('else if (!strcmp(c, "' + command + '")', 1)[1].split("else if", 1)[0]
+    need("storageMutationAllowed()" in segment,
+         f"BLE {command} must use the full device-idle gate.")
+need("factoryResetAllowed()" in ble and "bool factoryResetAllowed()" in ui,
+     "BLE factory reset must require a safe screen and fully idle device.")
 need("bool calSettingsValid = true" in storage and
      "if (!calSettingsValid) return false;" in cal,
      "Invalid persisted calibration settings must block main operation.")
