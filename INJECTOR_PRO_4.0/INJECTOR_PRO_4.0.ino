@@ -34,11 +34,18 @@ static void memoryDiagTick() {
   lastAt = now;
   if (Serial.availableForWrite() < 160) return; // لاگ منابع نباید loop را به‌خاطر UART متوقف کند.
   UBaseType_t stackWords = uxTaskGetStackHighWaterMark(NULL);
-  Serial.printf("[MEM] free=%u min=%u largest=%u loop_stack_hw=%u words\n",
+  Serial.printf("[MEM] free=%u min=%u largest=%u stack_hw=%u loop_max_us=%lu oled_last_us=%lu oled_max_us=%lu txDropped=%u reset=%d\\n",
    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
-   (unsigned)stackWords);
+   (unsigned)stackWords, (unsigned long)g_loopMaxUs,
+   (unsigned long)g_displayLastUs, (unsigned long)g_displayMaxUs,
+#if ENABLE_BLE
+   (unsigned)txDropped,
+#else
+   0U,
+#endif
+   (int)esp_reset_reason());
  }
 #endif
 }
@@ -47,7 +54,7 @@ void setup() {
  Serial.begin(115200);
  enableLoopWDT();
  g_loopBeatMs = millis();
- Serial.printf("[BOOT] reset_reason=%d\\n", (int)esp_reset_reason());
+ Serial.printf("[BOOT] reset_reason=%d\n", (int)esp_reset_reason());
  analogSetPinAttenuation(PIN_RES, ADC_11db);
  analogSetPinAttenuation(PIN_VSENS, ADC_11db);
  analogSetPinAttenuation(PIN_NTC, ADC_11db);
@@ -316,6 +323,5 @@ void loop() {
  feedLoopWDT();
  delay(1);
  const uint32_t loopElapsedUs = micros() - loopStartUs;
- static uint32_t loopMaxUs = 0;
- if (loopElapsedUs > loopMaxUs) loopMaxUs = loopElapsedUs;
+ if (loopElapsedUs > g_loopMaxUs) g_loopMaxUs = loopElapsedUs;
 }
