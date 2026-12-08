@@ -713,7 +713,7 @@ static void coilResistanceComplete(bool ok) {
 }
 void coilHealthRun() {
  const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || injRmtFault || coilTaskActive || resBusy) { beep(600, 300); return; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || !injRmtCoreReady || injRmtFault || coilTaskActive || resBusy) { beep(600, 300); return; }
  resFromWash = false; coilCancelRequested = false;
  coilTaskStage = 0; coilTaskActive = true; coilTaskMask = configuredMask;
  screen = SCR_COIL; flipDir = 0; dirty = true;
