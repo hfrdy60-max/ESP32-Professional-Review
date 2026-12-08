@@ -1775,8 +1775,7 @@ void resTick() {
    }
   }
   if ((uint32_t)(now - resChannelAt) >= RES_DWELL_MS) {
-   // مطابق الگوریتم قبلی، خروجی پیش از چهار نمونه‌ی نهایی LOW می‌شود.
-   digitalWrite(INJ_PINS[resChannel], LOW);
+   // مطابق الگوریتم اصلی، خروجی تا پایان چهار نمونه‌ی نهایی HIGH می‌ماند.
    resPhase = RES_PHASE_FINAL;
    resFinalAt = now;
    resFinalCount = 0;
