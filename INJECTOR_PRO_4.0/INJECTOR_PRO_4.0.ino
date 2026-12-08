@@ -173,7 +173,8 @@ void loop() {
     switch (mainIdx) {
      case ACT_SETTINGS: setIdx = 0; gotoScreen(SCR_SETTINGS, 1); break;
      case ACT_RES:
-      if (runResistance()) { resFromWash = false; gotoScreen(SCR_RES, 1); } else gotoScreen(SCR_MAIN, -1);
+      resFromWash = false;
+      if (!resStart(0x0F, RES_OWNER_MENU)) { gotoScreen(SCR_MAIN, -1); beep(600, 120); }
       break;
      case ACT_COIL: coilHealthRun(); break;
      case ACT_MANUAL:   startWizard(1); break;
@@ -231,6 +232,11 @@ void loop() {
    }
    break;
   case SCR_RES: {
+   // در زمان اندازه‌گیری، OK پنجره‌ی 100ms را قطع نمی‌کند؛ BACK فقط لغو را علامت می‌زند.
+   if (resBusy) {
+    if (back) resAbort = true;
+    break;
+   }
    // شستشوی خودکار: OK (تأیید) در هر حالت شستشو را شروع می‌کند، حتی اگر انژکتوری قطع/خراب باشد
    bool autoGo = resFromWash && resAllOk && WASH_AUTOSTART_IF_OK;
    if (ok) {
@@ -329,6 +335,7 @@ void loop() {
    dirty = true;
   } break;
  }
+ resTick();
  coilHealthTick();
  if (screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC && screen != SCR_COIL) {
   pumpMode = PM_OFF;
