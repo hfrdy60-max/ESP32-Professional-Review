@@ -12,10 +12,16 @@ void saveLeak5BarCalibration() {
  prefs.end();
  leak5BarCalibrated = true;
 }
+static bool pumpLastSavePending = false;
 void pumpSaveLast() {
  if (fabsf(pumpLastDuty - pumpLastSaved) < 0.5f) return;
+ pumpLastSavePending = true;
+}
+static void pumpSaveLastTick() {
+ if (!pumpLastSavePending || !storageCanWriteNow()) return;
  prefs.begin("inj", false); prefs.putFloat("plast", pumpLastDuty); prefs.end();
  pumpLastSaved = pumpLastDuty;
+ pumpLastSavePending = false;
 }
 void loadCfg() {
  prefs.begin("inj", false);
@@ -68,17 +74,43 @@ uint16_t crc16(const uint8_t *p, size_t n) {
  return c;
 }
 struct BlobHdr { uint32_t magic; uint16_t len; uint16_t crc; };
-// عملیات Preferences در یک task انجام می‌شود؛ بافر ثابت، fragmentation و شکست malloc را حذف می‌کند.
+// NVS writes are coalesced and deferred until the pump, injectors and calibration session are idle.
 static uint8_t blobScratch[2048];
+static const uint8_t BLOB_PENDING_SLOTS = 4;
+static const uint16_t BLOB_PENDING_BYTES = 1024;
+struct PendingBlob { bool used; char key[16]; uint16_t len; uint8_t data[BLOB_PENDING_BYTES]; };
+static PendingBlob blobPending[BLOB_PENDING_SLOTS] = {};
+static bool blobSaveFault = false;
 static void blobPut(const char *key, const void *data, uint16_t len) {
- size_t total = sizeof(BlobHdr) + (size_t)len;
- if (!data || total > sizeof(blobScratch)) return;
- BlobHdr *h = (BlobHdr *)blobScratch;
- h->magic = CAL_MAGIC; h->len = len; h->crc = crc16((const uint8_t *)data, len);
- memcpy(blobScratch + sizeof(BlobHdr), data, len);
- calPrefs.begin("injcal3", false);
- calPrefs.putBytes(key, blobScratch, total);
- calPrefs.end();
+ if (!key || !data || strlen(key) >= sizeof(blobPending[0].key) || len > BLOB_PENDING_BYTES) {
+  blobSaveFault = true; return;
+ }
+ int8_t slot = -1;
+ for (uint8_t i = 0; i < BLOB_PENDING_SLOTS; i++) {
+  if (blobPending[i].used && !strcmp(blobPending[i].key, key)) { slot = (int8_t)i; break; }
+  if (!blobPending[i].used && slot < 0) slot = (int8_t)i;
+ }
+ if (slot < 0) { blobSaveFault = true; return; }
+ PendingBlob &p = blobPending[(uint8_t)slot];
+ strncpy(p.key, key, sizeof(p.key) - 1); p.key[sizeof(p.key) - 1] = 0;
+ p.len = len; memcpy(p.data, data, len); p.used = true;
+}
+static void blobFlushTick() {
+ if (!storageCanWriteNow()) return;
+ for (uint8_t i = 0; i < BLOB_PENDING_SLOTS; i++) {
+  PendingBlob &p = blobPending[i];
+  if (!p.used) continue;
+  size_t total = sizeof(BlobHdr) + (size_t)p.len;
+  BlobHdr *h = (BlobHdr *)blobScratch;
+  h->magic = CAL_MAGIC; h->len = p.len; h->crc = crc16(p.data, p.len);
+  memcpy(blobScratch + sizeof(BlobHdr), p.data, p.len);
+  calPrefs.begin("injcal3", false);
+  size_t wrote = calPrefs.putBytes(p.key, blobScratch, total);
+  calPrefs.end();
+  if (wrote == total) p.used = false;
+  else blobSaveFault = true;
+  return; // at most one flash write per idle loop pass
+ }
 }
 static bool blobGet(const char *key, void *data, uint16_t len) {
  calPrefs.begin("injcal3", true);
