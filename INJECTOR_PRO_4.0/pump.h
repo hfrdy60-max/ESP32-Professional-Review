@@ -111,16 +111,46 @@ static void injPulseTimerCb(void *arg) {
 }
 
 bool injRmtInit() {
+ if (injRmtCoreReady) return true;
+
  rmt_copy_encoder_config_t encCfg = {};
  if (rmt_new_copy_encoder(&encCfg, &injRmtEncoder) != ESP_OK) return false;
+
+ // Allocate the four TX channels once. Start/stop only enables/disables them.
+ for (uint8_t i = 0; i < 4; i++) {
+  rmt_tx_channel_config_t chCfg = {};
+  chCfg.clk_src = RMT_CLK_SRC_DEFAULT;
+  chCfg.gpio_num = (gpio_num_t)INJ_PINS[i];
+  chCfg.mem_block_symbols = 64;
+  chCfg.resolution_hz = 1000000;
+  chCfg.trans_queue_depth = 1;
+  chCfg.flags.with_dma = false;
+  chCfg.flags.invert_out = false;
+  if (rmt_new_tx_channel(&chCfg, &injRmtChan[i]) != ESP_OK) {
+   for (uint8_t j = 0; j < i; j++) {
+    if (injRmtChan[j]) { (void)rmt_del_channel(injRmtChan[j]); injRmtChan[j] = nullptr; }
+   }
+   (void)rmt_del_encoder(injRmtEncoder); injRmtEncoder = nullptr;
+   for (uint8_t k = 0; k < 4; k++) { pinMode(INJ_PINS[k], OUTPUT); digitalWrite(INJ_PINS[k], LOW); }
+   return false;
+  }
+  pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW);
+ }
+
  static const char *timerNames[4] = {"inj1_rmt", "inj2_rmt", "inj3_rmt", "inj4_rmt"};
  for (uint8_t i = 0; i < 4; i++) {
   esp_timer_create_args_t ta = {};
   ta.callback = &injPulseTimerCb; ta.arg = (void *)(uintptr_t)i;
   ta.dispatch_method = ESP_TIMER_TASK; ta.name = timerNames[i];
   if (esp_timer_create(&ta, &injPulseTimers[i]) != ESP_OK) {
-   for (uint8_t j = 0; j < i; j++) { if (injPulseTimers[j]) esp_timer_delete(injPulseTimers[j]); injPulseTimers[j] = nullptr; }
-   rmt_del_encoder(injRmtEncoder); injRmtEncoder = nullptr;
+   for (uint8_t j = 0; j < i; j++) {
+    if (injPulseTimers[j]) { (void)esp_timer_delete(injPulseTimers[j]); injPulseTimers[j] = nullptr; }
+   }
+   for (uint8_t j = 0; j < 4; j++) {
+    if (injRmtChan[j]) { (void)rmt_del_channel(injRmtChan[j]); injRmtChan[j] = nullptr; }
+   }
+   (void)rmt_del_encoder(injRmtEncoder); injRmtEncoder = nullptr;
+   for (uint8_t k = 0; k < 4; k++) { pinMode(INJ_PINS[k], OUTPUT); digitalWrite(INJ_PINS[k], LOW); }
    return false;
   }
  }
@@ -130,7 +160,8 @@ bool injRmtInit() {
 
 static bool injRmtStopChannels() {
  portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = true; portEXIT_CRITICAL(&injRmtMux);
- for (uint8_t i = 0; i < 4; i++) if (injPulseTimers[i]) esp_timer_stop(injPulseTimers[i]);
+ for (uint8_t i = 0; i < 4; i++) if (injPulseTimers[i]) (void)esp_timer_stop(injPulseTimers[i]);
+
  uint32_t waitStart = millis();
  while (true) {
   portENTER_CRITICAL(&injRmtMux); bool busy = injPulseCallbackBusy; portEXIT_CRITICAL(&injRmtMux);
@@ -138,19 +169,17 @@ static bool injRmtStopChannels() {
   if ((uint32_t)(millis() - waitStart) >= INJ_RMT_STOP_TIMEOUT_MS) {
    g_run = false; injRmtFault = true;
    for (uint8_t k = 0; k < 4; k++) { pinMode(INJ_PINS[k], OUTPUT); digitalWrite(INJ_PINS[k], LOW); }
-   return false; // handleها حذف نمی‌شوند تا callback به منبع آزادشده دسترسی نداشته باشد.
+   return false; // Keep allocated channel handles valid if a callback did not exit.
   }
-  feedLoopWDT(); // bounded RMT shutdown wait
-  delay(1); // انتظار محدود همراه yield
+  feedLoopWDT();
+  delay(1);
  }
+
+ bool disableOk = true;
  for (uint8_t i = 0; i < 4; i++) {
   if (injRmtEnabled[i] && injRmtChan[i]) {
-   if (rmt_disable(injRmtChan[i]) != ESP_OK) { injRmtFault = true; return false; }
-   injRmtEnabled[i] = false;
-  }
-  if (injRmtChan[i]) {
-   if (rmt_del_channel(injRmtChan[i]) != ESP_OK) { injRmtFault = true; return false; }
-   injRmtChan[i] = nullptr;
+   if (rmt_disable(injRmtChan[i]) == ESP_OK) injRmtEnabled[i] = false;
+   else { injRmtFault = true; disableOk = false; }
   }
   pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW);
  }
@@ -158,11 +187,13 @@ static bool injRmtStopChannels() {
  injAppliedMask = 0; injAppliedPeriodUs = 0; injAppliedPulseUs = 0;
  injAppliedRpm = 0; injAppliedPulse = 0;
  portEXIT_CRITICAL(&injRmtMux);
- return true;
+ return disableOk;
 }
 
 static bool injRmtStartChannels() {
  if (!injRmtCoreReady || !injRmtEncoder) return false;
+ for (uint8_t i = 0; i < 4; i++) if (!injRmtChan[i] || injRmtEnabled[i]) return false;
+
  uint8_t mask = g_mask & 0x0F;
  uint8_t n = (uint8_t)__builtin_popcount(mask);
  if (!n) return false;
@@ -176,35 +207,31 @@ static bool injRmtStartChannels() {
  if (pulse > maxPulse) pulse = maxPulse;
  if (pulse < 1) pulse = 1;
 
+ // Enable only the channels selected by the validated injector mask.
  for (uint8_t i = 0; i < 4; i++) {
-  rmt_tx_channel_config_t chCfg = {};
-  chCfg.clk_src = RMT_CLK_SRC_DEFAULT;
-  chCfg.gpio_num = (gpio_num_t)INJ_PINS[i];
-  chCfg.mem_block_symbols = 64;
-  chCfg.resolution_hz = 1000000;
-  chCfg.trans_queue_depth = 1;
-  chCfg.flags.with_dma = false;
-  chCfg.flags.invert_out = false;
-  if (rmt_new_tx_channel(&chCfg, &injRmtChan[i]) != ESP_OK) { (void)injRmtStopChannels(); return false; }
- }
- uint64_t base = (uint64_t)esp_timer_get_time();
- for (uint8_t i = 0; i < 4; i++) {
-  if (!(mask & (1U << i))) continue;
-  if (rmt_enable(injRmtChan[i]) != ESP_OK) { (void)injRmtStopChannels(); return false; }
+  if (!(mask & (1U << i))) {
+   pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW);
+   continue;
+  }
+  if (rmt_enable(injRmtChan[i]) != ESP_OK) {
+   injRmtFault = true;
+   (void)injRmtStopChannels();
+   return false;
+  }
   injRmtEnabled[i] = true;
  }
- // ابتدا وضعیت مشترک ثبت می‌شود؛ بعد تایمرها فعال می‌شوند تا callback زودهنگام ماسک صفر نبیند.
+
+ uint64_t base = (uint64_t)esp_timer_get_time();
  portENTER_CRITICAL(&injRmtMux);
  injAppliedMask = mask; injAppliedPeriodUs = period; injAppliedPulseUs = pulse;
  injAppliedRpm = rpm; injAppliedPulse = g_pulseUs;
  portEXIT_CRITICAL(&injRmtMux);
  injRmtFault = false;
- // وضعیت کانال‌ها و پارامترها اکنون کامل است. قفل reconfig را پیش از مسلح‌کردن اولین تایمر
- // به‌صورت اتمیک باز می‌کنیم؛ در غیر این صورت callback ممکن است در فاصله‌ی 2ms اول اجرا شود،
- // reconfiguring را true ببیند و بدون مسلح‌کردن پالس بعدی خارج شود.
+
  portENTER_CRITICAL(&injRmtMux);
  injRmtReconfiguring = false;
  portEXIT_CRITICAL(&injRmtMux);
+
  uint8_t order = 0;
  for (uint8_t i = 0; i < 4; i++) {
   if (!(mask & (1U << i))) continue;
