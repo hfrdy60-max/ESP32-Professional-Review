@@ -46,6 +46,7 @@ static uint32_t injAppliedPeriodUs = 0, injAppliedPulseUs = 0;
 static uint32_t injAppliedRpm = 0, injAppliedPulse = 0;
 static uint8_t injAppliedMask = 0;
 static rmt_symbol_word_t injPulseSymbol[4];
+static uint8_t injRmtTxErrors[4] = {0, 0, 0, 0};
 
 static void injPulseTimerCb(void *arg) {
  uint8_t i = (uint8_t)(uintptr_t)arg;
@@ -79,8 +80,26 @@ static void injPulseTimerCb(void *arg) {
  rmt_transmit_config_t txCfg = {};
  txCfg.loop_count = 0;          // هر تراکنش فقط یک پالس؛ زمان‌بندی تکرار با esp_timer
  // آخرین فاز نماد RMT سطح LOW است؛ درایور نسخه 5.1 این سطح را حفظ می‌کند.
+ // Queue depth is one. Never wait for a previous RMT transaction from this timer task.
+ esp_err_t ready = rmt_tx_wait_all_done(channel, 0);
+ if (ready != ESP_OK) {
+  if (injRmtTxErrors[i] < 255) injRmtTxErrors[i]++;
+  if (injRmtTxErrors[i] >= 3) injRmtFault = true;
+  uint64_t retryUs = period > 1000U ? period : 1000U;
+  (void)esp_timer_start_once(injPulseTimers[i], retryUs);
+  portENTER_CRITICAL(&injRmtMux); injPulseCallbackBusy = false; portEXIT_CRITICAL(&injRmtMux);
+  return;
+ }
  esp_err_t err = rmt_transmit(channel, injRmtEncoder, &injPulseSymbol[i], sizeof(rmt_symbol_word_t), &txCfg);
- if (err != ESP_OK) { injRmtFault = true; portENTER_CRITICAL(&injRmtMux); injPulseCallbackBusy = false; portEXIT_CRITICAL(&injRmtMux); return; }
+ if (err != ESP_OK) {
+  if (injRmtTxErrors[i] < 255) injRmtTxErrors[i]++;
+  if (injRmtTxErrors[i] >= 3) injRmtFault = true;
+  uint64_t retryUs = period > 1000U ? period : 1000U;
+  (void)esp_timer_start_once(injPulseTimers[i], retryUs);
+  portENTER_CRITICAL(&injRmtMux); injPulseCallbackBusy = false; portEXIT_CRITICAL(&injRmtMux);
+  return;
+ }
+ injRmtTxErrors[i] = 0;
 
  uint64_t now = (uint64_t)esp_timer_get_time();
  injNextAt[i] += period;
