@@ -36,9 +36,17 @@ static bool i2cRecoverBus() {
  return digitalRead(PIN_SDA) == HIGH && digitalRead(PIN_SCL) == HIGH;
 }
 void displayFlushMeasured() {
+ const uint8_t *frame = display.getBuffer();
+ if (!frame) return;
+ if (g_displayFrameValid && memcmp(frame, g_lastDisplayFrame, sizeof(g_lastDisplayFrame)) == 0) {
+  g_displayLastUs = 0;
+  return; // no I2C traffic when the framebuffer is unchanged
+ }
  uint32_t t0 = micros();
  display.display();
  g_displayLastUs = micros() - t0;
+ memcpy(g_lastDisplayFrame, frame, sizeof(g_lastDisplayFrame));
+ g_displayFrameValid = true;
  if (digitalRead(PIN_SDA) == LOW || digitalRead(PIN_SCL) == LOW) {
   if (i2cFaultStreak < 255) i2cFaultStreak++;
   bool recovered = i2cRecoverBus();
