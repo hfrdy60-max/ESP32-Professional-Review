@@ -5,8 +5,9 @@ bool  pumpCtl = true;                          // کنترل پمپ: true = بر
 float pumpLastDuty = 70.0f, pumpLastSaved = 70.0f;   // آخرین درصد کار پمپ (ثابت‌شده در حافظه)
 float leak5BarDuty = 15.0f;                          // duty مستقل برای رسیدن دستی به 5.00 bar
 bool leak5BarCalibrated = false;                     // تا تأیید اپراتور با گیج، تست نشتی 5bar مجاز نیست
-bool saveLeak5BarCalibration() {
- const float value = constrain(leak5BarDuty, 0.0f, 100.0f);
+bool saveLeak5BarCalibration(float requestedDuty) {
+ if (!isfinite(requestedDuty)) return false;
+ const float value = constrain(requestedDuty, 0.0f, min(100.0f, cset.pctMax));
  if (!prefs.begin("inj", false)) return false;
  // Invalidate first. If a later write fails, a partial calibration is not accepted.
  bool invalidated = (prefs.putBool("l5ok", false) == 1U);
