@@ -34,7 +34,7 @@ static esp_timer_handle_t injPulseTimers[4] = {nullptr, nullptr, nullptr, nullpt
 static bool injRmtEnabled[4] = {false, false, false, false};
 static bool injRmtCoreReady = false;
 static volatile bool injRmtReconfiguring = false;
-static volatile bool injPulseCallbackBusy = false;
+static volatile uint8_t injPulseCallbacksActive = 0;
 static portMUX_TYPE injRmtMux = portMUX_INITIALIZER_UNLOCKED;
 static const uint32_t INJ_RMT_STOP_TIMEOUT_MS = 100;
 static bool injStartPending = false;
@@ -64,7 +64,7 @@ static void injPulseTimerCb(void *arg) {
  if (!g_run || injRmtReconfiguring || !injRmtEnabled[i] || !injRmtChan[i] || !(injAppliedMask & (1U << i))) {
   portEXIT_CRITICAL(&injRmtMux); return;
  }
- injPulseCallbackBusy = true;
+ injPulseCallbacksActive = (uint8_t)(injPulseCallbacksActive + 1U);
  rmt_channel_handle_t channel = injRmtChan[i];
  uint32_t pulse = injAppliedPulseUs, period = injAppliedPeriodUs;
  portEXIT_CRITICAL(&injRmtMux);
@@ -87,7 +87,7 @@ static void injPulseTimerCb(void *arg) {
   if (injRmtTxErrors[i] >= 3) injRmtFault = true;
   uint64_t retryUs = period > 1000U ? period : 1000U;
   (void)esp_timer_start_once(injPulseTimers[i], retryUs);
-  portENTER_CRITICAL(&injRmtMux); injPulseCallbackBusy = false; portEXIT_CRITICAL(&injRmtMux);
+  portENTER_CRITICAL(&injRmtMux); if (injPulseCallbacksActive) injPulseCallbacksActive = (uint8_t)(injPulseCallbacksActive - 1U); portEXIT_CRITICAL(&injRmtMux);
   return;
  }
  esp_err_t err = rmt_transmit(channel, injRmtEncoder, &injPulseSymbol[i], sizeof(rmt_symbol_word_t), &txCfg);
@@ -96,7 +96,7 @@ static void injPulseTimerCb(void *arg) {
   if (injRmtTxErrors[i] >= 3) injRmtFault = true;
   uint64_t retryUs = period > 1000U ? period : 1000U;
   (void)esp_timer_start_once(injPulseTimers[i], retryUs);
-  portENTER_CRITICAL(&injRmtMux); injPulseCallbackBusy = false; portEXIT_CRITICAL(&injRmtMux);
+  portENTER_CRITICAL(&injRmtMux); if (injPulseCallbacksActive) injPulseCallbacksActive = (uint8_t)(injPulseCallbacksActive - 1U); portEXIT_CRITICAL(&injRmtMux);
   return;
  }
  injRmtTxErrors[i] = 0;
@@ -107,7 +107,7 @@ static void injPulseTimerCb(void *arg) {
  uint64_t waitUs = injNextAt[i] - now;
  if (waitUs < 1) waitUs = 1;
  if (esp_timer_start_once(injPulseTimers[i], waitUs) != ESP_OK) injRmtFault = true;
- portENTER_CRITICAL(&injRmtMux); injPulseCallbackBusy = false; portEXIT_CRITICAL(&injRmtMux);
+ portENTER_CRITICAL(&injRmtMux); if (injPulseCallbacksActive) injPulseCallbacksActive = (uint8_t)(injPulseCallbacksActive - 1U); portEXIT_CRITICAL(&injRmtMux);
 }
 
 bool injRmtInit() {
@@ -164,7 +164,7 @@ static bool injRmtStopChannels() {
 
  uint32_t stopStart = millis();
  while (true) {
-  portENTER_CRITICAL(&injRmtMux); bool busy = injPulseCallbackBusy; portEXIT_CRITICAL(&injRmtMux);
+  portENTER_CRITICAL(&injRmtMux); bool busy = (injPulseCallbacksActive != 0); portEXIT_CRITICAL(&injRmtMux);
   if (!busy) break;
   if ((uint32_t)(millis() - stopStart) >= INJ_RMT_STOP_TIMEOUT_MS) {
    g_run = false; injRmtFault = true;
