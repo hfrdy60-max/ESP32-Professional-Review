@@ -77,7 +77,7 @@ struct BlobHdr { uint32_t magic; uint16_t len; uint16_t crc; };
 // NVS writes are coalesced and deferred until the pump, injectors and calibration session are idle.
 static uint8_t blobScratch[2048];
 static const uint8_t BLOB_PENDING_SLOTS = 4;
-static const uint16_t BLOB_PENDING_BYTES = 1024;
+static const uint16_t BLOB_PENDING_BYTES = 1536;
 struct PendingBlob { bool used; char key[16]; uint16_t len; uint8_t data[BLOB_PENDING_BYTES]; };
 static PendingBlob blobPending[BLOB_PENDING_SLOTS] = {};
 static bool blobSaveFault = false;
