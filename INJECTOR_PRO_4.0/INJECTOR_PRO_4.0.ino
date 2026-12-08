@@ -30,7 +30,11 @@ static void memoryDiagTick() {
 #endif
 }
 void setup() {
+ Serial.setTxBufferSize(1024);
  Serial.begin(115200);
+ enableLoopWDT();
+ g_loopBeatMs = millis();
+ Serial.printf("[BOOT] reset_reason=%d\\n", (int)esp_reset_reason());
  analogSetPinAttenuation(PIN_RES, ADC_11db);
  analogSetPinAttenuation(PIN_VSENS, ADC_11db);
  analogSetPinAttenuation(PIN_NTC, ADC_11db);
@@ -71,6 +75,9 @@ void setup() {
  flipDir = 1;
 }
 void loop() {
+ const uint32_t loopStartUs = micros();
+ g_loopBeatMs = millis();
+ feedLoopWDT();
  static bool voltageStopHandled = false, ntcStopHandled = false, deadStopHandled = false, injFaultHandled = false;
  pumpTick();
  beepTick();
@@ -293,5 +300,9 @@ void loop() {
  }
  if (cfgPending && millis() - cfgPendingAt > 2000 && screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) { cfgPending = false; saveCfg(); }
  bleTick();
+ feedLoopWDT();
  delay(1);
+ const uint32_t loopElapsedUs = micros() - loopStartUs;
+ static uint32_t loopMaxUs = 0;
+ if (loopElapsedUs > loopMaxUs) loopMaxUs = loopElapsedUs;
 }
