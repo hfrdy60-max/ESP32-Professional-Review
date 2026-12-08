@@ -529,7 +529,10 @@ void bleCmd(char *line) {
   bleSendf("CFG,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", cfg.cyl, cfg.timeSec, man.rpm, man.pulse, man.timeSec,
    sg.inj, sg.rpm, sg.pulse, sg.sec, ultraSec, pumpCtl ? 1 : 0);
  }
- else if (!strcmp(c, "SET") && n >= 3) { bleSendf(bleSetKey(t[1], atol(t[2])) ? "OK" : "ERR,KEY"); }
+ else if (!strcmp(c, "SET") && n >= 3) {
+  if (!calIdle()) { bleSendf("ERR,BUSY"); return; }
+  bleSendf(bleSetKey(t[1], L(2)) ? "OK" : "ERR,KEY");
+ }
  else if (!strcmp(c, "START") && n >= 2) {
   if (alarmOverLatch) { bleSendf("ERR,HOT"); return; }
   for (char *p = t[1]; *p; p++) *p = toupper(*p);
@@ -570,7 +573,7 @@ void bleCmd(char *line) {
   bleSendf("OK");
  }
  else if (!strcmp(c, "LIVE") && n >= 3) {
-  long r = atol(t[1]), p = atol(t[2]);
+  long r = L(1), p = L(2);
   if (screen == SCR_RUN && curTest == TST_MANUAL) { man.rpm = constrain(r, 300, 6500); man.pulse = constrain(p, 500, 20000); lastSig = 0xFFFFFFFF; }
   else { bleSendf("ERR,NOTRUN"); return; }
   bleSendf("OK");
