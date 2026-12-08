@@ -125,8 +125,9 @@ need("len > BLOB_PENDING_BYTES" in storage and
      "NVS pending-blob queue bounds are missing.")
 need("blobRetryAt" in storage and "now + 2000UL" in storage,
      "Failed NVS blob writes must use delayed retry, not retry every loop.")
-need('if (!calPrefs.begin("injcal3", true)) return false;' in storage,
-     "NVS read path must reject namespace-open failure.")
+need('if (!calPrefs.begin("injcal3", true)) {' in storage and
+     "blobLastReadCorrupt = true; blobSaveFault = true; return false;" in storage,
+     "NVS read path must reject namespace-open failure and latch the storage fault.")
 need("bool saveCfg()" in storage and "cfgSaveFault = !ok" in storage,
      "Operating settings must report NVS write failures.")
 need("pumpLastRetryAt" in storage and "now + 2000UL" in storage,
