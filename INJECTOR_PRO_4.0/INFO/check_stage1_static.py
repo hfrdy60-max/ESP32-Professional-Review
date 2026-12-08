@@ -94,7 +94,7 @@ need("if (!injRmtCoreReady || injRmtFault)" in pump and
 start_block = pump.split("bool startBlocked()", 1)[1]
 need("!injRmtCoreReady || injRmtFault" in start_block,
      "Fuel-rail operations must be blocked when RMT is unavailable.")
-need(marker in pump,
+need("INJ_RMT_STOP_TIMEOUT_MS = 100" in pump,
      "RMT stop timeout must remain bounded at 100 ms.")
 need("remainingMs = elapsed >= INJ_RMT_STOP_TIMEOUT_MS" in pump,
      "All RMT channels must share one global stop deadline.")
