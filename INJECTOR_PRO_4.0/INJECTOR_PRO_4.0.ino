@@ -12,6 +12,9 @@
 #include "ui.h"
 #include "ble.h"
 
+// Larger stack for the PCHIP calibration rebuild path on ESP32-WROOM.
+SET_LOOP_TASK_STACK_SIZE(12 * 1024);
+
 // Diagnostic counters: max loop time and OLED transfer time are reported periodically.
 static uint32_t g_loopMaxUs = 0;
 static uint32_t g_displayLastUs = 0, g_displayMaxUs = 0;
