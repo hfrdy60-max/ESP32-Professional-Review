@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Static regression guards for INJECTOR PRO stage 1.
+
+These checks verify source-level invariants only. They are not substitutes for
+ESP32 hardware tests, oscilloscope measurements, ADC calibration, or load tests.
+"""
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def read(name: str) -> str:
+    path = ROOT / name
+    if not path.is_file():
+        raise AssertionError(f"Required source file missing: {path}")
+    return path.read_text(encoding="utf-8")
+
+def need(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+config = read("config.h")
+ui = read("ui.h")
+ble = read("ble.h")
+pump = read("pump.h")
+cal = read("calibration.h")
+storage = read("storage.h")
+main = read("INJECTOR_PRO_4.0.ino")
+
+# Resistance measurement must be the non-blocking state machine and preserve
+# the accepted 100 ms dwell / 9..17 ohm permit window.
+need("RES_DWELL_MS = 100" in config, "Resistance dwell must remain 100 ms.")
+need("tenths >= 90 && tenths <= 170" in config,
+     "Only 9.0..17.0 ohm injectors may be classified healthy.")
+need("bool resStart(" in ui and "void resTick()" in ui and "bool resCancel(" in ui,
+     "Non-blocking resistance state-machine API is incomplete.")
+need("runResistanceMask" not in ui + config + pump + main + ble + cal + storage,
+     "Legacy blocking runResistanceMask() is still present in active firmware.")
+need("runResistance(" not in ui + config + pump + main + ble + cal + storage,
+     "Legacy blocking runResistance() is still present in active firmware.")
+res_tick = ui.split("void resTick()", 1)[1].split("void renderCurrent()", 1)[0]
+need("delay(" not in res_tick, "resTick() must not contain delay().")
+need("RES_SESSION_TIMEOUT_MS" in res_tick and "RES_CHANNEL_TIMEOUT_MS" in res_tick,
+     "Resistance engine must retain bounded session and per-channel timeouts.")
+
+# Leak test is deliberately not allowed to run a new resistance measurement.
+begin_test = ui.split("void beginTest()", 1)[1].split("void pauseRun(", 1)[0]
+leak_branch = begin_test.split("// همه‌ی مسیرهای دیگر", 1)[0]
+need("curTest == TST_LEAK" in leak_branch and "resStart(" not in leak_branch,
+     "Leak-test entry must use previous resistance approval, not resStart().")
+
+# BLE command contract: every implemented command has explicit arity metadata.
+handlers = set(re.findall(r'!strcmp\\(c,\\s*"([A-Z0-9_]+)"\\)', ble))
+arity_block_match = re.search(
+    r"static const CmdArity specs\\[\\] = \\{(.*?)\\n \\};", ble, re.S
+)
+need(arity_block_match is not None, "BLE command arity table is missing.")
+arity = set(re.findall(r'\\{"([A-Z0-9_]+)",\\s*\\d+,\\s*\\d+\\}', arity_block_match.group(1)))
+need(handlers == arity,
+     f"BLE arity table mismatch; missing={sorted(handlers-arity)}, "
+     f"unused={sorted(arity-handlers)}.")
+need("parseLongStrict(" in ble and "errno == ERANGE" in ble,
+     "Strict numeric parsing and overflow detection are required.")
+need("cmdNumericRangesValid(c, n, numericArgs)" in ble,
+     "Per-command numeric range validation must run before handlers.")
+need(ble.index("cmdNumericRangesValid(c, n, numericArgs)") < ble.index("auto L ="),
+     "Numeric validation must happen before handlers access parsed arguments.")
+need("bleDropQueuedSourceExceptStop(AUTH_BLE)" in ble,
+     "BLE disconnect must clear stale commands from the disconnected peer.")
+need('if (isStop) bleStopPending = true' in ble and "bleQT = bleQH" in ble,
+     "STOP must be latched immediately and take queue priority.")
+need("txq[8192]" in ble and "ERR,TXDROP" in ble,
+     "BLE TX queue/drop reporting contract is missing.")
+need("resBusy" in ble and '"ERR,BUSY"' in ble,
+     "Commands outside the safe allowlist must be rejected during resistance dwell.")
+
+# RMT must have a bounded stop path and fail-closed handling.
+need("INJ_RMT_STOP_TIMEOUT_MS = 100" in pump,
+     "RMT stop timeout must remain bounded at 100 ms.")
+need("rmt_tx_wait_all_done(channel, 0)" in pump,
+     "RMT timer callback must not block waiting for a previous transaction.")
+need("injRmtReconfiguring" in pump and "injRmtFault" in pump,
+     "RMT reconfiguration/fault guards are missing.")
+need("while (true)" in pump and "INJ_RMT_STOP_TIMEOUT_MS" in pump,
+     "RMT wait loop must retain its explicit timeout.")
+need("digitalWrite(INJ_PINS[k], LOW)" in pump,
+     "RMT failure path must drive injector outputs LOW.")
+
+# Safety sequence / state machines.
+need("TEST_PREP_PUMP_MS = 1000" in config and
+     "TEST_PREP_OPEN_MS = 2000" in config,
+     "Fuel-rail pre-sequence must remain 1 s pump + 2 s injector opening.")
+need("washDrainTick" in ui and ">= 2000U" in ui,
+     "Final rail-pressure drain phase must remain time-bounded at 2 s.")
+need("void emergencyStop()" in ble and
+     ble.index("pumpHardOff();", ble.index("void emergencyStop()")) <
+     ble.index("injStop();", ble.index("void emergencyStop()")),
+     "Emergency stop must turn off pump/rail before injector cleanup.")
+
+# NVS blobs must validate exact size, signature and CRC before copying payload.
+need("h->magic == CAL_MAGIC" in storage and
+     "h->len == len" in storage and
+     "h->crc == crc16" in storage,
+     "NVS blob signature/length/CRC validation is incomplete.")
+need("len > BLOB_PENDING_BYTES" in storage and
+     "BLOB_PENDING_SLOTS = 4" in storage,
+     "NVS pending-blob queue bounds are missing.")
+
+print("STAGE1_STATIC_CHECKS: PASS")
+print("Scope: source invariants only; hardware validation remains separate.")
