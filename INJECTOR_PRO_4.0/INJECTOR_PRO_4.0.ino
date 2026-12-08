@@ -60,6 +60,9 @@ void displayFlushMeasured() {
 }
 
 bool displayReady = false;
+bool storageCanWriteNow() {
+ return pumpMode == PM_OFF && !injOn && !g_run && !resBusy && !calSessActive();
+}
 static void memoryDiagTick() {
 #if MEM_DEBUG
  static uint32_t lastAt = 0;
@@ -354,6 +357,8 @@ void loop() {
   dirty = false;
  }
  if (cfgPending && millis() - cfgPendingAt > 2000 && screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) { cfgPending = false; saveCfg(); }
+ blobFlushTick();
+ pumpSaveLastTick();
  bleTick();
  feedLoopWDT();
  delay(1);
