@@ -221,8 +221,6 @@ void loop() {
   case SCR_PIN:
    pinUiLoop(d, ok, back);
    break;
-   if (back) { beep(1500, 20); saveAll(); gotoScreen(SCR_SETTINGS, -1); }
-   break;
   case SCR_CONFIRM:
    if (ok) beginTest();
    else if (back) {
