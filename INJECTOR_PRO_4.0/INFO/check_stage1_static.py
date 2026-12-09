@@ -257,7 +257,7 @@ need("bleStopPending" in prep_tick and "!injRmtCoreReady" in prep_tick and
      "pumpHardOff()" in prep_tick,
      "Rail preparation must abort on STOP, RMT, or pump-driver faults.")
 drain_start = ui.split("bool washDrainStart(", 1)[1].split("void washDrainFinish(", 1)[0]
-need("!injRmtCoreReady" in drain_start and "!testPrepActive" in drain_start and
+need("!injRmtCoreReady" in drain_start and "washDrainActive || testPrepActive || resBusy" in drain_start and
      "resStatus[i] == RS_OK" in drain_start and "resTenths[i] >= 90 && resTenths[i] <= 170" in drain_start,
      "Final rail bleed must require every selected injector to have a current healthy resistance approval.")
 drain_tick = ui.split("void washDrainTick(", 1)[1].split("bool testPrepStart(", 1)[0]
