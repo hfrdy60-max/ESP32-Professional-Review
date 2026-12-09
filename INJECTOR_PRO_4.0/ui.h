@@ -813,7 +813,7 @@ void launchTest() {
   if (!testPrepStart(purgeMask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
   testStart = 0;
  } else {
-  pumpMode = (curTest == TST_ULTRA) ? PM_OFF : returnMode;
+  pumpMode = (curTest == TST_ULTRA) ? (uint8_t)PM_OFF : returnMode;
   if (curTest != TST_ULTRA) pumpPrime();
   testStart = millis();
  }
