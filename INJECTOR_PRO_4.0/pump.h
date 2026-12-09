@@ -376,6 +376,7 @@ bool tempStable() { return false; }
 #if ENABLE_VOLTAGE_SENSOR
 float vBuf[16]; uint8_t vN = 0, vI = 0; uint32_t vAt = 0;
 void voltSample() {
+ static uint8_t invalidSamples = 0;
  uint32_t s = 0;
  for (int i = 0; i < 4; i++) s += analogReadMilliVolts(PIN_VSENS);
  float mv = s / 4.0f, v;
@@ -386,14 +387,18 @@ void voltSample() {
 #endif
  vBuf[vI] = v; vI = (vI + 1) & 15; if (vN < 16) vN++;
  float a = 0; for (uint8_t i = 0; i < vN; i++) a += vBuf[i];
- supplyV = a / vN; voltOk = (supplyV >= V_MIN_VALID);
+ supplyV = a / vN;
+ voltOk = isfinite(supplyV) && supplyV >= V_MIN_VALID && supplyV <= V_MAX_VALID;
+ if (voltOk) invalidSamples = 0;
+ else if (invalidSamples < 3) invalidSamples++;
+ voltageSensorFault = (invalidSamples >= 3);
 }
 void voltTick() { uint32_t n = millis(); if (n - vAt < 40) return; vAt = n; voltSample(); }   
 
 #else
 // No voltage ADC is fitted: calculations use the configured nominal reference voltage.
-void voltSample() { supplyV = cset.vref; voltOk = false; }
-void voltTick() { supplyV = cset.vref; voltOk = false; }
+void voltSample() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
+void voltTick() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
 #endif
 
 // Automatic pump-map control is permitted only when BOTH fitted sensors are
@@ -429,6 +434,7 @@ int8_t  pumpOfs = 0;
 bool    pumpOfsLock = false, pumpOor = false, pumpHaveTbl = true;
 uint8_t alarmFlags = 0;
 bool    alarmOverLatch = false, deadTripped = false, phoneLostFlag = false;
+bool voltageSensorFault = false;
 uint32_t deadStart = 0, pumpPrimeUntil = 0, pumpLastT = 0;
 float pumpQNow() {
  if (!injOn || !g_run) return 0.0f;
@@ -549,11 +555,14 @@ void pumpTick() {
  if (pumpCtl && pumpMode != PM_OFF && (!tempOk || !voltOk || !pumpSensorCalibrationReady())) a |= AL_SENSOR; 
  if (deadTripped) a |= AL_DEAD;
  if (supplyV < 9.0f || voltageLowLatch) a |= AL_LOWV;
+ if (voltageSensorFault) a |= AL_SENSOR;
  if (pumpMode != PM_OFF && pumpOor) a |= AL_OOR;
  if (pumpMode != PM_OFF && pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL && pumpCtl && !pumpHaveTbl) a |= AL_NOCAL;
  if (phoneLostFlag) a |= AL_PHONE;
  alarmFlags = a;
- if (alarmOverLatch || deadTripped || voltageLowLatch || ntcFaultShutdown) { target = 0.0f; pumpCur = 0.0f; }
+ if (alarmOverLatch || deadTripped || voltageLowLatch || ntcFaultShutdown || voltageSensorFault) {
+  target = 0.0f; pumpCur = 0.0f;
+ }
  else if (pumpPrepFullDuty) { target = 100.0f; pumpCur = 100.0f; } // no ramp during the specified rail-prime window
  if (target > 0.5f && pumpCur < 0.5f) pumpCur = min(cset.pctMinStart, target);   
  if (target > pumpCur) { pumpCur += PUMP_RAMP_UP * dt; if (pumpCur > target) pumpCur = target; }
@@ -577,7 +586,9 @@ bool alarmAckOver() { return !alarmOverLatch; }
 bool startBlocked() {
  if (!injRmtCoreReady || injRmtFault) { beep(600, 300); return true; }
  if (!pumpPwmReady) { beep(600, 300); return true; }
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown) { beep(600, 300); return true; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || voltageSensorFault) {
+  beep(600, 300); return true;
+ }
  if (!calSettingsValid) { Serial.println("START BLOCKED: invalid pump safety settings"); beep(600, 300); return true; }
  // Missing sensors/calibration map are handled by the warned 50% manual fallback.
  return false;
