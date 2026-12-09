@@ -57,7 +57,9 @@ const uint32_t UNAUTH_CONN_MS = 30000;               // اتصال بلوتوث�
 const uint32_t QC_MAX_MS = 60000;                    // سقف زمان چک سریع
 const uint8_t  PIN_MIN_TECH = 6, PIN_MIN_OP = 4;     // حداقل طول رمز تکنسین / اپراتور
 const uint8_t  PROTO_VER = 2;                        // نسخه‌ی پروتکل فرمان‌ها
-const uint32_t LEAK_HOLD_MS = 60000;                 // تست افت فشار: 60 ثانیه
+const uint32_t LEAK_PUMP_ON_MS = 30000;              // تست نشتی: 30 ثانیه پمپ روشن
+const uint32_t LEAK_PUMP_OFF_MS = 60000;             // سپس 60 ثانیه پمپ خاموش و انژکتورها بسته
+const uint32_t LEAK_TOTAL_MS = LEAK_PUMP_ON_MS + LEAK_PUMP_OFF_MS;
 const uint16_t LEAK_TARGET_X100 = 500;               // فشار مرجع تست نشتی: 5.00 bar
 const uint32_t TEST_PREP_PUMP_MS = 1000;             // پمپ یک ثانیه پیش از بازکردن انژکتورها روشن می‌شود
 const uint32_t TEST_PREP_OPEN_MS = 2000;             // بازماندن پیوسته‌ی انژکتورهای مجاز برای تخلیه هوا
@@ -109,7 +111,7 @@ const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
 const uint32_t RES_DWELL_MS = 100; // پنجره‌ی اندازه‌گیری هر انژکتور
 const uint32_t RES_SAMPLE_INTERVAL_MS = 5;
 const uint32_t RES_CHANNEL_TIMEOUT_MS = 1000;
-const uint32_t RES_SESSION_TIMEOUT_MS = 5000;
+const uint32_t RES_SESSION_TIMEOUT_MS = 1000;
 const uint32_t LEAK_PHASE_MS   = 10000;
 const uint32_t CLEAN_STEP_MS   = 20000;
 const uint8_t  CLEAN_STEPS     = 12;
@@ -129,10 +131,11 @@ const bool WASH_AUTOSTART_IF_OK = true;
 const uint16_t UM_FLOW_RPM       = 4000;
 const uint32_t UM_FLOW_PULSE_US  = 5000;
 const uint32_t UM_FLOW_MS        = 15000;
+const uint32_t UM_LEAK_MS        = 10000;
+const Step UM_FLOW_PROFILE[5] = {{2000, 3000}, {3000, 5000}, {4000, 7000}, {5000, 9000}, {6000, 10000}};
 const uint32_t UM_NORMAL_MS      = 120000;   // شستشوی معمولی بعد از تست دبی اول (2 دقیقه)
 const uint32_t UM_WASH_A_MS      = 120000;   // شستشوی شتابی (2 دقیقه = 16 چرخه 7.5 ثانیه‌ای)
 const uint32_t UM_WASH_B_MS      = 120000;   // شستشوی پله‌ای (2 دقیقه = 4 پله 30 ثانیه‌ای)
-const uint32_t UM_COOL_MS        = 15000;
 const uint32_t UM_LEAK_PUMP_MAX_MS = 180000;
 // ---- Bluetooth
 const char *FW_VER = "4.1-dev";
@@ -184,7 +187,8 @@ struct Man {
  uint16_t timeSec = 60;
 } man;
 struct Single {
- uint8_t  inj   = 1;
+ uint8_t  inj   = 1;                  // شماره اولین سیلندر انتخاب‌شده برای سازگاری
+ uint8_t  mask  = 1;                  // ماسک چندانتخابی سیلندرها
  uint16_t rpm   = 1500;
  uint16_t pulse = 3000;
  uint16_t sec   = 60;
@@ -196,6 +200,9 @@ uint8_t  screen = SCR_MAIN;
 uint8_t  mainIdx = 0, setIdx = 0;
 uint8_t  curTest = 0;
 uint32_t testStart = 0, testTotal = 0, pausedAt = 0, lastEl = 0;
+bool testNeedsDrain = false;
+uint32_t pauseBeepAt = 0;
+uint8_t sgSelectIdx = 0;
 uint8_t  runStepNo = 0, runStepTot = 0;
 bool     doneOk = true;
 bool     dirty = true;

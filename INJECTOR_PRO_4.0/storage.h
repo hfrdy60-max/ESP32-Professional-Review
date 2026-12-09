@@ -56,6 +56,10 @@ void loadCfg() {
  man.timeSec   = constrain(prefs.getUShort("mtime", 60), 10, 900);
  ultraSec      = constrain(prefs.getUShort("utime", 120), 10, 1800);
  sg.inj        = constrain(prefs.getUChar("sinj", 1), 1, cfg.cyl);
+ sg.mask       = prefs.getUChar("smask", (uint8_t)(1U << (sg.inj - 1)));
+ sg.mask       &= (uint8_t)((1U << cfg.cyl) - 1U);
+ if (!sg.mask) sg.mask = (uint8_t)(1U << (sg.inj - 1));
+ for (uint8_t i = 0; i < cfg.cyl; i++) if (sg.mask & (1U << i)) { sg.inj = i + 1; break; }
  sg.rpm        = constrain(prefs.getUShort("srpm", 1500), 300, 6500);
  sg.pulse      = constrain(prefs.getUShort("spulse", 3000), 500, 20000);
  sg.sec        = constrain(prefs.getUShort("stime", 60), 10, 900);
@@ -90,6 +94,7 @@ bool saveCfg() {
  ok = (prefs.putUShort("mtime", man.timeSec) == sizeof(uint16_t)) && ok;
  ok = (prefs.putUShort("utime", ultraSec) == sizeof(uint16_t)) && ok;
  ok = (prefs.putUChar("sinj", sg.inj) == sizeof(uint8_t)) && ok;
+ ok = (prefs.putUChar("smask", sg.mask) == sizeof(uint8_t)) && ok;
  ok = (prefs.putUShort("srpm", sg.rpm) == sizeof(uint16_t)) && ok;
  ok = (prefs.putUShort("spulse", sg.pulse) == sizeof(uint16_t)) && ok;
  ok = (prefs.putUShort("stime", sg.sec) == sizeof(uint16_t)) && ok;
