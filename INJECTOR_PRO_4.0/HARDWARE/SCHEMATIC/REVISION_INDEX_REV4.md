@@ -10,8 +10,10 @@
 2. [BOM مقدماتی Rev4](BOM_PRELIMINARY_REV4.md) — فهرست قطعات با تعداد، مشخصات و شماره‌قطعه.
 3. [جدول Net و اتصالات بین Sheetها](NET_SCHEDULE_REV2.md) — فایل قدیمی Rev2؛ قبل از انتقال CAD باید با Rev4 همسان‌سازی نهایی شود.
 4. [راهنمای سیم‌کشی Rev4](../../HARDWARE_WIRING.md) — مرجع فعلی پین‌ها و مدارهای اندازه‌گیری.
-5. [برنامه آزمون سخت‌افزار](VALIDATION_PLAN_REV2.md) — ترتیب Gateها و معیارهای قبولی؛ پیش‌نویس آزمون است.
-6. [برنامه انتقال به KiCad](CAD_MIGRATION_PLAN_REV2.md) — پروژه بومی KiCad هنوز تولید نشده است.
+5. [Sheet 04R — مدار تست مقاومت و رله K2](SHEETS/04_RESISTANCE_TEST_REV4.md) — مرجع Rev4؛ Sheet 04 قدیمی فقط سابقه است.
+6. [Sheet 08R — NTC و ADC ولتاژ](SHEETS/08_REQUIRED_SENSORS_REV4.md) — مرجع Rev4؛ اسناد DNP قبلی superseded هستند.
+7. [برنامه آزمون سخت‌افزار](VALIDATION_PLAN_REV2.md) — ترتیب Gateها و معیارهای قبولی؛ پیش‌نویس آزمون است.
+8. [برنامه انتقال به KiCad](CAD_MIGRATION_PLAN_REV2.md) — پروژه بومی KiCad هنوز تولید نشده است.
 
 ## Revisionهای پشتیبان
 
