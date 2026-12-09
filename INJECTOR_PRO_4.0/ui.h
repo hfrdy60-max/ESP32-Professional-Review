@@ -349,7 +349,7 @@ void pRange(uint8_t id, long &mn, long &mx, long &st) {
   case P_MAN_PULSE:     mn = 500; mx = 20000; st = 500; break;
   case P_SG_PULSE:      mn = 500; mx = 20000; st = 100; break;
   case P_MAN_SEC: case P_SG_SEC:                     mn = 10;  mx = 900;   st = 10;  break;
-  case P_SG_INJ:   mn = 1;  mx = cfg.cyl;    st = 1;  break;
+  case P_SG_INJ:   mn = 1;  mx = (1L << cfg.cyl) - 1; st = 1; break;
   case P_UL_SEC:   mn = 10; mx = 1800;       st = 10; break;
   case P_CFG_CYL:  mn = 1;  mx = 4;          st = 1;  break;
   case P_CFG_TIME: mn = 10; mx = 600;        st = 10; break;
@@ -492,7 +492,7 @@ void washDrainFinish(bool ok) {
  washDrainActive = false; washDrainTimingStarted = false; washDrainDrawAt = 0;
  pumpHardOff(); injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
  doneOk = ok;
- if (washDrainOwner == PREP_OWNER_UMAX) bleSendf("UM_END,%u", ok ? 1 : 0);
+ if (washDrainOwner == PREP_OWNER_UMAX) { bleSendf("UM_END,%u", ok ? 1 : 0); umNeedsDrain = false; }
  washDrainOwner = PREP_OWNER_NONE;
  testNeedsDrain = false;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
@@ -527,6 +527,7 @@ bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
  pumpMode = PM_MANUAL; pumpManualPct = 100.0f; pumpPrepFullDuty = true; pumpOfs = 0; pumpOfsLock = true;
  testPrepReturnMode = returnMode; testPrepOwner = owner;
  testPrepAt = millis(); testPrepDrawAt = 0; testPrepStage = 1; testPrepActive = true;
+ if (owner == PREP_OWNER_UMAX) umNeedsDrain = true;
  return true;
 }
 // تکرار خودکار دکمه با نگه داشتن
@@ -884,10 +885,10 @@ void drawParam() {
  if (id == P_SG_INJ) {
   drawSmall(4, 8, "SELECT CYLINDERS");
   for (uint8_t i = 0; i < cfg.cyl; i++) {
-   int x = 16 + i * 31;
+   int x = 12 + i * 28;
    if (i == sgSelectIdx) display.drawCircle(x + 7, 31, 12, WHITE);
    if (sg.mask & (1U << i)) display.fillCircle(x + 7, 31, 7, WHITE);
-   drawNum(x + 3, 48, i + 1, (sg.mask & (1U << i)) ? BLACK : WHITE);
+   drawNum(x + 3, 48, i + 1, WHITE);
   }
   drawSmall(4, 60, "HOLD OK = NEXT");
   return;
@@ -1341,6 +1342,7 @@ void umPump(bool on, uint8_t mode = PM_WORK) {
  if (on && !umPumpOn) { pumpMode = mode; pumpPrime(); }   // استارت نرم
  else if (on) pumpMode = mode;
  else pumpHardOff();
+ if (on) umNeedsDrain = true;
  umPumpOn = on;
 }
 
@@ -1388,12 +1390,13 @@ void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
 }
 void umaxEnd(bool ok) {
  if (resBusy && resCurrentOwner() == RES_OWNER_UMAX) { resAbort = true; return; }
- bool needDrain = ok || umPumpOn || testPrepActive || pumpMode != PM_OFF || pumpCur > 0.5f;
+ bool needDrain = ok || umNeedsDrain || umPumpOn || testPrepActive || pumpMode != PM_OFF || pumpCur > 0.5f;
  umResPending = false;
  if (ok) g_mask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
  injOn = false;
  stopAll();
  umPumpOn = false;
+ if (!needDrain) umNeedsDrain = false;
  umPhase = UP_OFF;
  if (needDrain && washDrainStart(PREP_OWNER_UMAX, ok)) {
   screen = SCR_UMAX; flipDir = 0; dirty = true; return;
@@ -1509,6 +1512,7 @@ void umTimedTick() {
 }
 void umaxBegin() {
  if (startBlocked() || resBusy) return;
+ umNeedsDrain = false;
  umResPending = false;
  if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); return; }
  if (ENABLE_BLE && !bleConnected) {

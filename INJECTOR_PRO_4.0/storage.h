@@ -429,6 +429,16 @@ void authLoad() {
  authLoadOne("auth", authB);
  authLoadOne("oper", authO);
 }
+bool authFactoryClear() {
+ if (!secPrefs.begin("injsec", false)) return false;
+ bool ok = secPrefs.clear();
+ secPrefs.end();
+ if (!ok) return false;
+ memset(&authB, 0, sizeof(authB)); memset(&authO, 0, sizeof(authO));
+ memset(authAt, 0, sizeof(authAt)); memset(authLvl, 0, sizeof(authLvl));
+ pinFails = 0; pinLockUntil = 0; authStorageFault = false;
+ return true;
+}
 bool pinIsSet(uint8_t lvl = AUTH_TECH) { return (lvl == AUTH_TECH ? authB : authO).set == 1; }
 bool pinValidFormat(const char *p, uint8_t minLen = 4) {
  size_t n = strlen(p);

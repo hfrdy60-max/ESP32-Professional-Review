@@ -334,7 +334,8 @@ static bool bleSetKey(const char *k, long v) {
  else if (!strcmp(k, "mrpm"))   man.rpm = constrain(v, 300, 6500);
  else if (!strcmp(k, "mpulse")) man.pulse = constrain(v, 500, 20000);
  else if (!strcmp(k, "mtime"))  man.timeSec = constrain(v, 10, 900);
- else if (!strcmp(k, "sinj"))   sg.inj = constrain(v, 1, cfg.cyl);
+ else if (!strcmp(k, "sinj"))   { sg.inj = constrain(v, 1, cfg.cyl); sg.mask = (uint8_t)(1U << (sg.inj - 1)); }
+  else if (!strcmp(k, "smask"))  { sg.mask = (uint8_t)v & (uint8_t)((1U << cfg.cyl) - 1U); if (!sg.mask) return false; for (uint8_t i = 0; i < cfg.cyl; i++) if (sg.mask & (1U << i)) { sg.inj = i + 1; break; } }
  else if (!strcmp(k, "srpm"))   sg.rpm = constrain(v, 300, 6500);
  else if (!strcmp(k, "spulse")) sg.pulse = constrain(v, 500, 20000);
  else if (!strcmp(k, "stime"))  sg.sec = constrain(v, 10, 900);
@@ -546,6 +547,7 @@ void bleCmd(char *line) {
  else if (!strcmp(c, "GETCFG")) {
   bleSendf("CFG,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", cfg.cyl, cfg.timeSec, man.rpm, man.pulse, man.timeSec,
    sg.inj, sg.rpm, sg.pulse, sg.sec, ultraSec, pumpCtl ? 1 : 0);
+  bleSendf("SGMASK,%u", sg.mask);
  }
  else if (!strcmp(c, "SET") && n >= 3) {
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
@@ -565,6 +567,7 @@ void bleCmd(char *line) {
    if (tt < 0) { bleSendf("ERR,TEST"); return; }
    curTest = tt;
    if (sg.inj > cfg.cyl) sg.inj = cfg.cyl;
+    sg.mask &= (uint8_t)((1U << cfg.cyl) - 1U); if (!sg.mask) sg.mask = (uint8_t)(1U << (sg.inj - 1));
    bleSendf("OK");
    beginTest();
   }
@@ -744,7 +747,7 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "CALFAC")) {   // تنظیمات کارخانه: فقط بعد از ورود با رمز
   if (!factoryResetAllowed()) bleSendf("ERR,BUSY");
-  else bleSendf(calFactoryReset() ? "OK" : "ERR,NVS");
+  else { bool cOk = calFactoryReset(); bool pOk = authFactoryClear(); bleSendf((cOk && pOk) ? "OK" : "ERR,NVS"); }
  }
  // ---------- تست افت فشار و چک سریع
  else if (!strcmp(c, "LEAKGO")) {
