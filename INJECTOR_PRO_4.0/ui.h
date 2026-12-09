@@ -768,6 +768,7 @@ void coilHealthTick() {
 }
 
 void launchTest() {
+ washStopBeepActive = false;
  if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return; }
  if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
  if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
@@ -833,6 +834,7 @@ void pauseRun(uint32_t el) {
 }
 
 void resumeRun() {
+ washStopBeepActive = false;
  if (curTest != TST_ULTRA) {
   uint32_t r0, p0; bool i0;
   profile(curTest, lastEl, testTotal, r0, p0, i0);
@@ -849,7 +851,7 @@ void resumeRun() {
 void finishTest(bool ok, uint32_t elMs) {
  (void)elMs;
  bool needDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f || testPrepActive;
- if (!ok && curTest != TST_ULTRA) washStopBeepUntil = millis() + 6000UL;
+ if (!ok && curTest != TST_ULTRA) washStopBeepActive = true;
  stopAll();
  if (curTest != TST_ULTRA && needDrain && washDrainStart(PREP_OWNER_TEST, ok)) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
@@ -1400,7 +1402,7 @@ void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
 void umaxEnd(bool ok) {
  if (resBusy && resCurrentOwner() == RES_OWNER_UMAX) { resAbort = true; return; }
  bool needDrain = ok || umNeedsDrain || umPumpOn || testPrepActive || pumpMode != PM_OFF || pumpCur > 0.5f;
- if (!ok) washStopBeepUntil = millis() + 6000UL;
+ if (!ok) washStopBeepActive = true;
  umResPending = false;
  if (ok) g_mask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
  injOn = false;
@@ -1528,6 +1530,7 @@ void umTimedTick() {
 }
 void umaxBegin() {
  if (startBlocked() || resBusy) return;
+ washStopBeepActive = false;
  umNeedsDrain = false;
  umResPending = false;
  if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); return; }

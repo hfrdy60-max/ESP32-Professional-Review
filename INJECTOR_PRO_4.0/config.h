@@ -213,7 +213,7 @@ uint32_t lastSig = 0xFFFFFFFF;
 uint8_t  calStage = 0, calMenu = 0;            // SCR_CAL: 0 = منو، 1 = صفحه‌ی کالیبراسیون
 bool     umPumpOn = false;
 bool umNeedsDrain = false;
-uint32_t washStopBeepUntil = 0;
+bool washStopBeepActive = false;
 uint32_t facHold = 0;                          // تنظیمات کارخانه: نگه‌داشتن OK
 bool     facArmed = false;
 bool     stOn = false;                         // ارسال وضعیت زنده به گوشی (WATCH,1)

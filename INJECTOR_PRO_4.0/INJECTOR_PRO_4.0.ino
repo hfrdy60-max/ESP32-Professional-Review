@@ -163,8 +163,7 @@ void loop() {
  lkTick();
  alarmBeepTick();
  static uint32_t washStopBeepAt = 0;
- if (washStopBeepUntil && (int32_t)(millis() - washStopBeepUntil) >= 0) washStopBeepUntil = 0;
- if ((washStopBeepUntil || screen == SCR_PAUSE) && curTest != TST_ULTRA &&
+ if ((washStopBeepActive || screen == SCR_PAUSE) && curTest != TST_ULTRA &&
      (uint32_t)(millis() - washStopBeepAt) >= 2000U) { washStopBeepAt = millis(); beep(1000, 80); }
  bool nextStep = btnPressed(btnNext);
  bool prevStep = btnPressed(btnPrev);
@@ -341,7 +340,7 @@ void loop() {
    else if (ok) resumeRun();
    break;
   case SCR_DONE:
-   if (ok || back) { beep(1800, 25); gotoScreen(SCR_MAIN, -1); }
+   if (ok || back) { washStopBeepActive = false; beep(1800, 25); gotoScreen(SCR_MAIN, -1); }
    break;
   case SCR_UMAX:
    if (washDrainActive) { washDrainTick(false); break; }
