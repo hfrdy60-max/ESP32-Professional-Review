@@ -105,7 +105,7 @@ bool saveCfg() {
 }
 bool saveAll() { return saveCfg(); }
 // ===================== ذخیره‌سازی کالیبراسیون (NVS) =====================
-// کالیبراسیون و رمزها با تنظیمات کارخانه یا ریست ناشی از خطای داخلی (Panic/Watchdog/Brownout) پاک می‌شوند؛ روشن‌شدن عادی آن‌ها را نگه می‌دارد.
+// Calibration, sensor-calibration state and PINs persist across every reset/power cycle; only explicit Factory Reset clears them.
 const uint32_t CAL_MAGIC = 0x494E4A33UL;
 CalSet     cset;
 CalPt      calPts[CAL_MAXPTS + 1];   uint8_t calN = 0;
@@ -309,6 +309,7 @@ void calAutoGen(uint16_t pMin, uint16_t pMax, uint16_t rMin, uint16_t rMax, uint
 void calLoadAll() {
  calDefaultSet(); calDefaultGrid(); calN = 0; memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
  blobGet("cset", &cset, sizeof(cset));
+ bool badSetBlob = blobLastReadCorrupt;
  // Sensor calibrations live in a separate CRC-protected blob; old CalSet records remain compatible.
  sensorCal = {cset.vk, 0.0f, false, false, {0, 0}};
  SensorCalState savedSensorCal = sensorCal;
@@ -320,8 +321,12 @@ void calLoadAll() {
   if (sensorCalValid) sensorCal = savedSensorCal;
   else { sensorCal = {cset.vk, 0.0f, false, false, {0, 0}}; blobSaveFault = true; }
  }
+ bool badSensorCalBlob = blobLastReadCorrupt;
+ if (badSensorCalBlob) {
+  sensorCal = {cset.vk, 0.0f, false, false, {0, 0}};
+  blobSaveFault = true;
+ }
  if (sensorCal.voltageCalibrated) cset.vk = sensorCal.voltageScale;
- bool badSetBlob = blobLastReadCorrupt;
  bool validSet = calSanitizeSet();
  if (!validSet || badSetBlob) { calSettingsValid = false; calN = 0; }
 
