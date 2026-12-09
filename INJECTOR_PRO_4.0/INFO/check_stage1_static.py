@@ -280,7 +280,7 @@ need("coilPulseStart(coilTaskMask, 16000, 40, 3000)" in coil and
      "= 10000" in coil and "COIL_SETTLE_MS = 250" in coil,
      "Coil test must run the 10-second 40/60/80% stages at the approved RPM/pulse pairs.")
 need("coilTaskStage == 0" in coil and "coilTaskStage == 1" in coil and
-     "coilTaskStage == 2 || coilTaskStage == 3" in coil and
+     "coilTaskStage == 3 || coilTaskStage == 4" in coil and
      "resStart(coilTaskMask, RES_OWNER_COIL)" in coil,
      "Coil test must measure resistance before, between, and after pulse stages.")
 need("pumpHardOff()" in coil and "injRmtFault" in coil and "bleStopPending" in coil,
