@@ -353,7 +353,7 @@ static void sendStatus() {
                 (lvlNow >= 1 ? 16U : 0U) | (lvlNow >= 2 ? 128U : 0U) | (cs.paused ? 32U : 0U) |
                 (pinIsSet() ? 64U : 0U) | (sensorCal.voltageCalibrated ? 256U : 0U) |
                 (sensorCal.tempCalibrated ? 512U : 0U) | (pumpManualFallbackActive() ? 1024U : 0U);
- bleSendf("ST,%d,%d,%u,%u,%u,%u,%u", (int)(supplyV * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(pumpCur * 10.0f + 0.5f), (unsigned)(pumpQ * 10.0f + 0.5f), alarmFlags, fl, screen);
+ bleSendf("ST,%d,%d,%u,%u,%u,%u,%u", (int)(supplyV * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(pumpCur * 10.0f + 0.5f), (unsigned)(pumpQ * 10.0f + 0.5f), (unsigned)alarmFlags, (unsigned)fl, (unsigned)screen);
  if (calSessActive()) {
   const CalStepDef &s = calSteps[calMapped()];
   float q = calStepQ(s, supplyV);
