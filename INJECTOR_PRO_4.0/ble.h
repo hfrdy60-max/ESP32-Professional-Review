@@ -116,6 +116,10 @@ static BleRxCb bleRxCallbacks;
 static volatile bool txStatusSeen = false;
 static volatile uint8_t txStatusCode = 0xFF;
 static uint8_t txRetryCount = 0;
+static bool txPending = false;
+static uint16_t txPendingNext = 0;
+static uint32_t txPendingAt = 0;
+static const uint32_t TX_NOTIFY_TIMEOUT_MS = 500UL;
 class BleTxStatusCb : public BLECharacteristicCallbacks {
  void onStatus(BLECharacteristic *, Status status, uint32_t) override {
   txStatusCode = (uint8_t)status;
@@ -157,43 +161,57 @@ static uint16_t txFree() { return (uint16_t)((txT - txH - 1 + sizeof(txq)) % siz
 static void bleTxService() {
  static uint32_t last = 0;
  if (!bleConnected || !bleTx) {
-  txT = txH; txRetryCount = 0; txStatusSeen = false;
+  txT = txH; txRetryCount = 0; txStatusSeen = false; txPending = false;
   return;
  }
- const uint32_t serviceStartUs = micros();
- for (uint8_t burst = 0; burst < 3; burst++) {
-  if (txT == txH) { txRetryCount = 0; return; }
-  uint32_t interval = txRetryCount ? 100UL : 3UL;
-  if ((uint32_t)(millis() - last) < interval) return;
-  last = millis();
 
-  uint8_t buf[182]; size_t m = 0;
-  uint16_t next = txT;
-  while (m < sizeof(buf) && next != txH) {
-   buf[m++] = (uint8_t)txq[next];
-   next = (uint16_t)((next + 1U) % sizeof(txq));
-  }
-  if (!m) return;
+ const uint32_t now = millis();
+ if (txPending) {
+  bool completed = txStatusSeen;
+  bool timedOut = !completed && (uint32_t)(now - txPendingAt) >= TX_NOTIFY_TIMEOUT_MS;
+  if (!completed && !timedOut) return;
 
+  bool success = completed &&
+    txStatusCode == (uint8_t)BLECharacteristicCallbacks::SUCCESS_NOTIFY;
+  txPending = false;
   txStatusSeen = false;
-  txStatusCode = 0xFF;
-  bleTx->setValue(buf, m);
-  bleTx->notify(); // callback status is inspected without waiting or retry loops
 
-  if (txStatusSeen && txStatusCode == (uint8_t)BLECharacteristicCallbacks::SUCCESS_NOTIFY) {
-   txT = next;
+  if (success) {
+   txT = txPendingNext;
    txRetryCount = 0;
-  } else {
-   if (txRetryCount < 2) txRetryCount++;
-   else {
-    txT = next;
-    txRetryCount = 0;
-    if (txDropped < 65535U) txDropped = (uint16_t)(txDropped + 1U);
-   }
+  } else if (txRetryCount < 2) {
+   txRetryCount++;
+   last = now;
    return;
+  } else {
+   txT = txPendingNext;
+   txRetryCount = 0;
+   if (txDropped < 65535U) txDropped = (uint16_t)(txDropped + 1U);
   }
-  if ((uint32_t)(micros() - serviceStartUs) >= 2000U) return;
  }
+
+ if (txT == txH) return;
+ uint32_t interval = txRetryCount ? 100UL : 3UL;
+ if ((uint32_t)(now - last) < interval) return;
+ last = now;
+
+ uint8_t buf[182];
+ size_t m = 0;
+ uint16_t next = txT;
+ while (m < sizeof(buf) && next != txH) {
+  buf[m++] = (uint8_t)txq[next];
+  next = (uint16_t)((next + 1U) % sizeof(txq));
+ }
+ if (!m) return;
+
+ // Mark the in-flight chunk before notify(): onStatus may run asynchronously.
+ txPendingNext = next;
+ txPendingAt = now;
+ txStatusCode = 0xFF;
+ txStatusSeen = false;
+ txPending = true;
+ bleTx->setValue(buf, m);
+ bleTx->notify();
 }
 void bleSend(const char *s) {
  if (!bleConnected || !bleTx || !s || !*s) return;
