@@ -93,8 +93,12 @@ void setup() {
  g_loopBeatMs = millis();
  Serial.printf("[BOOT] reset_reason=%d\n", (int)esp_reset_reason());
  analogSetPinAttenuation(PIN_RES, ADC_11db);
+#if ENABLE_VOLTAGE_SENSOR
  analogSetPinAttenuation(PIN_VSENS, ADC_11db);
+#endif
+#if ENABLE_LIQUID_TEMP_SENSOR
  analogSetPinAttenuation(PIN_NTC, ADC_11db);
+#endif
  for (int i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
  pinMode(PIN_PUMP, OUTPUT);  digitalWrite(PIN_PUMP, RELAY_OFF);
  pinMode(PIN_RAIL, OUTPUT);  digitalWrite(PIN_RAIL, RELAY_OFF);
