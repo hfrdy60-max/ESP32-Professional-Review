@@ -250,7 +250,7 @@ need("RES_DWELL_MS = 100" in config and "tenths >= 90 && tenths <= 170" in confi
 
 prep_start = ui.split("bool testPrepStart(", 1)[1].split("// تکرار خودکار دکمه", 1)[0]
 need("owner != PREP_OWNER_TEST" in prep_start and "!injRmtCoreReady" in prep_start and
-     "!pumpPwmReady" in prep_start and "!washDrainActive" in prep_start,
+     "!pumpPwmReady" in prep_start and "testPrepActive || washDrainActive || resBusy" in prep_start,
      "Rail preparation must reject invalid owners, active phases, and failed drivers.")
 prep_tick = ui.split("bool testPrepTick(bool back)", 1)[1].split("void umGoto(", 1)[0]
 need("bleStopPending" in prep_tick and "!injRmtCoreReady" in prep_tick and
