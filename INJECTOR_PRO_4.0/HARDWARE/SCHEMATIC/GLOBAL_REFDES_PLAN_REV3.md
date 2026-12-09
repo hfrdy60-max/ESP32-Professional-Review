@@ -146,3 +146,6 @@ TP1=+12V_PROT، TP2=+12V_SYS_BUS، TP3=+5V_SYS، TP4=+3V3_MCU، TP5=GND_STAR، T
 - نوع clamp بوبین پس از انتخاب رله واقعی، دانستن جریان/اندوکتانس و اندازه‌گیری زمان قطع تعیین می‌شود.
 - D10/D11/D12 در این مرحله RefDes برای محل سرکوبگر بوبین هستند؛ مقادیر و مدل دقیق DNP/TBD باقی می‌مانند.
 - راهنمای Omron: https://omronfs.omron.com/en_US/ecb/products/pdf/auto_precautions.pdf
+
+
+> **یادداشت Rev4 (2026-12-09):** این جدول RefDes نسخه Rev3 تاریخی است و برای CAD جدید باید با `BOM_PRELIMINARY_REV4.md` و `REV4_COMPONENT_DECISIONS.md` همسان‌سازی شود. Pin Mapping فعلی Firmware: BACK=GPIO33، Rail relay=GPIO23، Supply ADC=GPIO36/VP؛ انکودر حذف شده است.
