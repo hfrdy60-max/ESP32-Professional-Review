@@ -68,6 +68,7 @@ const uint32_t TEST_PREP_OPEN_MS = 2000;
 const uint32_t PUMP_PWM_HZ   = 20000;
 const uint8_t  PUMP_PWM_BITS = 10;
 const uint8_t  PUMP_CH       = 0;
+const uint8_t  BUZ_CH        = 8; // Separate LEDC speed group from pump channel 0.
 const float    PUMP_RAMP_UP  = 100.0f;    
 const float    PUMP_RAMP_DN  = 300.0f;
 const uint32_t PUMP_PRIME_MS = 800;
@@ -144,7 +145,9 @@ const uint32_t UM_LEAK_PUMP_MAX_MS = 180000;
 const char *FW_VER = "4.1-dev";
 volatile bool bleConnected = false;
 volatile bool bleStopPending = false; 
-bool blePressOK = false, blePressBack = false;
+volatile bool blePressOK = false, blePressBack = false;
+volatile bool calZeroStepDeadhead = false;
+volatile bool bleCycleRemoteOwned = false;
 enum { RS_OK = 0, RS_BAD = 1, RS_OPEN = 2, RS_SHORT = 3 };
 enum ResOwner : uint8_t {
  RES_OWNER_NONE = 0, RES_OWNER_MENU, RES_OWNER_TEST, RES_OWNER_COIL, RES_OWNER_UMAX, RES_OWNER_CAL
