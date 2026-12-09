@@ -77,6 +77,17 @@ need('if (isStop) bleStopPending = true' in ble and "bleQT = bleQH" in ble,
      "STOP must be latched immediately and take queue priority.")
 need("txq[8192]" in ble and "ERR,TXDROP" in ble,
      "BLE TX queue/drop reporting contract is missing.")
+need("static bool txPending = false" in ble and
+     "txPendingNext" in ble and "TX_NOTIFY_TIMEOUT_MS" in ble,
+     "BLE notifications must use an asynchronous in-flight state with a bounded timeout.")
+need("bleTx->notify();" in ble and "if (txStatusSeen && txStatusCode" not in ble,
+     "BLE TX must not assume the notify callback completes synchronously.")
+tx_service = ble.split("static void bleTxService()", 1)[1].split("void bleSend(const char *s)", 1)[0]
+need("txPendingAt" in tx_service and "TX_NOTIFY_TIMEOUT_MS" in tx_service and
+     "txPending = true" in tx_service,
+     "BLE TX pending notifications must be retried/dropped only after callback or timeout.")
+need("while (" not in tx_service,
+     "BLE TX service must not contain a blocking wait loop.")
 need("resBusy" in ble and '"ERR,BUSY"' in ble,
      "Commands outside the safe allowlist must be rejected during resistance dwell.")
 set_handler = ble.split('else if (!strcmp(c, "SET")', 1)[1].split("else if", 1)[0]
