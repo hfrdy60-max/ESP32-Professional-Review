@@ -71,10 +71,12 @@ const uint8_t  PUMP_CH       = 0;
 const float    PUMP_RAMP_UP  = 100.0f;    // درصد بر ثانیه
 const float    PUMP_RAMP_DN  = 300.0f;
 const uint32_t PUMP_PRIME_MS = 800;
-const float    PUMP_DEF_WORK = 70.0f;     // اگر کالیبره نشده
+const float    PUMP_DEF_WORK = 50.0f;     // درصد آغاز حالت دستی در نبود پیش‌نیازهای کالیبراسیون
 const float    PUMP_DEF_LEAK = 85.0f;
 const int8_t   PUMP_OFS_MAX  = 30;
 const int8_t   PUMP_OFS_STEP = 3;         // هر بار فشردن + / - : 3 درصد
+const uint32_t PUMP_FALLBACK_WARN_MS = 3000; // بوق هشدار حالت PWM دستی هر 3 ثانیه
+const float PUMP_FALLBACK_STEP = 3.0f;       // گام دکمه‌های توان دستی
 const float VSENS_K = (100.0f + 10.0f) / 10.0f; // تقسیم مقاومتی 100K بالا / 10K پایین؛ خروجی ایمن‌تر برای گذراها
 const float V_ASSUMED = 12.0f, V_MIN_VALID = 5.0f;
 enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3, PM_LEAK5 = 4, PM_LEAKCAL = 5 };
