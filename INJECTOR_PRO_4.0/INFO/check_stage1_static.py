@@ -123,8 +123,8 @@ need("digitalWrite(INJ_PINS[k], LOW)" in pump,
 
 # Board-specific pin and leak-test contract.
 need("#define ENABLE_VOLTAGE_SENSOR 0" in config and
-     "#define ENABLE_LIQUID_TEMP_SENSOR 0" in config and "#define CAL_STRICT 0" in config,
-     "Deferred voltage/temperature modules must be disabled with nominal-reference calibration.")
+     "#define ENABLE_LIQUID_TEMP_SENSOR 0" in config and "#define CAL_STRICT 1" in config,
+     "Optional sensor modules must remain disabled for this hardware revision and strict calibration must retain its 30-second settle requirement.")
 need("!ENABLE_VOLTAGE_SENSOR && !ENABLE_LIQUID_TEMP_SENSOR" in cal and
      "return (CAL_STRICT ||" in cal and "CAL_SETTLE_MS" in cal,
      "Calibration must retain the required 30-second settling period when optional sensors are disabled.")
@@ -377,6 +377,13 @@ need("float vs = (pumpCtl && !pumpManualFallbackActive() && pumpSensorCalibratio
      "Manual fallback and pump-control-off must drive literal PWM without voltage compensation.")
 
 
+need("CAL_SETTLE_MS" in config and
+     "(CAL_STRICT || (!ENABLE_VOLTAGE_SENSOR && !ENABLE_LIQUID_TEMP_SENSOR)) ? CAL_SETTLE_MS : 3000UL" in cal,
+     "Strict pump calibration must preserve the 30-second settling window.")
+need("pumpMode = (curTest == TST_ULTRA) ? (uint8_t)PM_OFF : returnMode;" in ui,
+     "Pump mode selection must compile without enum/non-enum conditional warnings.")
+need("(unsigned)alarmFlags, (unsigned)fl, (unsigned)screen" in ble,
+     "BLE status bitfields must be passed with unsigned types matching the wire format.")
 need("if (pumpCtl && pumpMode != PM_OFF && (!tempOk || !voltOk || !pumpSensorCalibrationReady())) a |= AL_SENSOR;" in pump,
      "Missing sensor alarm must only be asserted for active pump-control fallback.")
 alarm_beep = ui.split("void alarmBeepTick()", 1)[1].split("// ---- رمز جفت‌سازی", 1)[0]
