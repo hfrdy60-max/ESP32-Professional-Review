@@ -305,6 +305,7 @@ void injStop() {
  if (stopped) { portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = false; portEXIT_CRITICAL(&injRmtMux); }
 }
 
+#if ENABLE_LIQUID_TEMP_SENSOR
 // ===================== NTC 10K B3950 و پایش دما =====================
 // مدار مورد انتظار: 3.3V -- مقاومت ثابت 10K -- GPIO35 -- NTC 10K B3950 -- GND
 void tempInit() {
@@ -357,6 +358,20 @@ bool tempStable() {
  float slope = (tHistN * sxy - sx * sy) / den;
  return fabsf(slope) < CAL_TSLOPE_MAX;
 }
+
+#else
+// Sensor-free default: use the configured nominal reference point.
+// No temperature protection is available in this mode.
+void tempInit() {
+ tempC = cset.tref; tempOk = true; tempBad = 0;
+ tempSampleAt = 0; ntcFaultAt = 0; ntcFaultShutdown = false;
+ tHistN = 0; tHistAt = 0;
+}
+void tempTick() { tempC = cset.tref; tempOk = true; ntcFaultShutdown = false; }
+bool tempStable() { return true; }
+#endif
+
+#if ENABLE_VOLTAGE_SENSOR
 float vBuf[16]; uint8_t vN = 0, vI = 0; uint32_t vAt = 0;
 void voltSample() {
  uint32_t s = 0;
@@ -372,6 +387,12 @@ void voltSample() {
  supplyV = a / vN; voltOk = (supplyV >= V_MIN_VALID);
 }
 void voltTick() { uint32_t n = millis(); if (n - vAt < 40) return; vAt = n; voltSample(); }   // میانگین متحرک 16 نمونه؛ پمپ روشن = ولتاژ زیر بار
+
+#else
+// No voltage ADC is fitted: calculations use the configured nominal reference voltage.
+void voltSample() { supplyV = cset.vref; voltOk = false; }
+void voltTick() { supplyV = cset.vref; voltOk = false; }
+#endif
 // ===================== پمپ: PWM آزاد (feedforward) =====================
 static bool pumpPwmReady = false;
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
