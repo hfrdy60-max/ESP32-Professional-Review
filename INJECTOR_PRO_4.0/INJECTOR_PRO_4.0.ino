@@ -77,7 +77,8 @@ void displayFlushMeasured() {
 
 bool displayReady = false;
 bool storageCanWriteNow() {
- return pumpMode == PM_OFF && !injOn && !g_run && !resBusy && !calSessActive();
+ return pumpMode == PM_OFF && !injOn && !g_run && !resBusy &&
+        (!calSessActive() || calCheckpointWindow);
 }
 static void memoryDiagTick() {
 #if INJ_MEM_DEBUG
@@ -154,7 +155,8 @@ void loop() {
  const uint32_t loopStartUs = micros();
  g_loopBeatMs = millis();
  feedLoopWDT();
- static bool voltageStopHandled = false, ntcStopHandled = false, deadStopHandled = false, injFaultHandled = false;
+ static bool voltageStopHandled = false, voltageSensorStopHandled = false;
+ static bool ntcStopHandled = false, deadStopHandled = false, injFaultHandled = false;
  pumpTick();
  beepTick();
  memoryDiagTick();
@@ -163,6 +165,8 @@ void loop() {
  if (!injRmtFault) injFaultHandled = false;
  if (voltageLowLatch && !voltageStopHandled) { voltageStopHandled = true; emergencyStop(); }
  if (!voltageLowLatch) voltageStopHandled = false;
+ if (voltageSensorFault && !voltageSensorStopHandled) { voltageSensorStopHandled = true; emergencyStop(); }
+ if (!voltageSensorFault) voltageSensorStopHandled = false;
  if (ntcFaultShutdown && !ntcStopHandled) { ntcStopHandled = true; emergencyStop(); }
  if (!ntcFaultShutdown) ntcStopHandled = false;
  if (deadTripped && !deadStopHandled) { deadStopHandled = true; emergencyStop(); }
@@ -187,11 +191,11 @@ void loop() {
  bool nextStep = btnPressed(btnNext);
  bool prevStep = btnPressed(btnPrev);
  int d = (nextStep ? 1 : 0) - (prevStep ? 1 : 0);
- bool bleOkPress = blePressOK;
+ bool bleOkPress = blePressOK.exchange(false, std::memory_order_acq_rel);
+ bool bleBackPress = blePressBack.exchange(false, std::memory_order_acq_rel);
  bool okBtn = btnPressed(btnOk) || bleOkPress;
  bool ok = okBtn;
- bool back     = btnPressed(btnBack) || blePressBack;
- blePressOK = false; blePressBack = false;
+ bool back = btnPressed(btnBack) || bleBackPress;
  if (ok || back || d) authTouch(0);
  static uint32_t lastDraw = 0, lastAnim = 0;
  switch (screen) {
@@ -463,6 +467,7 @@ void loop() {
  if (cfgPending && !resBusy && millis() - cfgPendingAt > 2000 && screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) { cfgPending = false; saveCfg(); }
  blobFlushTick();
  pumpSaveLastTick();
+ calCheckpointTick();
  bleTick();
  feedLoopWDT();
  delay(1);
