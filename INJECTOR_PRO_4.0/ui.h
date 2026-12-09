@@ -843,6 +843,7 @@ void resumeRun() {
 void finishTest(bool ok, uint32_t elMs) {
  (void)elMs;
  bool needDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f || testPrepActive;
+ if (!ok && (curTest == TST_CLEAN || curTest == TST_UMAX)) washStopBeepUntil = millis() + 6000UL;
  stopAll();
  if (curTest != TST_ULTRA && needDrain && washDrainStart(PREP_OWNER_TEST, ok)) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
@@ -1391,6 +1392,7 @@ void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
 void umaxEnd(bool ok) {
  if (resBusy && resCurrentOwner() == RES_OWNER_UMAX) { resAbort = true; return; }
  bool needDrain = ok || umNeedsDrain || umPumpOn || testPrepActive || pumpMode != PM_OFF || pumpCur > 0.5f;
+ if (!ok) washStopBeepUntil = millis() + 6000UL;
  umResPending = false;
  if (ok) g_mask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
  injOn = false;
@@ -1701,7 +1703,11 @@ void drawRun(uint32_t el, uint32_t rpmShown, uint32_t pulseShown, uint32_t remai
  }
  { char pb[10]; snprintf(pb, sizeof(pb), "P%d%%", (int)(pumpCur + 0.5f)); drawSmall(runStepTot > 0 ? 46 : 4, 0, pb); }   // درصد زنده‌ی پمپ
  uint16_t c0 = WHITE, c1 = WHITE, c2 = WHITE;
- if (leakPhase) {
+ if (curTest == TST_LEAK) {
+  drawFa(FA_L_PUMP, 124, 16);
+  drawSmall(4, 20, leakPhase ? "PUMP ON" : "PUMP OFF");
+  drawFa(FA_L_CLOSED, 124, 32);
+ } else if (leakPhase) {
   if (curTest == TST_CLEAN) drawFa(FA_T_LEAK, 124, 16);
   else { drawFa(FA_L_PUMP, 124, 16); drawFa(FA_V_ON, 31, 16); }
   drawFa(FA_L_CLOSED, 124, 32);
