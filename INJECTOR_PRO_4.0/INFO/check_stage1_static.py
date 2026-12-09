@@ -320,6 +320,7 @@ need("sg.mask" in ui and "SELECT CYLINDERS" in ui and 'putUChar("smask", sg.mask
 need("st = 100" in ui and "st = 500" in ui and ">= 2000U" in main and "manualRepeatAt" in main,
      "Manual RPM/pulse increments and two-second hold-repeat are required.")
 need("UM_FLOW_PROFILE[5]" in config and "UM_FLOW_PROFILE[k]" in ui and
+     "el % UM_FLOW_MS" in ui and "case TST_FULL" in ui and
      "UP_COOL" not in ui and "UM_COOL_MS" not in config,
      "UMAX must use a shared dynamic flow profile and omit COOL.")
 need("umGoto(UP_NORMAL)" in ui and "umGoto(UP_ASK)" in ui and

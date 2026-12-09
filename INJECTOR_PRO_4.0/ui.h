@@ -313,7 +313,11 @@ void drawTestTitle(uint8_t t, int16_t xRight, int16_t y, bool withNum) {
 void profile(uint8_t t, uint32_t el, uint32_t tot, uint32_t &rpm, uint32_t &pulse, bool &inject) {
  inject = true;
  switch (t) {
-  case TST_FULL:   rpm = 6000; pulse = 14000; break;
+  case TST_FULL: {
+   uint32_t slot = UM_FLOW_MS / 5U;
+   uint8_t k = (uint8_t)min((uint32_t)4, (el % UM_FLOW_MS) / slot);
+   rpm = UM_FLOW_PROFILE[k].rpm; pulse = UM_FLOW_PROFILE[k].pulse;
+  } break;
  break;
   case TST_LEAK:   inject = false; rpm = 0; pulse = 0; break;
   case TST_CLEAN:
@@ -822,6 +826,7 @@ void pauseRun(uint32_t el) {
  lastEl = el;
  pausedAt = millis();
  stopAll();
+ if (testNeedsDrain && curTest != TST_ULTRA) digitalWrite(PIN_RAIL, RELAY_ON);
  beep(1200, 60);
  pauseBeepAt = millis();
  screen = SCR_PAUSE; flipDir = 0; dirty = true;
