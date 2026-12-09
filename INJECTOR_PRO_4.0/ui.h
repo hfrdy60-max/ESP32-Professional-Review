@@ -1344,7 +1344,10 @@ void drawAlarmOverlay() {
 }
 void alarmBeepTick() {
  static uint32_t lastB = 0;
- if (!(alarmFlags & (AL_OVER | AL_SENSOR | AL_DEAD | AL_LOWV))) { lastB = 0; return; }
+ uint8_t soundFlags = alarmFlags & (AL_OVER | AL_DEAD | AL_LOWV);
+ // During a running manual-PWM fallback, AL_SENSOR has its own exact 3-second warning.
+ if ((alarmFlags & AL_SENSOR) && !(pumpCtl && pumpMode != PM_OFF)) soundFlags |= AL_SENSOR;
+ if (!soundFlags) { lastB = 0; return; }
  if (millis() - lastB > 4000) { lastB = millis(); beep(900, 120); }
 }
 
