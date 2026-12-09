@@ -9,6 +9,7 @@ volatile uint8_t  g_mask    = 0x0F;
 
 // وضعیت سنسورها و latchهای ایمنی
 float tempC = 25.0f;
+float tempRawC = 25.0f; // NTC temperature before the stored sensor offset
 float supplyV = 12.0f;
 bool tempOk = false;
 bool voltOk = false;
@@ -311,6 +312,7 @@ void injStop() {
 void tempInit() {
  pinMode(PIN_NTC, INPUT);
  tempOk = false; tempBad = 0; tempSampleAt = 0;
+ tempRawC = 25.0f; tempC = tempRawC + sensorCal.tempOffsetC;
  ntcFaultAt = 0; ntcFaultShutdown = false; tHistN = 0;
 }
 void tempTick() {
@@ -326,7 +328,7 @@ void tempTick() {
    float invK = (1.0f / 298.15f) + (logf(rNtc / 10000.0f) / 3950.0f);
    float t = (1.0f / invK) - 273.15f;
    if (!(t >= -40.0f && t <= 150.0f)) bad = true;
-   else { tempC = t; tempOk = true; tempBad = 0; }
+   else { tempRawC = t; tempC = tempRawC + sensorCal.tempOffsetC; tempOk = true; tempBad = 0; }
   }
   if (bad) {
    if (tempBad < 3) tempBad++;
@@ -360,15 +362,15 @@ bool tempStable() {
 }
 
 #else
-// Sensor-free default: use the configured nominal reference point.
-// No temperature protection is available in this mode.
+// Sensor-free mode is explicitly unavailable for automatic calibration.
+// Nominal temperature is display-only; it must never be reported as a valid sensor reading.
 void tempInit() {
- tempC = cset.tref; tempOk = true; tempBad = 0;
- tempSampleAt = 0; ntcFaultAt = 0; ntcFaultShutdown = false;
- tHistN = 0; tHistAt = 0;
+ tempRawC = cset.tref; tempC = tempRawC + sensorCal.tempOffsetC;
+ tempOk = false; tempBad = 0; tempSampleAt = 0;
+ ntcFaultAt = 0; ntcFaultShutdown = false; tHistN = 0; tHistAt = 0;
 }
-void tempTick() { tempC = cset.tref; tempOk = true; ntcFaultShutdown = false; }
-bool tempStable() { return true; }
+void tempTick() { tempRawC = cset.tref; tempC = tempRawC + sensorCal.tempOffsetC; tempOk = false; ntcFaultShutdown = false; }
+bool tempStable() { return false; }
 #endif
 
 #if ENABLE_VOLTAGE_SENSOR
@@ -380,7 +382,7 @@ void voltSample() {
 #if SIM_ANALOG
  v = 8.0f + (mv / 3300.0f) * 8.0f;
 #else
- v = mv / 1000.0f * VSENS_K * cset.vk;
+ v = mv / 1000.0f * VSENS_K * (sensorCal.voltageCalibrated ? sensorCal.voltageScale : cset.vk);
 #endif
  vBuf[vI] = v; vI = (vI + 1) & 15; if (vN < 16) vN++;
  float a = 0; for (uint8_t i = 0; i < vN; i++) a += vBuf[i];
@@ -394,6 +396,22 @@ void voltSample() { supplyV = cset.vref; voltOk = false; }
 void voltTick() { supplyV = cset.vref; voltOk = false; }
 #endif
 // ===================== پمپ: PWM آزاد (feedforward) =====================
+// Automatic pump-map control is permitted only when BOTH fitted sensors are
+// live and individually calibrated, and the multi-point pump table is valid.
+bool pumpSensorCalibrationReady() {
+#if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
+ return voltOk && tempOk && sensorCal.voltageCalibrated && sensorCal.tempCalibrated;
+#else
+ return false;
+#endif
+}
+bool pumpAutoCalibrationReady() {
+ return pumpCtl && pumpSensorCalibrationReady() && calibrationValid();
+}
+bool pumpManualFallbackActive() {
+ return pumpCtl && !pumpAutoCalibrationReady();
+}
+
 static bool pumpPwmReady = false;
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
 #define PUMP_ATTACH() (pumpPwmReady = ledcAttach(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS))
@@ -405,6 +423,8 @@ static bool pumpPwmReady = false;
 uint8_t pumpMode = PM_OFF;
 volatile bool pumpPrepFullDuty = false; // 1-second fuel-rail prime bypasses the normal ramp, but never bypasses shutdown interlocks.
 float   pumpCur = 0.0f, pumpManualPct = 0.0f, pumpBase = 0.0f, pumpOutPct = 0.0f, pumpQ = 0.0f;
+float pumpFallbackPct = PUMP_DEF_WORK;
+uint32_t pumpFallbackBeepAt = 0;
 int8_t  pumpOfs = 0;
 bool    pumpOfsLock = false, pumpOor = false, pumpHaveTbl = true;
 uint8_t alarmFlags = 0;
@@ -419,6 +439,20 @@ float pumpCompute() {
  pumpOor = false;
  pumpQ = pumpQNow();
  if (pumpMode == PM_OFF) return 0.0f;
+ // Explicit manual calibration screens and the mandatory rail-prime mode retain
+ // their own commanded value; normal operation follows the settings switch.
+ if (pumpMode == PM_MANUAL || pumpMode == PM_LEAKCAL) {
+  pumpBase = pumpManualPct; pumpHaveTbl = true;
+  return constrain(pumpManualPct, 0.0f, 100.0f);
+ }
+ // With pump control disabled, command full PWM (still subject to the device ceiling
+ // and all independent shutdown interlocks below).
+ if (!pumpCtl) { pumpBase = 100.0f; pumpHaveTbl = true; return 100.0f; }
+ // Missing/uncalibrated sensors OR a missing/invalid flow map select manual PWM.
+ if (pumpManualFallbackActive()) {
+  pumpBase = pumpFallbackPct; pumpHaveTbl = false;
+  return constrain(pumpFallbackPct, 0.0f, 100.0f);
+ }
  if (pumpMode == PM_LEAK5) {
   bool validLeakDuty = leak5BarCalibrated && (leak5BarDuty <= cset.pctMax);
   pumpBase = leak5BarDuty;
@@ -426,12 +460,18 @@ float pumpCompute() {
   pumpOor = !validLeakDuty;
   return validLeakDuty ? constrain(leak5BarDuty, 0.0f, 100.0f) : 0.0f;
  }
- if (pumpMode == PM_MANUAL || pumpMode == PM_LEAKCAL) { pumpBase = pumpManualPct; pumpHaveTbl = true; return constrain(pumpManualPct, 0.0f, 100.0f); }
- float pct;
- if (!pumpCtl) { pct = pumpLastDuty; pumpHaveTbl = true; }
- else pct = calPumpPct(pumpMode == PM_LEAK ? 0.0f : pumpQ, pumpMode == PM_LEAK, &pumpOor, &pumpHaveTbl);
+ float pct = calPumpPct(pumpMode == PM_LEAK ? 0.0f : pumpQ, pumpMode == PM_LEAK, &pumpOor, &pumpHaveTbl);
  pumpBase = pct;
  return constrain(pct + (pumpOfsLock ? 0 : (int)pumpOfs), 0.0f, 100.0f);
+}
+static void pumpFallbackWarningTick(uint32_t now) {
+ bool active = pumpManualFallbackActive() && pumpMode != PM_OFF &&
+               pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL && pumpCur > 0.5f;
+ if (!active) { pumpFallbackBeepAt = 0; return; }
+ if (!pumpFallbackBeepAt) { pumpFallbackBeepAt = now; return; }
+ if ((uint32_t)(now - pumpFallbackBeepAt) >= PUMP_FALLBACK_WARN_MS) {
+  beep(750, 100); pumpFallbackBeepAt = now;
+ }
 }
 void pumpHardOff() { pumpPrepFullDuty = false; pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; if (pumpPwmReady) PUMP_WRITE(0); else { pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); } }
 void pumpTick();
@@ -478,7 +518,7 @@ void pumpTick() {
  float target = pumpCompute();
  uint8_t a = 0;
  if (alarmOverLatch) a |= AL_OVER;
- if (!tempOk && now > 6000) a |= AL_SENSOR;             // بی‌صدا به ضریب 1 برنگرد: هشدار دائمی
+ if (!tempOk || !voltOk || (pumpCtl && !pumpSensorCalibrationReady())) a |= AL_SENSOR; // نبود/عدم کالیبراسیون سنسور
  if (deadTripped) a |= AL_DEAD;
  if (supplyV < 9.0f || voltageLowLatch) a |= AL_LOWV;
  if (pumpMode != PM_OFF && pumpOor) a |= AL_OOR;
@@ -491,8 +531,8 @@ void pumpTick() {
  if (target > pumpCur) { pumpCur += PUMP_RAMP_UP * dt; if (pumpCur > target) pumpCur = target; }
  else if (target < pumpCur) { pumpCur -= PUMP_RAMP_DN * dt; if (pumpCur < target) pumpCur = target; }
  if (pumpCur < 0.01f) pumpCur = 0.0f;
- if (pumpCtl && pumpMode == PM_WORK && pumpCur > 0.0f) pumpLastDuty = constrain(pumpCur - (pumpOfsLock ? 0 : pumpOfs), 0.0f, 100.0f);
- float vs = voltOk ? supplyV : cset.vref;
+ if (pumpAutoCalibrationReady() && pumpMode == PM_WORK && pumpCur > 0.0f) pumpLastDuty = constrain(pumpCur - (pumpOfsLock ? 0 : pumpOfs), 0.0f, 100.0f);
+ float vs = pumpSensorCalibrationReady() ? supplyV : cset.vref;
  float duty = pumpCur / 100.0f * cset.vref / vs;               // جبران ولتاژ تغذیه
  if (!isfinite(duty) || !isfinite(pumpCur) || !isfinite(vs) || vs <= 0.0f) {
   pumpOor = true; pumpHardOff(); return;
@@ -502,6 +542,7 @@ void pumpTick() {
  if (duty > cap) duty = cap;
  pumpOutPct = duty * 100.0f;
  PUMP_WRITE((uint32_t)(duty * ((1UL << PUMP_PWM_BITS) - 1) + 0.5f));
+ pumpFallbackWarningTick(now);
 }
 // تا وقتی دما بالاست هیچ تستی شروع نمی‌شود
 bool alarmAckOver() { return !alarmOverLatch; }
@@ -509,6 +550,7 @@ bool startBlocked() {
  if (!injRmtCoreReady || injRmtFault) { beep(600, 300); return true; }
  if (!pumpPwmReady) { beep(600, 300); return true; }
  if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown) { beep(600, 300); return true; }
- if (!calibrationValid()) { Serial.println("START BLOCKED: valid pump calibration required"); beep(600, 300); return true; }
+ if (!calSettingsValid) { Serial.println("START BLOCKED: invalid pump safety settings"); beep(600, 300); return true; }
+ // Missing sensors/calibration map are handled by the warned 50% manual fallback.
  return false;
 }
