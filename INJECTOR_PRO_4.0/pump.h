@@ -441,24 +441,26 @@ float pumpCompute() {
  if (pumpMode == PM_OFF) return 0.0f;
  // Explicit manual calibration screens and the mandatory rail-prime mode retain
  // their own commanded value; normal operation follows the settings switch.
+ if (pumpMode == PM_LEAK5) {
+  // The 5-bar mechanical-gauge calibration is independent of the optional V/T sensors
+  // and must take priority over pumpCtl=false and the generic 50% fallback.
+  bool validLeakDuty = leak5BarCalibrated && isfinite(leak5BarDuty) &&
+                       leak5BarDuty >= 0.0f && leak5BarDuty <= cset.pctMax;
+  pumpBase = validLeakDuty ? leak5BarDuty : 0.0f;
+  pumpHaveTbl = validLeakDuty;
+  pumpOor = !validLeakDuty;
+  return validLeakDuty ? constrain(leak5BarDuty, 0.0f, 100.0f) : 0.0f;
+ }
  if (pumpMode == PM_MANUAL || pumpMode == PM_LEAKCAL) {
   pumpBase = pumpManualPct; pumpHaveTbl = true;
   return constrain(pumpManualPct, 0.0f, 100.0f);
  }
- // With pump control disabled, command full PWM (still subject to the device ceiling
- // and all independent shutdown interlocks below).
+ // With pump control disabled, command full PWM in ordinary work modes.
  if (!pumpCtl) { pumpBase = 100.0f; pumpHaveTbl = true; return 100.0f; }
  // Missing/uncalibrated sensors OR a missing/invalid flow map select manual PWM.
  if (pumpManualFallbackActive()) {
   pumpBase = pumpFallbackPct; pumpHaveTbl = false;
   return constrain(pumpFallbackPct, 0.0f, 100.0f);
- }
- if (pumpMode == PM_LEAK5) {
-  bool validLeakDuty = leak5BarCalibrated && (leak5BarDuty <= cset.pctMax);
-  pumpBase = leak5BarDuty;
-  pumpHaveTbl = validLeakDuty;
-  pumpOor = !validLeakDuty;
-  return validLeakDuty ? constrain(leak5BarDuty, 0.0f, 100.0f) : 0.0f;
  }
  float pct = calPumpPct(pumpMode == PM_LEAK ? 0.0f : pumpQ, pumpMode == PM_LEAK, &pumpOor, &pumpHaveTbl);
  pumpBase = pct;
@@ -474,6 +476,30 @@ static void pumpFallbackWarningTick(uint32_t now) {
  }
 }
 void pumpHardOff() { pumpPrepFullDuty = false; pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; if (pumpPwmReady) PUMP_WRITE(0); else { pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); } }
+bool injRmtRecover() {
+ // Recovery is deliberately explicit and only legal after the caller has confirmed
+ // the UI is idle. Never clear a fault while a pulse engine may still be running.
+ if (g_run || injStartPending) return false;
+ g_run = false; injStartPending = false;
+ PUMP_WRITE(0);
+ digitalWrite(PIN_RAIL, RELAY_OFF);
+ for (uint8_t i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
+ if (!injRmtStopChannels()) return false;
+ for (uint8_t i = 0; i < 4; i++) {
+  if (injRmtEnabled[i]) return false;
+  injRmtTxErrors[i] = 0;
+  injNextAt[i] = 0;
+ }
+ portENTER_CRITICAL(&injRmtMux);
+ injAppliedMask = 0; injAppliedPeriodUs = 0; injAppliedPulseUs = 0;
+ injAppliedRpm = 0; injAppliedPulse = 0;
+ injRmtReconfiguring = false;
+ portEXIT_CRITICAL(&injRmtMux);
+ injRmtFault = false;
+ g_loopWatchdogTrip = false;
+ return true;
+}
+
 void pumpTick();
 void pumpPrime() {   
  pumpPrimeUntil = millis() + PUMP_PRIME_MS + 200;
@@ -504,14 +530,16 @@ void pumpTick() {
  
  if (tempOk && tempC >= cset.tmax) alarmOverLatch = true;
  else if (alarmOverLatch && tempOk && tempC < cset.tmax - 3.0f) alarmOverLatch = false;   
- bool dh = (pumpMode != PM_OFF && pumpCur > 1.0f && !injOn && now > pumpPrimeUntil);
+ bool dh = (pumpMode != PM_OFF && pumpCur > 1.0f && !injOn && (int32_t)(now - pumpPrimeUntil) > 0);
  if (!dh) deadStart = 0;
  else if (!deadStart) deadStart = now;
  else {
   
-  uint32_t hardLimitSec = (pumpMode == PM_LEAK || pumpMode == PM_LEAK5 || pumpMode == PM_LEAKCAL) ? 60UL : 30UL;
+  bool leakMode = (pumpMode == PM_LEAK || pumpMode == PM_LEAK5 || pumpMode == PM_LEAKCAL);
+  uint32_t hardLimitSec = calZeroStepDeadhead ? (CAL_SETTLE_MS / 1000UL + 30UL) : (leakMode ? 60UL : 30UL);
+  uint32_t minimumSec = calZeroStepDeadhead ? (CAL_SETTLE_MS / 1000UL + 30UL) : (leakMode ? 30UL : 1UL);
   uint32_t configuredSec = cset.deadheadSec;
-  uint32_t effectiveLimitSec = (configuredSec < hardLimitSec) ? configuredSec : hardLimitSec;
+  uint32_t effectiveLimitSec = constrain(configuredSec, minimumSec, hardLimitSec);
   if (now - deadStart >= effectiveLimitSec * 1000UL) deadTripped = true;
  }
  if (pumpMode == PM_OFF) { deadTripped = false; deadStart = 0; }
