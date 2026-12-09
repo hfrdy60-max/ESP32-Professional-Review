@@ -349,7 +349,10 @@ static bool calIdle() { return !calSessPending() && (idleScr() || (screen == SCR
 // ---- وضعیت زنده برای گوشی (هر 500 میلی‌ثانیه، بعد از WATCH,1)
 static void sendStatus() {
  uint8_t lvlNow = authLevel(AUTH_BLE); if (!lvlNow) lvlNow = authLevel(AUTH_SER);
- uint8_t fl = (tempOk ? 1 : 0) | (voltOk ? 2 : 0) | (pumpCtl ? 4 : 0) | (tblOk ? 8 : 0) | (lvlNow >= 1 ? 16 : 0) | (lvlNow >= 2 ? 128 : 0) | (cs.paused ? 32 : 0) | (pinIsSet() ? 64 : 0);
+ uint16_t fl = (tempOk ? 1U : 0U) | (voltOk ? 2U : 0U) | (pumpCtl ? 4U : 0U) | (tblOk ? 8U : 0U) |
+                (lvlNow >= 1 ? 16U : 0U) | (lvlNow >= 2 ? 128U : 0U) | (cs.paused ? 32U : 0U) |
+                (pinIsSet() ? 64U : 0U) | (sensorCal.voltageCalibrated ? 256U : 0U) |
+                (sensorCal.tempCalibrated ? 512U : 0U) | (pumpManualFallbackActive() ? 1024U : 0U);
  bleSendf("ST,%d,%d,%u,%u,%u,%u,%u", (int)(supplyV * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(pumpCur * 10.0f + 0.5f), (unsigned)(pumpQ * 10.0f + 0.5f), alarmFlags, fl, screen);
  if (calSessActive()) {
   const CalStepDef &s = calSteps[calMapped()];
@@ -381,7 +384,7 @@ static bool cmdArgCountValid(const char *c, int n) {
   {"OPPIN",2,2},{"OPPINCLR",1,1},{"LOGOUT",1,1},{"WATCH",2,2},{"STATUS",1,1},
   {"HB",1,1},{"ACK",1,1},{"GETCFG",1,1},{"SET",3,3},{"START",2,2},{"STOP",1,1},
   {"LIVE",3,3},{"NEXT",1,1},{"DIRTY",2,2},{"PUMPOFS",2,2},{"SENS",1,1},
-  {"TEL",2,2},{"PUMPCTL",2,2},{"GETCS",1,1},{"SETCS",19,19},{"VCAL",2,2},
+  {"TEL",2,2},{"PUMPCTL",2,2},{"GETCS",1,1},{"SETCS",19,19},{"VCAL",2,2},{"TCAL",2,2},
   {"CALSTART",1,2},{"CALGRID",3,3},{"CALSTOP",1,1},{"CALNEXT",1,1},{"CALPREV",1,1},
   {"CALREPEAT",1,1},{"CALGOTO",2,2},{"CALPCT",2,2},{"CALADJ",2,2},{"CALREC",1,2},
   {"PTS",1,1},{"TBLGET",1,1},{"PTADD",3,5},{"PTSET",4,4},{"PTDEL",2,2},
@@ -419,6 +422,7 @@ static bool cmdNumericRangesValid(const char *c, int n, const long a[24]) {
  if (!strcmp(c, "PUMPOFS")) return ARG_IN(1, -(int)PUMP_OFS_MAX, (int)PUMP_OFS_MAX);
  if (!strcmp(c, "LIVE")) return ARG_IN(1, 300, 6500) && ARG_IN(2, 500, 20000);
  if (!strcmp(c, "VCAL")) return ARG_IN(1, 500, 2000);
+  if (!strcmp(c, "TCAL")) return ARG_IN(1, -200, 1000);
  if (!strcmp(c, "CALSTART"))
   return n < 2 || (a[1] >= 0 && a[1] < (long)calNSteps);
  if (!strcmp(c, "CALGRID")) return ARG_IN(1, 0, 2) && ARG_IN(2, 0, 2);
@@ -617,6 +621,7 @@ void bleCmd(char *line) {
   if (!storageMutationAllowed()) bleSendf("ERR,BUSY");
   else {
    pumpCtl = L(1) != 0;
+   pumpFallbackPct = PUMP_DEF_WORK; pumpOfs = 0;
    if (saveCfg()) bleSendf("OK"); else bleSendf("ERR,NVS");
    dirty = true;
   }
@@ -627,16 +632,54 @@ void bleCmd(char *line) {
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   cset.qs = L(1) / 10.0f;
   for (int i = 0; i < 5; i++) cset.dead[i] = (uint16_t)constrain(L(2 + i), 0, 60000);
-  cset.vref = L(7) / 10.0f; cset.tref = L(8) / 10.0f; cset.vk = L(9) / 1000.0f; cset.tmax = L(10) / 10.0f;
+  cset.vref = L(7) / 10.0f; cset.tref = L(8) / 10.0f;
+  float requestedVk = L(9) / 1000.0f;
+  if (fabsf(requestedVk - cset.vk) > 0.0005f) {
+   cset.vk = requestedVk;
+   sensorCal.voltageScale = requestedVk;
+   sensorCal.voltageCalibrated = false; // A technician edit is not a verified meter calibration.
+   calSaveSensorCal();
+  }
+  cset.tmax = L(10) / 10.0f;
   cset.pctMax = L(11) / 10.0f; cset.pctMinStart = L(12) / 10.0f; cset.deadheadSec = (uint16_t)constrain(L(13), 0, 60000);
   cset.pTarget = (uint16_t)constrain(L(14), 0, 60000); cset.qcTol = (uint16_t)constrain(L(15), 0, 60000); cset.leakLimit = (uint16_t)constrain(L(16), 0, 60000);
   cset.smooth = L(17) ? 1 : 0; cset.qcStep = (uint8_t)constrain(L(18), 0, 255);
-  calSaveSet(); calRebuildTable(); bleSendf("OK"); sendCset();
+  calSaveSet(); calRebuildTable(); blobFlushTick(); bleSendf("OK"); sendCset();
  }
- else if (!strcmp(c, "VCAL") && n >= 2) {   // ولتاژ واقعی با مولتی‌متر (×100) → ضریب ADC
-  float meas = L(1) / 100.0f, raw = supplyV / cset.vk;
-  if (meas < 5.0f || meas > 20.0f || raw < 1.0f) bleSendf("ERR,RANGE");
-  else { cset.vk = constrain(meas / raw, 0.5f, 2.0f); calSaveSet(); bleSendf("OK,%d", (int)(cset.vk * 1000.0f + 0.5f)); }
+ else if (!strcmp(c, "VCAL") && n >= 2) {   // کالیبراسیون مقیاس ولتاژ با مولتی‌متر، مقدار ورودی ×100
+#if ENABLE_VOLTAGE_SENSOR
+  float meas = L(1) / 100.0f;
+  float oldScale = sensorCal.voltageCalibrated ? sensorCal.voltageScale : cset.vk;
+  float raw = supplyV / oldScale;
+  if (!voltOk || meas < 5.0f || meas > 20.0f || raw < 1.0f) bleSendf("ERR,SENSOR");
+  else {
+   sensorCal.voltageScale = constrain(meas / raw, 0.5f, 2.0f);
+   sensorCal.voltageCalibrated = true;
+   cset.vk = sensorCal.voltageScale;
+   calSaveSet(); calSaveSensorCal(); blobFlushTick();
+   bleSendf("OK,%d", (int)(cset.vk * 1000.0f + 0.5f));
+  }
+#else
+  bleSendf("ERR,SENSOR");
+#endif
+ }
+ else if (!strcmp(c, "TCAL") && n >= 2) {   // دمای واقعی دماسنج مرجع برحسب 0.1°C
+#if ENABLE_LIQUID_TEMP_SENSOR
+  float referenceC = L(1) / 10.0f;
+  float offset = referenceC - tempRawC;
+  if (!tempOk) bleSendf("ERR,SENSOR");
+  else if (!tempStable()) bleSendf("ERR,UNSTABLE");
+  else if (!isfinite(offset) || offset < -20.0f || offset > 20.0f) bleSendf("ERR,RANGE");
+  else {
+   sensorCal.tempOffsetC = offset;
+   sensorCal.tempCalibrated = true;
+   calSaveSensorCal(); blobFlushTick();
+   tempC = tempRawC + sensorCal.tempOffsetC;
+   bleSendf("OK,%d", (int)lroundf(sensorCal.tempOffsetC * 10.0f));
+  }
+#else
+  bleSendf("ERR,SENSOR");
+#endif
  }
  // ---------- جلسه‌ی کالیبراسیون
  else if (!strcmp(c, "CALSTART")) {
