@@ -349,7 +349,7 @@ void calLoadAll() {
  calSteps[0].rpm = 0; calSteps[0].pulse = 0;      // مرحله‌ی «مصرف صفر» همیشه اول است
  calRebuildTable();
 }
-// تنظیمات کارخانه: کالیبراسیون پاک می‌شود؛ رمز و «کنترل پمپ» دست نمی‌خورد
+// فقط بازنشانی صریح تنظیمات کارخانه کالیبراسیون را پاک می‌کند؛ ریست و خاموش‌روشن عادی داده‌ها را حفظ می‌کنند.
 bool calFactoryReset() {
  // Never allow deferred pre-reset data to be written back after NVS clear.
  memset(blobPending, 0, sizeof(blobPending));
@@ -369,7 +369,7 @@ bool calFactoryReset() {
   prefs.end();
  } else cfgSaveFault = true;
 
- // Runtime always returns to an empty, non-runnable calibration after reset.
+ // Runtime returns to an empty, non-runnable calibration only after an explicit factory reset.
  leak5BarDuty = 15.0f;
  leak5BarCalibrated = false;
  calDefaultSet(); calDefaultGrid(); calN = 0;
