@@ -362,7 +362,7 @@ bool tempStable() {
 }
 
 #else
-// Sensor-free mode is explicitly unavailable for automatic calibration.
+// No temperature protection is available without the fitted NTC sensor.
 // Nominal temperature is display-only; it must never be reported as a valid sensor reading.
 void tempInit() {
  tempRawC = cset.tref; tempC = tempRawC + sensorCal.tempOffsetC;
