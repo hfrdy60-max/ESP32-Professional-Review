@@ -258,20 +258,6 @@ void drawMiniIcon(int8_t kind, int f) {
   }
  }
 }
-uint8_t drawListFrame(const FaImg &title, uint8_t n, uint8_t sel, int8_t icon) {
- display.clearDisplay();
- drawFa(title, 124, 0);
- display.drawFastHLine(0, 15, 128, WHITE);
- uint8_t pages = (n + 2) / 3, page = sel / 3;
- if (pages > 1) {
-  drawNum(2, 0, page + 1);
-  drawSmall(10, 0, "/");
-  drawNum(17, 0, pages);
- }
- if (icon >= 0) drawMiniIcon(icon, (int)(animF % 100000));
- return page * 3;
-}
-void rowBg(uint8_t row, bool sel) { if (sel) display.fillRect(3, 16 * (row + 1), 125, 16, WHITE); }
 static uint8_t bufOld[1024], bufNew[1024];
 static bool flipAnimActive = false;
 static int8_t flipAnimDir = 1;
@@ -406,7 +392,6 @@ const FaImg *mainItems[ACT_COUNT] = {
 };
 const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, TST_LEAK, TST_FULL, -1, -1, -1, -1 };
-const FaImg *setItems[6] = { &FA_S_CYL, &FA_S_TIME, &UM_C_TITLE, &NB_PUMPCTL, &NB_FACTORY, &FA_S_BACK };
 const FaImg *rsText[4]   = { &FA_R_OK, &FA_R_BAD, &FA_R_OPEN, &FA_R_SHORT };
 void gotoScreen(uint8_t s, int8_t dir) { screen = s; flipDir = dir; dirty = true; }
 void moveCard(uint8_t &idx, uint8_t n, int d) {
