@@ -231,5 +231,71 @@ need("bool authStorageFault = false" in storage and
      "authStorageFault=%u" in main,
      "PIN storage faults must be visible in device diagnostics.")
 
+
+# Finalized behavior guards (stages 2-5).
+launch_test = ui.split("void launchTest()", 1)[1].split("void beginTest()", 1)[0]
+need("curTest == TST_LEAK" in launch_test and "testTotal = LEAK_HOLD_MS" in launch_test,
+     "The leak test must hold for the fixed 60-second requirement, not the general timer.")
+
+res_tick = ui.split("void resTick()", 1)[1].split("void renderCurrent()", 1)[0]
+need("resSampleSumMv += sampleMv" in res_tick and "resSampleCount" in res_tick,
+     "Resistance readings must be averaged from samples taken within the dwell window.")
+need("RES_PHASE_FINAL" not in ui and "RES_FINAL_SAMPLE_INTERVAL_MS" not in config + ui,
+     "Legacy post-dwell sampling must not extend injector activation beyond 100 ms.")
+need(res_tick.index("digitalWrite(INJ_PINS[resChannel], LOW)") <
+     res_tick.index("resStatus[resChannel] = classify"),
+     "Resistance output must be switched off before final classification.")
+need("RES_DWELL_MS = 100" in config and "tenths >= 90 && tenths <= 170" in config,
+     "The 100 ms / 9..17 ohm injector permit policy must remain unchanged.")
+
+prep_start = ui.split("bool testPrepStart(", 1)[1].split("// تکرار خودکار دکمه", 1)[0]
+need("owner != PREP_OWNER_TEST" in prep_start and "!injRmtCoreReady" in prep_start and
+     "!pumpPwmReady" in prep_start and "!washDrainActive" in prep_start,
+     "Rail preparation must reject invalid owners, active phases, and failed drivers.")
+prep_tick = ui.split("bool testPrepTick(bool back)", 1)[1].split("void umGoto(", 1)[0]
+need("bleStopPending" in prep_tick and "!injRmtCoreReady" in prep_tick and
+     "pumpHardOff()" in prep_tick,
+     "Rail preparation must abort on STOP, RMT, or pump-driver faults.")
+drain_start = ui.split("bool washDrainStart(", 1)[1].split("void washDrainFinish(", 1)[0]
+need("!injRmtCoreReady" in drain_start and "!testPrepActive" in drain_start and
+     "resStatus[i] == RS_OK" in drain_start and "resTenths[i] >= 90 && resTenths[i] <= 170" in drain_start,
+     "Final rail bleed must require every selected injector to have a current healthy resistance approval.")
+drain_tick = ui.split("void washDrainTick(", 1)[1].split("bool testPrepStart(", 1)[0]
+need("bleStopPending" in drain_tick and "!injRmtCoreReady" in drain_tick and ">= 2000U" in drain_tick,
+     "Final rail bleed must be time-bounded and abort on STOP/RMT faults.")
+need("TEST_PREP_PUMP_MS = 1000" in config and "TEST_PREP_OPEN_MS = 2000" in config,
+     "The shared fuel-rail preparation must remain 1 second pump + 2 seconds injector opening.")
+need("pumpPrepFullDuty" in pump and "float cap = cset.pctMax / 100.0f" in pump and
+     "if (duty > cap) duty = cap" in pump,
+     "Prime command must retain the configured hardware PWM ceiling.")
+
+coil = ui.split("static bool coilPulseStart(", 1)[1].split("void coilHealthTick()", 1)[0]
+need("resStatus[i] == RS_OK" in coil and "resTenths[i] >= 90 && resTenths[i] <= 170" in coil,
+     "Coil test must pulse only injectors with an approved resistance.")
+need("coilPulseStart(coilTaskMask, 3000, 15)" in coil and
+     "coilPulseStart(coilTaskMask, 5000, 25)" in coil and
+     "COIL_TEST_STAGE_MS = 5000" in coil and "COIL_SETTLE_MS = 250" in coil,
+     "Coil test must keep the approved 5-second 15% / 25% stages and settling intervals.")
+need("coilTaskStage == 0" in coil and "coilTaskStage == 1" in coil and
+     "coilTaskStage == 2 || coilTaskStage == 3" in coil and
+     "resStart(coilTaskMask, RES_OWNER_COIL)" in coil,
+     "Coil test must measure resistance before, between, and after pulse stages.")
+need("pumpHardOff()" in coil and "injRmtFault" in coil and "bleStopPending" in coil,
+     "Coil test must keep pump off and abort on RMT/STOP faults.")
+
+need("if (!txPending) return" in ble and "static volatile bool txPending" in ble,
+     "BLE must ignore late notification callbacks when no TX is in flight.")
+need("TX_NOTIFY_TIMEOUT_MS" in ble and "txRetryCount < 2" in ble and
+     "txPendingAt" in ble and "txDropped" in ble,
+     "BLE TX queue must retain bounded timeout, retry, and drop accounting.")
+need("void bleDropQueuedSourceExceptStop(AUTH_BLE)" in ble or
+     "bleDropQueuedSourceExceptStop(AUTH_BLE)" in ble,
+     "Disconnect must clear stale BLE commands while preserving STOP.")
+need("heap_caps_get_free_size" in main and "heap_caps_get_minimum_free_size" in main and
+     "heap_caps_get_largest_free_block" in main and "uxTaskGetStackHighWaterMark" in main,
+     "Heap fragmentation and task stack diagnostics must remain enabled.")
+need("g_loopMaxUs" in main and "g_displayMaxUs" in main and "txDropped" in main,
+     "Loop, display, and BLE queue diagnostics must remain available.")
+
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")

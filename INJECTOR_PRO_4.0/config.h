@@ -108,7 +108,6 @@ const uint8_t PIN_VSENS = 36;   // ADC1_CH0 / VP؛ GPIO33 برای BACK آزاد
 const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
 const uint32_t RES_DWELL_MS = 100; // پنجره‌ی اندازه‌گیری هر انژکتور
 const uint32_t RES_SAMPLE_INTERVAL_MS = 5;
-const uint32_t RES_FINAL_SAMPLE_INTERVAL_MS = 2;
 const uint32_t RES_CHANNEL_TIMEOUT_MS = 1000;
 const uint32_t RES_SESSION_TIMEOUT_MS = 5000;
 const uint32_t LEAK_PHASE_MS   = 10000;

@@ -116,12 +116,13 @@ static BleRxCb bleRxCallbacks;
 static volatile bool txStatusSeen = false;
 static volatile uint8_t txStatusCode = 0xFF;
 static uint8_t txRetryCount = 0;
-static bool txPending = false;
+static volatile bool txPending = false;
 static uint16_t txPendingNext = 0;
 static uint32_t txPendingAt = 0;
 static const uint32_t TX_NOTIFY_TIMEOUT_MS = 500UL;
 class BleTxStatusCb : public BLECharacteristicCallbacks {
  void onStatus(BLECharacteristic *, Status status, uint32_t) override {
+  if (!txPending) return; // discard late callback from a previous/disconnected transfer
   txStatusCode = (uint8_t)status;
   txStatusSeen = true;
  }

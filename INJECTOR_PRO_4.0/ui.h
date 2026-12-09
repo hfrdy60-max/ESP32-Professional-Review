@@ -388,13 +388,13 @@ uint8_t  resStatus[4] = {RS_OPEN, RS_OPEN, RS_OPEN, RS_OPEN};
 bool     resAllOk = false;
 bool     resFromWash = false;
 uint32_t resShownAt = 0;
-enum ResPhase : uint8_t { RES_PHASE_IDLE = 0, RES_PHASE_DWELL, RES_PHASE_FINAL };
+enum ResPhase : uint8_t { RES_PHASE_IDLE = 0, RES_PHASE_DWELL };
 static uint8_t resPhase = RES_PHASE_IDLE, resOwner = RES_OWNER_NONE;
 static uint8_t resRequestedMask = 0, resNewEnableMask = 0;
-static uint8_t resChannel = 0, resOrdinal = 0, resCount = 0, resFinalCount = 0;
+static uint8_t resChannel = 0, resOrdinal = 0, resCount = 0, resSampleCount = 0;
 static uint16_t resLiveTenths = 0;
 static uint32_t resSessionAt = 0, resChannelAt = 0, resSampleAt = 0, resUiAt = 0;
-static uint32_t resFinalAt = 0, resFinalSum = 0;
+static uint32_t resSampleSumMv = 0;
 const FaImg *mainItems[ACT_COUNT] = {
  &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_FULL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_COIL, &FA_M_SETTINGS
 };
@@ -466,13 +466,18 @@ void stopAll() {
 }
 // تخلیه فشار پایان شستشو: پمپ خاموش، پالس با آخرین RPM و Pulse همان مرحله.
 bool washDrainStart(uint8_t owner, bool result) {
+ if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
+     washDrainActive || testPrepActive || resBusy ||
+     !injRmtCoreReady || injRmtFault ||
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
  uint8_t safeMask = 0;
  uint8_t requested = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask & 0x0F); // rail bleed uses every resistance-approved injector, including after a single-injector test
  for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
   uint8_t bit = (uint8_t)(1U << i);
   if ((requested & bit) && resStatus[i] == RS_OK && resTenths[i] >= 90 && resTenths[i] <= 170) safeMask |= bit;
  }
- if (!safeMask || injRmtFault || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
+ if (!safeMask || !injRmtCoreReady || injRmtFault ||
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
  pumpHardOff(); pumpMode = PM_OFF; pumpOfsLock = false;
  injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
  g_mask = safeMask; injOn = true; injStart();
@@ -491,7 +496,8 @@ void washDrainFinish(bool ok) {
 }
 void washDrainTick(bool back) {
  if (!washDrainActive) return;
- if (back || bleStopPending || injRmtFault || !injOn || alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
+ if (back || bleStopPending || !injRmtCoreReady || injRmtFault || !injOn ||
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
   washDrainFinish(false); return;
  }
  if (!washDrainTimingStarted) {
@@ -501,6 +507,10 @@ void washDrainTick(bool back) {
  if (washDrainTimingStarted && (uint32_t)(millis() - washDrainAt) >= 2000U) washDrainFinish(washDrainResult);
 }
 bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
+ if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
+     testPrepActive || washDrainActive || resBusy ||
+     !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
  uint8_t runMask = (uint8_t)(g_mask & injEnMask & 0x0F);
  mask &= (uint8_t)(injEnMask & 0x0F);
  if (!mask || !runMask) return false;
@@ -564,8 +574,8 @@ bool resStart(uint8_t mask, uint8_t owner) {
  resNewEnableMask = 0;
  resCount = (uint8_t)__builtin_popcount(mask);
  resOrdinal = 0;
- resFinalCount = 0;
- resFinalSum = 0;
+ resSampleCount = 0;
+ resSampleSumMv = 0;
  resSessionAt = millis();
  resChannelAt = resSessionAt;
  resSampleAt = 0;
@@ -606,8 +616,8 @@ static bool resAdvanceChannel() {
    resOrdinal++;
    resChannelAt = millis();
    resSampleAt = 0;
-   resFinalCount = 0;
-   resFinalSum = 0;
+   resSampleCount = 0;
+   resSampleSumMv = 0;
    resLiveTenths = 0;
    resPhase = RES_PHASE_DWELL;
    digitalWrite(INJ_PINS[resChannel], HIGH);
@@ -745,6 +755,7 @@ void launchTest() {
  if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
  if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
  if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
+ else if (curTest == TST_LEAK)   testTotal = LEAK_HOLD_MS;
  else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
  else if (curTest == TST_ULTRA)  testTotal = (uint32_t)ultraSec * 1000UL;
  else if (curTest == TST_SINGLE) testTotal = (uint32_t)sg.sec * 1000UL;
@@ -1375,7 +1386,8 @@ void drawTestPrep() {
 }
 bool testPrepTick(bool back) {
  if (!testPrepActive) return false;
- if (back) {
+ if (back || bleStopPending || !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
   uint8_t owner = testPrepOwner;
   if (owner == PREP_OWNER_UMAX) umaxEnd(false);
   else finishTest(false, 0);
@@ -1752,47 +1764,46 @@ void resTick() {
   resComplete(false);
   return;
  }
-
- if (resPhase == RES_PHASE_DWELL) {
-  if (!resSampleAt || (uint32_t)(now - resSampleAt) >= RES_SAMPLE_INTERVAL_MS) {
-   resLiveTenths = adcToTenths(readResMv());
-   resSampleAt = now;
-   if (resLiveTenths < 10 && (uint32_t)(now - resChannelAt) > 60U) {
-    resTenths[resChannel] = resLiveTenths;
-    resStatus[resChannel] = RS_SHORT;
-    resAllOk = false;
-    if (!resAdvanceChannel()) resComplete(true);
-    dirty = true;
-    return;
-   }
-  }
-  if ((uint32_t)(now - resChannelAt) >= RES_DWELL_MS) {
-   // مطابق الگوریتم اصلی، خروجی تا پایان چهار نمونه‌ی نهایی HIGH می‌ماند.
-   resPhase = RES_PHASE_FINAL;
-   resFinalAt = now;
-   resFinalCount = 0;
-   resFinalSum = 0;
-  }
- } else if (resPhase == RES_PHASE_FINAL) {
-  if ((uint32_t)(now - resFinalAt) >= RES_FINAL_SAMPLE_INTERVAL_MS) {
-   resFinalSum += readResMv();
-   resFinalCount++;
-   resFinalAt = now;
-   if (resFinalCount >= 4) {
-    digitalWrite(INJ_PINS[resChannel], LOW);
-    resTenths[resChannel] = adcToTenths(resFinalSum / 4U);
-    resStatus[resChannel] = classify(resTenths[resChannel]);
-    if (resStatus[resChannel] == RS_OK) resNewEnableMask |= (uint8_t)(1U << resChannel);
-    else resAllOk = false;
-    if (!resAdvanceChannel()) resComplete(true);
-    dirty = true;
-    return;
-   }
-  }
- } else {
+ if (resPhase != RES_PHASE_DWELL) {
   resComplete(false);
   return;
  }
+
+ // نمونه‌برداری در همان پنجره‌ی 100ms انجام می‌شود؛ هیچ نمونه‌ی اضافه‌ای
+ // پس از پایان پنجره با خروجی فعال گرفته نمی‌شود.
+ if (!resSampleAt || (uint32_t)(now - resSampleAt) >= RES_SAMPLE_INTERVAL_MS) {
+  const uint16_t sampleMv = readResMv();
+  resLiveTenths = adcToTenths(sampleMv);
+  resSampleSumMv += sampleMv;
+  if (resSampleCount < 255U) resSampleCount++;
+  resSampleAt = now;
+  if (resLiveTenths < 10 && (uint32_t)(now - resChannelAt) > 60U) {
+   resTenths[resChannel] = resLiveTenths;
+   resStatus[resChannel] = RS_SHORT;
+   resAllOk = false;
+   if (!resAdvanceChannel()) resComplete(true);
+   dirty = true;
+   return;
+  }
+ }
+
+ if ((uint32_t)(now - resChannelAt) >= RES_DWELL_MS) {
+  // قطع خروجی دقیقاً در اولین tick پس از انتهای پنجره‌ی 100ms.
+  digitalWrite(INJ_PINS[resChannel], LOW);
+  if (!resSampleCount) {
+   resComplete(false);
+   return;
+  }
+  const uint16_t averageMv = (uint16_t)(resSampleSumMv / resSampleCount);
+  resTenths[resChannel] = adcToTenths(averageMv);
+  resStatus[resChannel] = classify(resTenths[resChannel]);
+  if (resStatus[resChannel] == RS_OK) resNewEnableMask |= (uint8_t)(1U << resChannel);
+  else resAllOk = false;
+  if (!resAdvanceChannel()) resComplete(true);
+  dirty = true;
+  return;
+ }
+
  if (!resUiAt || (uint32_t)(now - resUiAt) >= 100U) {
   resUiAt = now;
   dirty = true;
