@@ -337,15 +337,17 @@ enum ParamId : uint8_t { P_MAN_RPM, P_MAN_PULSE, P_MAN_SEC, P_SG_INJ, P_SG_RPM, 
 long pGet(uint8_t id) {
  switch (id) {
   case P_MAN_RPM: return man.rpm;   case P_MAN_PULSE: return man.pulse;   case P_MAN_SEC: return man.timeSec;
-  case P_SG_INJ: return sg.inj;     case P_SG_RPM: return sg.rpm;         case P_SG_PULSE: return sg.pulse;   case P_SG_SEC: return sg.sec;
+  case P_SG_INJ: return sg.mask;    case P_SG_RPM: return sg.rpm;         case P_SG_PULSE: return sg.pulse;   case P_SG_SEC: return sg.sec;
   case P_UL_SEC: return ultraSec;   case P_CFG_CYL: return cfg.cyl;       case P_CFG_TIME: return cfg.timeSec;
  }
  return 0;
 }
 void pRange(uint8_t id, long &mn, long &mx, long &st) {
  switch (id) {
-  case P_MAN_RPM: case P_SG_RPM:       mn = 300; mx = 6500;  st = 50;  break;
-  case P_MAN_PULSE: case P_SG_PULSE: mn = 500; mx = 20000; st = 100; break;
+  case P_MAN_RPM:       mn = 300; mx = 6500;  st = 100; break;
+  case P_SG_RPM:        mn = 300; mx = 6500;  st = 50;  break;
+  case P_MAN_PULSE:     mn = 500; mx = 20000; st = 500; break;
+  case P_SG_PULSE:      mn = 500; mx = 20000; st = 100; break;
   case P_MAN_SEC: case P_SG_SEC:                     mn = 10;  mx = 900;   st = 10;  break;
   case P_SG_INJ:   mn = 1;  mx = cfg.cyl;    st = 1;  break;
   case P_UL_SEC:   mn = 10; mx = 1800;       st = 10; break;
@@ -360,7 +362,8 @@ void pSet(uint8_t id, long v) {
  if (v > mx) v = mx;
  switch (id) {
   case P_MAN_RPM: man.rpm = v; break;     case P_MAN_PULSE: man.pulse = v; break;   case P_MAN_SEC: man.timeSec = v; break;
-  case P_SG_INJ: sg.inj = v; break;       case P_SG_RPM: sg.rpm = v; break;         case P_SG_PULSE: sg.pulse = v; break;   case P_SG_SEC: sg.sec = v; break;
+  case P_SG_INJ: sg.mask = (uint8_t)v & (uint8_t)((1U << cfg.cyl) - 1U); if (!sg.mask) sg.mask = 1; for (uint8_t i = 0; i < cfg.cyl; i++) if (sg.mask & (1U << i)) { sg.inj = i + 1; break; } break;
+  case P_SG_RPM: sg.rpm = v; break;         case P_SG_PULSE: sg.pulse = v; break;   case P_SG_SEC: sg.sec = v; break;
   case P_UL_SEC: ultraSec = v; break;     case P_CFG_CYL: cfg.cyl = v; break;       case P_CFG_TIME: cfg.timeSec = v; break;
  }
 }
@@ -417,7 +420,7 @@ void moveSel(uint8_t &idx, uint8_t n, int d) {
 void setWizard(uint8_t kind) {
  wizKind = kind;
  if (kind == 1)      { wizSeq = SEQ_MAN; wizLen = 3; }
- else if (kind == 2) { wizSeq = SEQ_SG;  wizLen = 4; }
+ else if (kind == 2) { wizSeq = SEQ_SG;  wizLen = 4; sgSelectIdx = 0; if (!sg.mask) sg.mask = 1; }
  else                { wizSeq = SEQ_UL;  wizLen = 1; }
 }
 void startWizard(uint8_t kind) { setWizard(kind); wizIdx = 0; gotoScreen(SCR_PARAM, 1); }
@@ -453,7 +456,7 @@ uint8_t testPrepStage = 0, testPrepOwner = PREP_OWNER_NONE, testPrepMask = 0, te
 uint32_t testPrepAt = 0, testPrepOpenAt = 0, testPrepDrawAt = 0;
 static bool washDrainActive = false, washDrainTimingStarted = false, washDrainResult = false;
 static uint8_t washDrainOwner = PREP_OWNER_NONE;
-static uint32_t washDrainAt = 0;
+static uint32_t washDrainAt = 0, washDrainDrawAt = 0;
 void stopAll() {
  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;
  washDrainActive = false; washDrainTimingStarted = false; washDrainOwner = PREP_OWNER_NONE;
@@ -482,15 +485,16 @@ bool washDrainStart(uint8_t owner, bool result) {
  injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
  g_mask = safeMask; injOn = true; injStart();
  washDrainOwner = owner; washDrainResult = result;
- washDrainAt = 0; washDrainTimingStarted = false; washDrainActive = true;
+ washDrainAt = 0; washDrainDrawAt = 0; washDrainTimingStarted = false; washDrainActive = true;
  return true;
 }
 void washDrainFinish(bool ok) {
- washDrainActive = false; washDrainTimingStarted = false;
+ washDrainActive = false; washDrainTimingStarted = false; washDrainDrawAt = 0;
  pumpHardOff(); injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
  doneOk = ok;
  if (washDrainOwner == PREP_OWNER_UMAX) bleSendf("UM_END,%u", ok ? 1 : 0);
  washDrainOwner = PREP_OWNER_NONE;
+ testNeedsDrain = false;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
 }
@@ -504,6 +508,7 @@ void washDrainTick(bool back) {
   if (g_run) { washDrainAt = millis(); washDrainTimingStarted = true; }
   else if (!injStartPending) { washDrainFinish(false); return; }
  }
+ if (!washDrainDrawAt || (uint32_t)(millis() - washDrainDrawAt) >= 120U) { washDrainDrawAt = millis(); drawWashMotion(true); }
  if (washDrainTimingStarted && (uint32_t)(millis() - washDrainAt) >= 2000U) washDrainFinish(washDrainResult);
 }
 bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
@@ -755,12 +760,12 @@ void launchTest() {
  if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
  if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
  if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
- else if (curTest == TST_LEAK)   testTotal = LEAK_HOLD_MS;
+ else if (curTest == TST_LEAK)   testTotal = LEAK_TOTAL_MS;
  else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
  else if (curTest == TST_ULTRA)  testTotal = (uint32_t)ultraSec * 1000UL;
  else if (curTest == TST_SINGLE) testTotal = (uint32_t)sg.sec * 1000UL;
  else                            testTotal = (uint32_t)cfg.timeSec * 1000UL;
- g_mask = (curTest == TST_SINGLE) ? (uint8_t)(1 << (sg.inj - 1)) : (uint8_t)((1 << cfg.cyl) - 1);
+ g_mask = (curTest == TST_SINGLE) ? sg.mask : (uint8_t)((1 << cfg.cyl) - 1);
  g_mask = (uint8_t)(g_mask & injEnMask);   // فقط انژکتورهایی که تست مقاومت اجازه داده (قطع، اتصال کوتاه یا ردشده پالس نمی‌گیرند و پمپ مصرفشان را حساب نمی‌کند)
  if (g_mask == 0) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
  injOn = false;
@@ -773,9 +778,17 @@ void launchTest() {
   profile(curTest, 0, testTotal, r0, p0, i0);
   returnMode = i0 ? PM_WORK : PM_LEAK;
  }
- uint8_t purgeMask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
- if (!testPrepStart(purgeMask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
- testStart = 0;
+ testNeedsDrain = (curTest != TST_ULTRA);
+ bool needsPurge = (curTest == TST_CLEAN || curTest == TST_LEAK);
+ if (needsPurge) {
+  uint8_t purgeMask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
+  if (!testPrepStart(purgeMask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
+  testStart = 0;
+ } else {
+  pumpMode = (curTest == TST_ULTRA) ? PM_OFF : returnMode;
+  if (curTest != TST_ULTRA) pumpPrime();
+  testStart = millis();
+ }
  lastSig = 0xFFFFFFFF;
  screen = SCR_RUN; flipDir = 0; dirty = true;
 }
@@ -797,10 +810,12 @@ void beginTest() {
  }
 }
 void pauseRun(uint32_t el) {
+ testNeedsDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f;
  lastEl = el;
  pausedAt = millis();
  stopAll();
  beep(1200, 60);
+ pauseBeepAt = millis();
  screen = SCR_PAUSE; flipDir = 0; dirty = true;
 }
 
@@ -808,9 +823,9 @@ void resumeRun() {
  if (curTest != TST_ULTRA) {
   uint32_t r0, p0; bool i0;
   profile(curTest, lastEl, testTotal, r0, p0, i0);
-  pumpMode = (curTest == TST_LEAK) ? PM_LEAK5 : (i0 ? PM_WORK : PM_LEAK);
+  pumpMode = (curTest == TST_LEAK && lastEl < LEAK_PUMP_ON_MS) ? PM_LEAK5 : (i0 ? PM_WORK : PM_OFF);
   pumpOfsLock = (curTest == TST_LEAK);
-  pumpPrime();
+  if (pumpMode != PM_OFF) pumpPrime();
  }
  testStart += millis() - pausedAt;
  injOn = false;
@@ -819,10 +834,13 @@ void resumeRun() {
  screen = SCR_RUN; flipDir = 0; dirty = false;
 }
 void finishTest(bool ok, uint32_t elMs) {
+ (void)elMs;
+ bool needDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f || testPrepActive;
  stopAll();
- if (ok && curTest != TST_LEAK && washDrainStart(PREP_OWNER_TEST, true)) {
+ if (curTest != TST_ULTRA && needDrain && washDrainStart(PREP_OWNER_TEST, ok)) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
  }
+ testNeedsDrain = false;
  doneOk = ok;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
@@ -857,6 +875,17 @@ void drawParam() {
  display.clearDisplay();
  uint8_t id = wizSeq[wizIdx];
  long v = pGet(id), mn, mx, st; pRange(id, mn, mx, st);
+ if (id == P_SG_INJ) {
+  drawSmall(4, 8, "SELECT CYLINDERS");
+  for (uint8_t i = 0; i < cfg.cyl; i++) {
+   int x = 16 + i * 31;
+   if (i == sgSelectIdx) display.drawCircle(x + 7, 31, 12, WHITE);
+   if (sg.mask & (1U << i)) display.fillCircle(x + 7, 31, 7, WHITE);
+   drawNum(x + 3, 48, i + 1, (sg.mask & (1U << i)) ? BLACK : WHITE);
+  }
+  drawSmall(4, 60, "HOLD OK = NEXT");
+  return;
+ }
  if (wizLen > 1) {
   int x0 = 64 - (wizLen - 1) * 4;
   for (uint8_t i = 0; i < wizLen; i++) {
@@ -1371,19 +1400,24 @@ void umaxEnd(bool ok) {
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
 }
-void drawTestPrep() {
+void drawWashMotion(bool drain) {
  display.clearDisplay();
- display.drawFastHLine(0, 14, 128, WHITE);
- drawSmall(4, 0, "AIR PURGE");
- drawSmall(4, 20, "PUMP: FULL LOAD");
- if (testPrepStage == 1) drawSmall(4, 36, "PUMP RUNNING 1s");
- else drawSmall(4, 36, "INJECTORS OPEN 2s");
- uint32_t total = TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS;
- uint32_t elapsed = min((uint32_t)(millis() - testPrepAt), total);
- display.drawRect(4, 54, 120, 7, WHITE);
- display.fillRect(5, 55, (int)(118UL * elapsed / total), 5, WHITE);
+ drawSmall(4, 0, drain ? "PRESSURE DRAIN" : "AIR PURGE");
+ display.drawFastHLine(4, 15, 120, WHITE);
+ drawSmall(4, 21, drain ? "PUMP OFF / RAIL BLEED" : (testPrepStage == 1 ? "PUMP FULL DUTY" : "INJECTORS OPEN"));
+ display.drawFastHLine(12, 51, 104, WHITE);
+ for (uint8_t i = 0; i < 6; i++) {
+  int x = 14 + ((animF * 3 + i * 19) % 100);
+  int y = 44 - (int)((animF + i * 3) % 18);
+  display.drawCircle(x, y, 2 + (i % 2), WHITE);
+ }
+ uint32_t elapsed = drain ? (washDrainTimingStarted ? min(2000UL, (uint32_t)(millis() - washDrainAt)) : 0UL) : min((uint32_t)(millis() - testPrepAt), TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS);
+ uint32_t total = drain ? 2000UL : TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS;
+ display.drawRect(4, 56, 120, 6, WHITE);
+ display.fillRect(5, 57, (int)(118UL * elapsed / total), 4, WHITE);
  displayFlushMeasured();
 }
+void drawTestPrep() { drawWashMotion(false); }
 bool testPrepTick(bool back) {
  if (!testPrepActive) return false;
  if (back || bleStopPending || !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
@@ -1414,7 +1448,7 @@ bool testPrepTick(bool back) {
   dirty = true;
   return true;
  }
- if (!testPrepDrawAt || millis() - testPrepDrawAt >= 150) { testPrepDrawAt = millis(); drawTestPrep(); }
+ if (!testPrepDrawAt || millis() - testPrepDrawAt >= 120) { testPrepDrawAt = millis(); drawWashMotion(false); }
  return true;
 }
 void umGoto(uint8_t ph) {
