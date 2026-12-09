@@ -91,7 +91,8 @@ void setup() {
  Serial.begin(115200);
  enableLoopWDT();
  g_loopBeatMs = millis();
- Serial.printf("[BOOT] reset_reason=%d\n", (int)esp_reset_reason());
+ const esp_reset_reason_t bootResetReason = esp_reset_reason();
+ Serial.printf("[BOOT] reset_reason=%d\n", (int)bootResetReason);
  analogSetPinAttenuation(PIN_RES, ADC_11db);
 #if ENABLE_VOLTAGE_SENSOR
  analogSetPinAttenuation(PIN_VSENS, ADC_11db);
@@ -116,6 +117,19 @@ void setup() {
  displayReady = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
  if (!displayReady) Serial.println("FATAL: OLED not found; outputs locked OFF, BLE/serial diagnostics remain available.");
  if (displayReady) display.cp437(true);
+ // پاک‌سازی کالیبراسیون و PIN فقط پس از ریست ناشی از خطای داخلی؛ روشن‌شدن عادی اطلاعات را نگه می‌دارد.
+ const bool faultReset =
+     bootResetReason == ESP_RST_PANIC ||
+     bootResetReason == ESP_RST_INT_WDT ||
+     bootResetReason == ESP_RST_TASK_WDT ||
+     bootResetReason == ESP_RST_WDT ||
+     bootResetReason == ESP_RST_BROWNOUT;
+ if (faultReset) {
+  const bool calCleared = calFactoryReset();
+  const bool pinsCleared = authFactoryClear();
+  Serial.printf("[BOOT] fault-reset safety clear: calibration=%s pins=%s\n",
+                calCleared ? "OK" : "FAIL", pinsCleared ? "OK" : "FAIL");
+ }
  loadCfg();
  authLoad();
  calLoadAll();     // تنظیمات، نقاط، مرحله‌ها و جدول ضرایب از NVS؛ جدول ریز PCHIP یک‌بار ساخته می‌شود
