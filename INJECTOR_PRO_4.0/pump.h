@@ -532,7 +532,7 @@ void pumpTick() {
  else if (target < pumpCur) { pumpCur -= PUMP_RAMP_DN * dt; if (pumpCur < target) pumpCur = target; }
  if (pumpCur < 0.01f) pumpCur = 0.0f;
  if (pumpAutoCalibrationReady() && pumpMode == PM_WORK && pumpCur > 0.0f) pumpLastDuty = constrain(pumpCur - (pumpOfsLock ? 0 : pumpOfs), 0.0f, 100.0f);
- float vs = pumpSensorCalibrationReady() ? supplyV : cset.vref;
+ float vs = (pumpCtl && !pumpManualFallbackActive() && pumpSensorCalibrationReady()) ? supplyV : cset.vref; // manual fallback and control-OFF mean literal PWM
  float duty = pumpCur / 100.0f * cset.vref / vs;               // جبران ولتاژ تغذیه
  if (!isfinite(duty) || !isfinite(pumpCur) || !isfinite(vs) || vs <= 0.0f) {
   pumpOor = true; pumpHardOff(); return;
