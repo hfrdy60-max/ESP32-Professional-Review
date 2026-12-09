@@ -19,10 +19,10 @@
 volatile uint32_t g_loopBeatMs = 0;
 volatile bool g_loopWatchdogTrip = false;
 #define ENABLE_BLE 1
-#define ENABLE_VOLTAGE_SENSOR 0  // ADC voltage module deferred; use calibrated nominal supply value.
-#define ENABLE_LIQUID_TEMP_SENSOR 0  // liquid-temperature module deferred; over-temperature cutoff is unavailable until fitted.   // Wokwi = 0 (دستورها از طریق سریال)  |  دستگاه واقعی = 1 (بلوتوث برای کالیبراسیون از گوشی)
+#define ENABLE_VOLTAGE_SENSOR 0  // تا نصب ماژول ADC ولتاژ غیرفعال؛ کنترل خودکار پمپ بدون آن قفل می‌ماند.
+#define ENABLE_LIQUID_TEMP_SENSOR 0  // تا نصب NTC غیرفعال؛ حفاظت دمای مایع تا آن زمان در دسترس نیست.
 #define CAL_DEBUG 1    // 1 = دلیل رد‌شدن ثبت نقطه و وضعیت کالیبراسیون را در Serial Monitor چاپ می‌کند
-#define CAL_STRICT 0   // Voltage/temperature sensors are deferred; use the fixed nominal reference calibration mode.   // Firmware برد واقعی: ثبت نقطه فقط با سنسورهای سالم، پنجره ولتاژ/دما، پایداری دما و حداقل ۳۰ ثانیه تثبیت مجاز است.
+#define CAL_STRICT 1   // ثبت نقطه فقط پس از 30s تثبیت، پنجره معتبر ولتاژ/دما و پایداری NTC مجاز است.
 #define INJ_MEM_DEBUG 1   // گزارش دوره‌ای Heap و Stack برای ممیزی منابع
 #define SIM_ANALOG 0   // حالت پیش‌فرض سخت‌افزار واقعی ESP32-WROOM؛ برای Wokwi دستی 1 شود
 #if ENABLE_BLE
