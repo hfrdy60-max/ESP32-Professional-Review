@@ -83,14 +83,16 @@ R26–R29=10kΩ از Gate به Source ماسفت‌های Q1–Q4 و R30=10kΩ �
 | سیگنال | GPIO / اتصال | وضعیت |
 |---|---|---|
 | OLED SDA/SCL | GPIO21/GPIO22 | فعال |
-| Encoder CLK/DT/SW | GPIO18/19/23 | فعال |
-| BACK / OK | GPIO36/39 پیشنهادی | نیازمند Firmware remap؛ فعلاً 5/4 |
-| Pressure +/− | GPIO16/17 | فعال در Firmware |
+| NEXT / PREVIOUS | GPIO18 / GPIO19 | فعال؛ چهار دکمه مستقل، انکودر حذف شده |
+| SELECT / OK | GPIO4 | فعال |
+| BACK / STOP | GPIO33 | Rev4؛ از GPIO5 منتقل شد |
+| Pressure +/− | GPIO16 / GPIO17 | فعال |
 | Buzzer PWM | GPIO13 → R31 → Q15 | فعال |
-| Rail relay | GPIO4 پیشنهادی → R33 → Q16 | Firmware فعلی GPIO15؛ تغییر هنوز انجام نشده |
-| Resistance ADC | GPIO34 | ضروری |
-| NTC | GPIO35 | DNP/اختیاری؛ Firmware فعلی می‌خواند |
-| Supply ADC | GPIO33 | DNP/اختیاری؛ نسبت 39k/10k قدیمی تأیید نیست |
+| Rail relay | GPIO23 → R33 → Q16 | Rev4؛ از GPIO15 منتقل شد |
+| Resistance ADC | GPIO34 | ضروری؛ ورودی-only |
+| NTC ADC | GPIO35 | Rev4 populated؛ برای CAL_STRICT لازم است |
+| Supply ADC | GPIO36 / VP | Rev4؛ تقسیم 39k/10k و 100nF، ADC1_CH0 |
+
 
 ## 7) حلقه E-STOP/START
 
