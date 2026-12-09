@@ -90,3 +90,32 @@ GPIO18 و GPIO19 قبلاً برای دو خروجی انکودر استفاده
 - GitHub Actions Run 296: `48076232993` — **کل Workflow موفق**
 - فریمور اصلی و برنامه تست BLE مستقل هر دو با موفقیت کامپایل شدند.
 - این تأیید مربوط به همان Commit است؛ هر Commit بعدی باید جداگانه build شود.
+
+
+
+## Rev4 — به‌روزرسانی مرجع پین و حسگرها (2026-12-09)
+
+این بخش، نگاشت قبلی ثبت‌شده در 2026-12-08 را برای Firmware Rev4 جایگزین می‌کند.
+
+| عملکرد | GPIO فعال |
+|---|---:|
+| NEXT / PREVIOUS | 18 / 19 |
+| SELECT / OK | 4 |
+| BACK / STOP | 33 |
+| Pump + / − | 16 / 17 |
+| Rail relay | 23 |
+| Injector 1–4 | 25 / 26 / 27 / 14 |
+| Pump PWM | 32 |
+| Buzzer | 13 |
+| Resistance ADC | 34 |
+| NTC ADC | 35 |
+| Supply ADC | 36 / VP |
+
+- GPIO5 و GPIO15 دیگر برای دکمه STOP یا رله ریل استفاده نمی‌شوند.
+- سنجش ولتاژ Rev4 از تقسیم 100kΩ/10kΩ با ضریب Firmware برابر 11.0 استفاده می‌کند؛ R سری 1kΩ، خازن 100nF و زنر 3.3V هم در Sheet جدید ثبت شده‌اند.
+- زمان نگه‌داری تست افت فشار اکنون 60 ثانیه است.
+- رفرنس اصلی طراحی سخت‌افزار: `HARDWARE/SCHEMATIC/REVISION_INDEX_REV4.md`.
+- BOM و تصمیمات قطعات: `HARDWARE/SCHEMATIC/BOM_PRELIMINARY_REV4.md` و `REV4_COMPONENT_DECISIONS.md`.
+- Sheetهای جدید تست مقاومت و ورودی سنسورها: `SHEETS/04_RESISTANCE_TEST_REV4.md` و `SHEETS/08_REQUIRED_SENSORS_REV4.md`.
+
+**وضعیت عملی:** هیچ آزمون فیزیکی DevKit، ADC، اهم‌سنج، رله، RMT، BLE، پمپ، TVS یا E-STOP انجام نشده است. پیش از اتصال بار، آزمون‌ها باید از Gate 0 و منبع محدودشده شروع شوند.
