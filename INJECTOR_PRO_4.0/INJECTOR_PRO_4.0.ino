@@ -35,6 +35,22 @@ static bool i2cRecoverBus() {
  Wire.begin(PIN_SDA, PIN_SCL); Wire.setClock(400000); Wire.setTimeOut(20);
  return digitalRead(PIN_SDA) == HIGH && digitalRead(PIN_SCL) == HIGH;
 }
+static void oledHealthProbeTick() {
+ static uint32_t lastProbeAt = 0;
+ static uint8_t nackStreak = 0;
+ uint32_t now = millis();
+ if (!displayReady || (uint32_t)(now - lastProbeAt) < 2000U) return;
+ lastProbeAt = now;
+ Wire.beginTransmission(0x3C);
+ uint8_t err = Wire.endTransmission();
+ if (err == 0) { nackStreak = 0; return; }
+ if (nackStreak < 255) nackStreak++;
+ if (nackStreak >= 2) {
+  displayReady = false;
+  pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop(); injOn = false;
+  resAbort = true;
+ }
+}
 void displayFlushMeasured() {
  const uint8_t *frame = display.getBuffer();
  if (!frame) return;
@@ -153,6 +169,7 @@ void loop() {
  if (!deadTripped) deadStopHandled = false;
  if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();  
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   
+ oledHealthProbeTick();
  serialPoll();
  bleProcess();
  if (!displayReady) {
@@ -415,7 +432,7 @@ void loop() {
  }
  resTick();
  coilHealthTick();
- if (screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC && screen != SCR_COIL) {
+ if (screen != SCR_RUN && screen != SCR_PAUSE && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC && screen != SCR_COIL) {
   pumpMode = PM_OFF;
   digitalWrite(PIN_RAIL, RELAY_OFF);
  }
