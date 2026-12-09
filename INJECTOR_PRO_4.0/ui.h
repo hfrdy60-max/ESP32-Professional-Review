@@ -249,15 +249,6 @@ void drawCardIcon(uint8_t act, int f) {
   } break;
  }
 }
-void drawMiniIcon(int8_t kind, int f) {
- if (kind == 0) drawGear(32, 8, 3, 6, f * 15);
- else if (kind == 5) {
-  for (int i = 0; i < 4; i++) {
-   int h = 2 + (f + i * 3) % 12;
-   display.fillRect(25 + i * 4, 14 - h, 3, h, WHITE);
-  }
- }
-}
 static uint8_t bufOld[1024], bufNew[1024];
 static bool flipAnimActive = false;
 static int8_t flipAnimDir = 1;
@@ -390,7 +381,6 @@ static uint32_t resSampleSumMv = 0;
 const FaImg *mainItems[ACT_COUNT] = {
  &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_FULL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_COIL, &FA_M_SETTINGS
 };
-const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, TST_LEAK, TST_FULL, -1, -1, -1, -1 };
 const FaImg *rsText[4]   = { &FA_R_OK, &FA_R_BAD, &FA_R_OPEN, &FA_R_SHORT };
 void gotoScreen(uint8_t s, int8_t dir) { screen = s; flipDir = dir; dirty = true; }
@@ -876,10 +866,6 @@ void drawMain() {
   drawFaCenter(UM_TITLE, 48);
  } else if (mainIdx == ACT_ULTRA) {
   drawSmall(28, 53, "ULTRASONIC");
- } else if (cardNum[mainIdx]) {
-  int xr = 64 + (t.w + 8) / 2 - 1;
-  drawFa(t, xr, 48);
-  drawNum(xr - t.w - 6, 48, cardNum[mainIdx]);
  } else drawFaCenter(t, 48);
  int x0 = 64 - (ACT_COUNT - 1) * 4;
  for (uint8_t i = 0; i < ACT_COUNT; i++) {
