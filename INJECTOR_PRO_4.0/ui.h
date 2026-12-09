@@ -1079,7 +1079,10 @@ uint32_t pinMsgAt = 0;
 void runPinAction(uint8_t a) {
  if (a == PA_CAL) { calStage = 0; calMenu = 0; gotoScreen(SCR_CAL, 1); }
  else if (a == PA_FAC) { facHold = 0; facArmed = false; gotoScreen(SCR_FACTORY, 1); }
- else if (a == PA_PUMPCTL) { pumpCtl = !pumpCtl; saveCfg(); beep(pumpCtl ? 2600 : 1100, 40); gotoScreen(SCR_SETTINGS, 0); }
+ else if (a == PA_PUMPCTL) {
+  pumpCtl = !pumpCtl; pumpFallbackPct = PUMP_DEF_WORK; pumpOfs = 0;
+  saveCfg(); beep(pumpCtl ? 2600 : 1100, 40); gotoScreen(SCR_SETTINGS, 0);
+ }
  else gotoScreen(SCR_SETTINGS, -1);
 }
 void startPinFlow(uint8_t action) {
