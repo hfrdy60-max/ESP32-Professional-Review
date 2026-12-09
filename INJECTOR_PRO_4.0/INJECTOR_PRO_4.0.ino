@@ -162,6 +162,9 @@ void loop() {
  calSafetyTick(ENABLE_BLE && bleConnected);
  lkTick();
  alarmBeepTick();
+ static uint32_t washStopBeepAt = 0;
+ if ((screen == SCR_PAUSE || washDrainActive) && (curTest == TST_CLEAN || curTest == TST_UMAX) &&
+     (uint32_t)(millis() - washStopBeepAt) >= 2000U) { washStopBeepAt = millis(); beep(1000, 80); }
  bool nextStep = btnPressed(btnNext);
  bool prevStep = btnPressed(btnPrev);
  int d = (nextStep ? 1 : 0) - (prevStep ? 1 : 0);
@@ -184,7 +187,7 @@ void loop() {
       break;
      case ACT_COIL: coilHealthRun(); break;
      case ACT_MANUAL:   startWizard(1); break;
-     case ACT_SINGLE:   if (sg.inj > cfg.cyl) sg.inj = cfg.cyl; startWizard(2); break;
+     case ACT_SINGLE:   if (!sg.mask) sg.mask = (uint8_t)(1U << (sg.inj - 1)); sg.mask &= (uint8_t)((1U << cfg.cyl) - 1U); sgSelectIdx = 0; startWizard(2); break;
      case ACT_ULTRA:    startWizard(3); break;
      case ACT_UMAX:     umaxBegin(); break;
      default:           curTest = actTest[mainIdx]; gotoScreen(SCR_CONFIRM, 1); break;
@@ -193,7 +196,44 @@ void loop() {
    break;
   case SCR_PARAM: {
    uint8_t id = wizSeq[wizIdx];
+   static uint32_t sgHoldAt = 0, manualRepeatAt = 0;
+   static bool sgHoldAdvanced = false;
+   uint32_t now = millis();
+   if (id == P_SG_INJ) {
+    if (d) { sgSelectIdx = (uint8_t)((sgSelectIdx + cfg.cyl + d) % cfg.cyl); dirty = true; }
+    if (ok) {
+     uint8_t bit = (uint8_t)(1U << sgSelectIdx);
+     if (sg.mask & bit) {
+      if ((sg.mask & (uint8_t)~bit) != 0) sg.mask &= (uint8_t)~bit;
+      else beep(700, 80);
+     } else sg.mask |= bit;
+     for (uint8_t i = 0; i < cfg.cyl; i++) if (sg.mask & (1U << i)) { sg.inj = i + 1; break; }
+     dirty = true;
+    }
+    if (btnOk.state) {
+     if (!sgHoldAt) sgHoldAt = now;
+     else if (!sgHoldAdvanced && now - sgHoldAt >= 800U) {
+      sgHoldAdvanced = true;
+      if (wizIdx + 1 < wizLen) { wizIdx++; flipDir = 1; dirty = true; }
+     }
+    } else { sgHoldAt = 0; sgHoldAdvanced = false; }
+    if (back) {
+     beep(1500, 20);
+     if (wizIdx > 0) { wizIdx--; flipDir = -1; dirty = true; }
+     else { saveAll(); gotoScreen(SCR_MAIN, -1); }
+    }
+    break;
+   }
    if (d) { long mn, mx, st; pRange(id, mn, mx, st); pSet(id, pGet(id) + (long)d * st); dirty = true; }
+   if (wizKind == 1 && (id == P_MAN_RPM || id == P_MAN_PULSE)) {
+    long mn, mx, st; pRange(id, mn, mx, st);
+    int dir = btnNext.state ? 1 : (btnPrev.state ? -1 : 0);
+    if (dir && (uint32_t)(now - (dir > 0 ? btnNext.t : btnPrev.t)) >= 2000U &&
+        (!manualRepeatAt || (uint32_t)(now - manualRepeatAt) >= 250U)) {
+     pSet(id, pGet(id) + (long)dir * st);
+     manualRepeatAt = now; dirty = true;
+    } else if (!dir) manualRepeatAt = 0;
+   } else manualRepeatAt = 0;
    if (ok) {
     beep(2200, 20);
     if (wizIdx + 1 < wizLen) { wizIdx++; flipDir = 1; dirty = true; }
@@ -243,16 +283,11 @@ void loop() {
    }
    // شستشوی خودکار: OK (تأیید) در هر حالت شستشو را شروع می‌کند، حتی اگر انژکتوری قطع/خراب باشد
    bool autoGo = resFromWash && resAllOk && WASH_AUTOSTART_IF_OK;
-   if (ok) {
-    if (resFromWash) { resFromWash = false; launchTest(); }
-    else { beep(1500, 20); gotoScreen(SCR_MAIN, -1); }
-   } else if (back) {
-    resFromWash = false; beep(1500, 20); gotoScreen(SCR_MAIN, -1);
-   } else if (autoGo && millis() - resShownAt >= 3000) {
-    resFromWash = false; launchTest();
-   } else if (autoGo && millis() - lastDraw >= 100) {
-    dirty = true; lastDraw = millis();
-   }
+   if (resFromWash && (uint32_t)(millis() - resShownAt) >= 1000U) {
+    resFromWash = false;
+    if (injEnMask) launchTest(); else { beep(600, 350); gotoScreen(SCR_MAIN, -1); }
+   } else if (ok || back) { beep(1500, 20); gotoScreen(SCR_MAIN, -1); }
+   else if (autoGo && millis() - lastDraw >= 100) { dirty = true; lastDraw = millis(); }
   } break;
   case SCR_RUN: {
    if (washDrainActive) { washDrainTick(back); break; }
@@ -260,7 +295,13 @@ void loop() {
    uint32_t el = millis() - testStart;
    if (back) { pauseRun(el); break; }
    if (ok) {
-    if (curTest == TST_LEAK) { stopAll(); lkBegin(); break; }   // OK در تست نشتی: پمپ خاموش، 10 ثانیه تایمر، ثبت افت فشار
+    if (curTest == TST_LEAK) {
+     if (el >= LEAK_PUMP_ON_MS && el < LEAK_TOTAL_MS) {
+      uint32_t jump = min(10000UL, LEAK_TOTAL_MS - el);
+      testStart -= jump; beep(1500, 20);
+     } else beep(800, 40);
+     break;
+    }
     uint32_t nb = nextBoundary(el);
     if (nb == 0) beep(800, 40);
     else if (nb >= testTotal) { finishTest(true, testTotal); break; }
@@ -270,7 +311,7 @@ void loop() {
    uint32_t rpm, pulse; bool inject;
    profile(curTest, el, testTotal, rpm, pulse, inject);
    g_rpm = rpm; g_pulseUs = pulse;
-   pumpMode = (curTest == TST_ULTRA) ? PM_OFF : (curTest == TST_LEAK ? PM_LEAK5 : (inject ? PM_WORK : PM_LEAK));
+   pumpMode = (curTest == TST_ULTRA) ? PM_OFF : (curTest == TST_LEAK ? (el < LEAK_PUMP_ON_MS ? PM_LEAK5 : PM_OFF) : (inject ? PM_WORK : PM_LEAK));
    pumpButtons();
    if (inject != injOn) { injOn = inject; if (inject) injStart(); else injStop(); }
    bool leakPhase = !inject;
@@ -329,7 +370,9 @@ void loop() {
    else if (facArmed) {
     if (!facHold) facHold = millis();
     if ((uint32_t)(millis() - facHold) >= 2000U) {
-     facMessageOk = calFactoryReset();
+     bool calOk = calFactoryReset();
+     bool pinOk = authFactoryClear();
+     facMessageOk = calOk && pinOk;
      beep(facMessageOk ? 2000 : 600, facMessageOk ? 80 : 350);
      facMessageActive = true; facMessageAt = millis();
      facHold = 0; facArmed = false; dirty = true;
