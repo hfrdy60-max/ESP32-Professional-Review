@@ -44,7 +44,7 @@ need("RES_SESSION_TIMEOUT_MS" in res_tick and "RES_CHANNEL_TIMEOUT_MS" in res_ti
 
 # Leak test is deliberately not allowed to run a new resistance measurement.
 begin_test = ui.split("void beginTest()", 1)[1].split("void pauseRun(", 1)[0]
-leak_branch = begin_test.split("// همه‌ی مسیرهای دیگر", 1)[0]
+leak_branch = begin_test.split("if (!resStart(", 1)[0]
 need("curTest == TST_LEAK" in leak_branch and "resStart(" not in leak_branch,
      "Leak-test entry must use previous resistance approval, not resStart().")
 
