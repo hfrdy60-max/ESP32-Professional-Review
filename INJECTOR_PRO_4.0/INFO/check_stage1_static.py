@@ -363,6 +363,18 @@ need("pumpFallbackPct = PUMP_DEF_WORK" in ui and
 need("pumpSensorCalibrationReady()" in cal and
      "!pumpSensorCalibrationReady()" in cal,
      "Main calibration and Quick Check must be disabled until both sensors are calibrated.")
+
+need("if (pumpAutoCalibrationReady() && pumpMode == PM_WORK && pumpCur > 0.0f) pumpLastDuty" in pump,
+     "The temporary 0..100% manual fallback must not overwrite persistent automatic pump duty.")
+boot = main.split("void setup()", 1)[1].split("void loop()", 1)[0]
+need("digitalWrite(INJ_PINS[i], LOW)" in boot and
+     "digitalWrite(PIN_PUMP, RELAY_OFF)" in boot and
+     "digitalWrite(PIN_RAIL, RELAY_OFF)" in boot,
+     "Boot must hold injectors, pump, and rail relay in their OFF state before subsystem initialization.")
+need("tempRawC" in pump and "tempC = tempRawC + sensorCal.tempOffsetC" in pump and
+     "sensorCal.tempCalibrated = true" in ble,
+     "Temperature calibration offset must be applied to live readings and only marked valid after explicit calibration.")
+
 need("struct SensorCalState" in storage and
      "void calSaveSensorCal()" in storage and 'blobPut("scal", &sensorCal' in storage and
      'blobGet("scal", &savedSensorCal' in storage,
