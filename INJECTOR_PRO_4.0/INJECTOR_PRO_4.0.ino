@@ -314,6 +314,7 @@ void loop() {
    profile(curTest, el, testTotal, rpm, pulse, inject);
    g_rpm = rpm; g_pulseUs = pulse;
    pumpMode = (curTest == TST_ULTRA) ? PM_OFF : (curTest == TST_LEAK ? (el < LEAK_PUMP_ON_MS ? PM_LEAK5 : PM_OFF) : (inject ? PM_WORK : PM_LEAK));
+   if (curTest == TST_LEAK || (curTest == TST_CLEAN && el < leakPhaseMs())) digitalWrite(PIN_RAIL, RELAY_ON);
    pumpButtons();
    if (inject != injOn) { injOn = inject; if (inject) injStart(); else injStop(); }
    bool leakPhase = (curTest == TST_LEAK) ? (el < LEAK_PUMP_ON_MS) : !inject;

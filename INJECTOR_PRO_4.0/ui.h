@@ -1510,7 +1510,11 @@ void umTimedTick() {
  uint32_t el = millis() - umStart;
  if (el >= umDur) { umEndTimed(); return; }
  telRemain = (umDur - el + 999) / 1000;
- if (umPhase == UP_DELAY || umPhase == UP_LEAK) { if (injOn) { injOn = false; injStop(); } pumpOfsLock = true; return; }
+ if (umPhase == UP_DELAY || umPhase == UP_LEAK) {
+  if (injOn) { injOn = false; injStop(); }
+  if (umPhase == UP_LEAK) digitalWrite(PIN_RAIL, RELAY_ON);
+  pumpOfsLock = true; return;
+ }
  pumpOfsLock = (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3);   // در تست دبی آفست اعمال نمی‌شود
  uint32_t rpm, pulse;
  umProfile(umPhase, el, rpm, pulse);
