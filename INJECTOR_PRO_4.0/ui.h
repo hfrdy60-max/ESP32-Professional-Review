@@ -1479,7 +1479,7 @@ void umGoto(uint8_t ph) {
   case UP_FLOW2: umRunStart(ph, UM_FLOW_MS, umMask); break;
   case UP_RW_A: umRunStart(ph, UM_WASH_A_MS, umDirty); break;
   case UP_RW_B: umRunStart(ph, UM_WASH_B_MS, umDirty); break;
-  case UP_FLOW3: umRunStart(ph, UM_FLOW_MS, umDirty); break;
+  case UP_FLOW3: umRunStart(ph, UM_FLOW_MS, umDirty ? umDirty : umMask); break;
   case UP_END: umaxEnd(true); return;
   case UP_ASK: umGotDirty = false; umPump(false); umDur = 0; break;
   case UP_VALVE: case UP_VALVE3: umPump(false); umDur = 0; beep(1000, 300); break;
@@ -1564,7 +1564,7 @@ void umaxLoop(bool back, bool ok) {
   case UP_R1: case UP_R2: case UP_R3: {
    if (umResPending) break;
    uint8_t ph = umPhase;
-   uint8_t m = (ph == UP_R3) ? umDirty : umMask;
+   uint8_t m = (ph == UP_R3 && umDirty) ? umDirty : umMask;
    umResPhase = ph; umResMask = m; umResPending = true;
    if (!resStart(m, RES_OWNER_UMAX)) { umResPending = false; umaxEnd(false); }
   } break;
@@ -1573,7 +1573,7 @@ void umaxLoop(bool back, bool ok) {
    if (ok && !umGotDirty) { umDirty = 0; umGotDirty = true; }
    if (umGotDirty) {
     umDirty &= umMask;
-    if (umDirty == 0) umGoto(UP_END); else umGoto(UP_RW_A);
+    if (umDirty == 0) umGoto(UP_R3); else umGoto(UP_RW_A);
    }
    break;
   case UP_VALVE3: if (umNext) umGoto(UP_FLOW3); break;
