@@ -635,15 +635,14 @@ static void resComplete(bool ok);
 
 void sendRes(uint8_t phase, uint8_t mask);
 // آزمون مستقل سلامت سیم‌پیچ: اندازه‌گیری اولیه، دو پله تحریک گروهی و اندازه‌گیری مجدد تکی.
-static const uint32_t COIL_TEST_RPM = 6000;       // دوره هر کانال 20ms
-static const uint32_t COIL_TEST_STAGE_MS = 5000; // هر پله 5 ثانیه
+static const uint32_t COIL_TEST_STAGE_MS = 10000; // هر پله 10 ثانیه
 static bool coilTaskActive = false, coilPulseActive = false, coilPulseAborted = false;
 static volatile bool coilCancelRequested = false;
 static uint8_t coilTaskStage = 0, coilTaskMask = 0, coilTaskPct = 0;
 static uint32_t coilPulseAt = 0, coilPulseDrawAt = 0, coilStageOffAt = 0;
 static bool coilStageSettling = false;
 static const uint32_t COIL_SETTLE_MS = 250;
-static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
+static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct, uint32_t rpm) {
  // قفل ایمنی مستقل: فقط کانال‌های مجاز با نتیجه RS_OK و مقاومت 9.0 تا 17.0 اهم پالس می‌گیرند.
  uint8_t safeMask = 0;
  for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
@@ -653,7 +652,7 @@ static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
  mask &= safeMask;
  if (!mask) return false;
  stopAll(); pumpMode = PM_OFF; pumpHardOff();
- g_mask = mask; g_rpm = COIL_TEST_RPM; g_pulseUs = pulseUs;
+ g_mask = mask; g_rpm = rpm; g_pulseUs = pulseUs;
  injOn = true; injStart();
  if (injRmtFault || (!g_run && !injStartPending)) { injOn = false; injStop(); digitalWrite(PIN_RAIL, RELAY_OFF); return false; }
  coilTaskMask = mask; coilTaskPct = pct; coilPulseAt = millis(); coilPulseDrawAt = 0;
@@ -662,7 +661,7 @@ static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct) {
 }
 static void drawCoilProgress() {
  display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
- drawSmall(4, 20, coilTaskPct == 15 ? "LOW PULSE 15%" : "MID PULSE 25%");
+ drawSmall(4, 20, coilTaskPct == 40 ? "DUTY 40%" : (coilTaskPct == 60 ? "DUTY 60%" : "DUTY 80%"));
  uint32_t elapsed = min((uint32_t)(millis() - coilPulseAt), COIL_TEST_STAGE_MS);
  int w = (int)(100UL * elapsed / COIL_TEST_STAGE_MS);
  display.drawRect(14, 43, 100, 9, WHITE); display.fillRect(15, 44, min(w, 98), 7, WHITE);
@@ -714,17 +713,24 @@ static void coilResistanceComplete(bool ok) {
    return;
   }
   coilTaskStage = 1;
-  if (!coilPulseStart(coilTaskMask, 3000, 15)) coilTaskFail();
+  if (!coilPulseStart(coilTaskMask, 16000, 40, 3000)) coilTaskFail();
   return;
  }
  if (coilTaskStage == 1) {
   coilTaskMask &= injEnMask;
-  if (!coilTaskMask) { coilTaskStage = 3; coilResultFinish(); return; }
+  if (!coilTaskMask) { coilTaskStage = 4; coilResultFinish(); return; }
   coilTaskStage = 2;
-  if (!coilPulseStart(coilTaskMask, 5000, 25)) coilTaskFail();
+  if (!coilPulseStart(coilTaskMask, 12000, 60, 6000)) coilTaskFail();
   return;
  }
- if (coilTaskStage == 2 || coilTaskStage == 3) coilResultFinish();
+ if (coilTaskStage == 2) {
+  coilTaskMask &= injEnMask;
+  if (!coilTaskMask) { coilTaskStage = 4; coilResultFinish(); return; }
+  coilTaskStage = 3;
+  if (!coilPulseStart(coilTaskMask, 19200, 80, 5000)) coilTaskFail();
+  return;
+ }
+ if (coilTaskStage == 3 || coilTaskStage == 4) coilResultFinish();
 }
 void coilHealthRun() {
  const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
@@ -1317,15 +1323,12 @@ void drawPasskey() {
 }
 // ===================== Ultra Max + Bluetooth =====================
 enum UmPhase : uint8_t {
- UP_OFF = 0, UP_R1 = 1, UP_LEAK = 2, UP_FLOW1 = 3, UP_FLOW1_IN = 4, UP_NORMAL = 5, UP_WASH_A = 6, UP_R2 = 7, UP_WASH_B = 8,
- UP_VALVE = 9, UP_FLOW2 = 10, UP_FLOW2_IN = 11, UP_ASK = 12, UP_RW_A = 13, UP_COOL = 14, UP_RW_B = 15,
- UP_R3 = 16, UP_VALVE3 = 17, UP_FLOW3 = 18, UP_FLOW3_IN = 19, UP_END = 20, UP_COUNT = 21
+ UP_OFF = 0, UP_R1, UP_LEAK, UP_FLOW1, UP_NORMAL, UP_WASH_A, UP_R2, UP_WASH_B,
+ UP_VALVE, UP_FLOW2, UP_ASK, UP_RW_A, UP_RW_B, UP_R3, UP_VALVE3, UP_FLOW3, UP_END, UP_COUNT
 };
-// نام فارسی مرحله‌ها (بیت‌مپ در fa_umax.h)
 const FaImg *const UM_IMGS[UP_COUNT] = {
- nullptr, &UM_N_R1, &UM_N_LEAK, &UM_N_FLOW1, &UM_N_FLOW1_IN, &UM_N_NORMAL, &UM_N_WASH_A, &UM_N_R2, &UM_N_WASH_B,
- &UM_N_VALVE, &UM_N_FLOW2, &UM_N_FLOW2_IN, &UM_N_ASK, &UM_N_RW_A, &UM_N_COOL, &UM_N_RW_B,
- &UM_N_R3, &UM_N_VALVE, &UM_N_FLOW3, &UM_N_FLOW3_IN, &UM_N_END
+ nullptr, &UM_N_R1, &UM_N_LEAK, &UM_N_FLOW1, &UM_N_NORMAL, &UM_N_WASH_A, &UM_N_R2, &UM_N_WASH_B,
+ &UM_N_VALVE, &UM_N_FLOW2, &UM_N_ASK, &UM_N_RW_A, &UM_N_RW_B, &UM_N_R3, &UM_N_VALVE, &UM_N_FLOW3, &UM_N_END
 };
 uint8_t  umPhase = UP_OFF, umMask = 0x0F, umDirty = 0;
 bool     umNext = false, umGotDirty = false;
@@ -1342,11 +1345,15 @@ void umPump(bool on, uint8_t mode = PM_WORK) {
 }
 
 bool umIsTimed(uint8_t p) {
- return p == UP_FLOW1 || p == UP_NORMAL || p == UP_WASH_A || p == UP_WASH_B || p == UP_FLOW2 ||
-     p == UP_RW_A || p == UP_COOL || p == UP_RW_B || p == UP_FLOW3;
+ return p == UP_LEAK || p == UP_FLOW1 || p == UP_NORMAL || p == UP_WASH_A || p == UP_WASH_B || p == UP_FLOW2 ||
+     p == UP_RW_A || p == UP_RW_B || p == UP_FLOW3;
 }
 void umProfile(uint8_t ph, uint32_t el, uint32_t &rpm, uint32_t &pulse) {
- if (ph == UP_FLOW1 || ph == UP_FLOW2 || ph == UP_FLOW3) { rpm = UM_FLOW_RPM; pulse = UM_FLOW_PULSE_US; return; }
+ if (ph == UP_FLOW1 || ph == UP_FLOW2 || ph == UP_FLOW3) {
+  uint32_t slot = UM_FLOW_MS / 5U; uint8_t k = (uint8_t)min((uint32_t)4, el / slot);
+  rpm = UM_FLOW_PROFILE[k].rpm; pulse = UM_FLOW_PROFILE[k].pulse; return;
+ }
+ if (ph == UP_LEAK) { rpm = 0; pulse = 0; return; }
  if (ph == UP_NORMAL) {   // شستشوی معمولی: 6 پله اول جدول شستشوی خودکار
   uint32_t k = el / (UM_NORMAL_MS / 6); if (k > 5) k = 5;
   rpm = CLEAN_TABLE[k].rpm; pulse = CLEAN_TABLE[k].pulse;
@@ -1375,24 +1382,20 @@ void umaxEnd(bool ok);
 void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
  umPhase = ph; umDur = dur; g_mask = mask & injEnMask;
  injOn = false;
- if (ph == UP_FLOW1) {
-  uint8_t purgeMask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
-  if (!testPrepStart(purgeMask, PM_WORK, PREP_OWNER_UMAX)) { umaxEnd(false); return; }
-  umPumpOn = true;
-  return;
- }
+ if (ph == UP_FLOW1 || ph == UP_FLOW2 || ph == UP_FLOW3) { beep(1200, 180); beep(1200, 180); }
  umPump(true);
  umStart = millis();
 }
 void umaxEnd(bool ok) {
  if (resBusy && resCurrentOwner() == RES_OWNER_UMAX) { resAbort = true; return; }
+ bool needDrain = ok || umPumpOn || testPrepActive || pumpMode != PM_OFF || pumpCur > 0.5f;
  umResPending = false;
- if (ok) g_mask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask); // تخلیه نهایی از همه انژکتورهای سالم استفاده می‌کند.
+ if (ok) g_mask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
  injOn = false;
  stopAll();
  umPumpOn = false;
  umPhase = UP_OFF;
- if (ok && washDrainStart(PREP_OWNER_UMAX, true)) {
+ if (needDrain && washDrainStart(PREP_OWNER_UMAX, ok)) {
   screen = SCR_UMAX; flipDir = 0; dirty = true; return;
  }
  bleSendf("UM_END,%u", ok ? 1 : 0);
@@ -1454,20 +1457,25 @@ bool testPrepTick(bool back) {
 void umGoto(uint8_t ph) {
  umNext = false; umPhase = ph; telRemain = 0; dirty = true;
  switch (ph) {
-  case UP_LEAK:   umPump(true, PM_LEAK5); umStart = millis(); umDur = 0; break;
-  case UP_FLOW1:  umRunStart(ph, UM_FLOW_MS, umMask); break;
+  case UP_LEAK: {
+   umDur = UM_LEAK_MS;
+   if (!testPrepStart(umMask, PM_LEAK5, PREP_OWNER_UMAX)) { umaxEnd(false); return; }
+   umPumpOn = true;
+   break;
+  }
+  case UP_FLOW1: umRunStart(ph, UM_FLOW_MS, umMask); break;
   case UP_NORMAL: umRunStart(ph, UM_NORMAL_MS, umMask); break;
   case UP_WASH_A: umRunStart(ph, UM_WASH_A_MS, umMask); break;
   case UP_WASH_B: umRunStart(ph, UM_WASH_B_MS, umMask); break;
-  case UP_FLOW2:  umRunStart(ph, UM_FLOW_MS, umMask); break;
-  case UP_RW_A:   umRunStart(ph, UM_WASH_A_MS, umDirty); break;
-  case UP_COOL:   umRunStart(ph, UM_COOL_MS, umDirty); break;
-  case UP_RW_B:   umRunStart(ph, UM_WASH_B_MS, umDirty); break;
-  case UP_FLOW3:  umRunStart(ph, UM_FLOW_MS, umDirty); break;
-  case UP_END:    umaxEnd(true); return;
-  case UP_ASK:    umGotDirty = false; umPump(false); umDur = 0; break;
+  case UP_FLOW2: umRunStart(ph, UM_FLOW_MS, umMask); break;
+  case UP_RW_A: umRunStart(ph, UM_WASH_A_MS, umDirty); break;
+  case UP_RW_B: umRunStart(ph, UM_WASH_B_MS, umDirty); break;
+  case UP_FLOW3: umRunStart(ph, UM_FLOW_MS, umDirty); break;
+  case UP_END: umaxEnd(true); return;
+  case UP_ASK: umGotDirty = false; umPump(false); umDur = 0; break;
+  case UP_VALVE: case UP_VALVE3: umPump(false); umDur = 0; beep(1000, 300); break;
   case UP_R1: case UP_R2: case UP_R3: umPump(false); umDur = 0; break;
-  default:        umPump(false); umDur = 0; break;
+  default: umPump(false); umDur = 0; break;
  }
  bleSendf("UM,%u,%lu,%u", ph, (unsigned long)umDur, (ph >= UP_RW_A) ? umDirty : umMask);
 }
@@ -1476,15 +1484,15 @@ void umEndTimed() {
   bleSendf("PUMPINFO,%u,%u,%d,%u,%d", umPhase, (unsigned)(pumpCur * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (int)pumpOfs);
  injOn = false; injStop();
  switch (umPhase) {
-  case UP_FLOW1:  umGoto(UP_FLOW1_IN); break;
+  case UP_LEAK:   umPump(false); umGoto(UP_FLOW1); break;
+  case UP_FLOW1:  umGoto(UP_NORMAL); break;
   case UP_NORMAL: umGoto(UP_WASH_A); break;
   case UP_WASH_A: umGoto(UP_R2); break;
   case UP_WASH_B: umGoto(UP_VALVE); break;
-  case UP_FLOW2:  umGoto(UP_FLOW2_IN); break;
-  case UP_RW_A:   umGoto(UP_COOL); break;
-  case UP_COOL:   umGoto(UP_RW_B); break;
+  case UP_FLOW2:  umGoto(UP_ASK); break;
+  case UP_RW_A:   umGoto(UP_RW_B); break;
   case UP_RW_B:   umGoto(UP_R3); break;
-  case UP_FLOW3:  umGoto(UP_FLOW3_IN); break;
+  case UP_FLOW3:  umGoto(UP_END); break;
   default: break;
  }
 }
@@ -1492,7 +1500,7 @@ void umTimedTick() {
  uint32_t el = millis() - umStart;
  if (el >= umDur) { umEndTimed(); return; }
  telRemain = (umDur - el + 999) / 1000;
- if (umPhase == UP_COOL) { if (injOn) { injOn = false; injStop(); } return; }
+ if (umPhase == UP_LEAK) { if (injOn) { injOn = false; injStop(); } pumpOfsLock = true; return; }
  pumpOfsLock = (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3);   // در تست دبی آفست اعمال نمی‌شود
  uint32_t rpm, pulse;
  umProfile(umPhase, el, rpm, pulse);
@@ -1549,13 +1557,7 @@ void umaxLoop(bool back, bool ok) {
    umResPhase = ph; umResMask = m; umResPending = true;
    if (!resStart(m, RES_OWNER_UMAX)) { umResPending = false; umaxEnd(false); }
   } break;
-  case UP_LEAK:
-   if (umPumpOn && millis() - umStart > UM_LEAK_PUMP_MAX_MS) { umPump(false); bleSendf("UM_PUMPOFF"); }
-   if (umNext) umGoto(UP_FLOW1);
-   break;
-  case UP_FLOW1_IN: if (umNext) umGoto(UP_NORMAL); break;
-  case UP_VALVE:    if (umNext) umGoto(UP_FLOW2); break;
-  case UP_FLOW2_IN: if (umNext) umGoto(UP_ASK); break;
+  case UP_VALVE: if (umNext) umGoto(UP_FLOW2); break;
   case UP_ASK:
    if (ok && !umGotDirty) { umDirty = 0; umGotDirty = true; }
    if (umGotDirty) {
@@ -1563,8 +1565,7 @@ void umaxLoop(bool back, bool ok) {
     if (umDirty == 0) umGoto(UP_END); else umGoto(UP_RW_A);
    }
    break;
-  case UP_VALVE3:   if (umNext) umGoto(UP_FLOW3); break;
-  case UP_FLOW3_IN: if (umNext) umGoto(UP_END); break;
+  case UP_VALVE3: if (umNext) umGoto(UP_FLOW3); break;
   default: break;
  }
 }
