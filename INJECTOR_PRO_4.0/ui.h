@@ -541,10 +541,23 @@ static bool heldRepeat(Btn &b, uint32_t &tNext) {
  if (b.state && millis() > tNext) { tNext = millis() + 120; return true; }
  return false;
 }
-// دکمه‌های +/-: هر بار فشردن 3 درصد (مطلق) به درصد کار پمپ اضافه/کم می‌کند؛ کالیبراسیون دست نمی‌خورد
+// در حالت کالیبراسیون خودکار، دکمه‌ها آفست محدود ±30 را تغییر می‌دهند.
+// در حالت دستیِ هشدار‌دار، مقدار PWM مستقیماً از 0 تا 100 درصد تنظیم می‌شود.
 void pumpButtons() {
  bool up = btnPressed(btnPUp), dn = btnPressed(btnPDn);
  if (!up && !dn) return;
+ if (!pumpCtl) { beep(800, 20); return; } // کنترل خاموش = فرمان ثابت 100%
+ if (pumpManualFallbackActive() && pumpMode != PM_OFF &&
+     pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL) {
+  float next = pumpFallbackPct + (up ? PUMP_FALLBACK_STEP : 0.0f) -
+               (dn ? PUMP_FALLBACK_STEP : 0.0f);
+  next = constrain(next, 0.0f, 100.0f);
+  if (fabsf(next - pumpFallbackPct) > 0.01f) {
+   pumpFallbackPct = next; pumpOfs = 0; beep(2400, 8);
+  } else beep(800, 20);
+  lastSig = 0xFFFFFFFF; dirty = true;
+  return; // در حالت دستی قفل آفست مراحل نباید تنظیم 0..100 را مسدود کند.
+ }
  if (pumpOfsLock) { beep(800, 20); return; }
  int o = (int)pumpOfs + (up ? PUMP_OFS_STEP : 0) - (dn ? PUMP_OFS_STEP : 0);
  o = constrain(o, -(int)PUMP_OFS_MAX, (int)PUMP_OFS_MAX);
@@ -769,9 +782,11 @@ void coilHealthTick() {
 
 void launchTest() {
  washStopBeepActive = false;
+ pumpFallbackPct = PUMP_DEF_WORK; // هر آزمون جدیدِ حالت دستی از 50% شروع می‌شود.
  if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return; }
  if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
- if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
+ if (curTest == TST_LEAK && pumpCtl && pumpAutoCalibrationReady() &&
+     (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
  if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
  else if (curTest == TST_LEAK)   testTotal = LEAK_TOTAL_MS;
  else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
@@ -809,7 +824,8 @@ void beginTest() {
  // تست نشتی عمداً تست مقاومت جدید اجرا نمی‌کند؛ فقط به مجوز قبلیِ انژکتورهای سالم نیاز دارد.
  if (curTest == TST_LEAK) {
   uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
-  if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax || !resMeasured || !(injEnMask & expected)) {
+  if ((pumpCtl && pumpAutoCalibrationReady() && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) ||
+       !resMeasured || !(injEnMask & expected)) {
    beep(600, 400); resFromWash = false; gotoScreen(SCR_MAIN, -1); return;
   }
   resFromWash = false;
@@ -1138,6 +1154,8 @@ void drawCalMenu(int f) {
   drawCardChrome(calMenu, 4); drawCardTitle(NC_CALMENU);
  } else if (calMenu == 1) { drawCardIcon(ACT_FULL, f); drawCardChrome(calMenu, 4); drawCardTitle(NC_QCHK); }
  else { drawCardIcon(ACT_LEAK, f); drawCardChrome(calMenu, 4); drawCardTitle(FA_T_LEAK); }
+ if ((calMenu == 0 || calMenu == 1) && !pumpSensorCalibrationReady())
+  drawSmall(2, 52, "NEED CALIBRATED V + T SENSORS");
 }
 void drawCalRun() {
  uint8_t si = calMapped();
@@ -1235,6 +1253,9 @@ void leakCalBegin();
 void calMenuLoop(int d, bool ok, bool back) {
  if (d) moveCard(calMenu, 4, d);
  if (ok) {
+  if ((calMenu == 0 || calMenu == 1) && !pumpSensorCalibrationReady()) {
+   calMsgRc = RC_SENSOR; calMsgAt = millis(); beep(600, 350); dirty = true; return;
+  }
   if (calMenu == 3) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
   else if (calMenu == 2) { beep(2200, 20); leakCalBegin(); }
   else if (calMenu == 1) { beep(2200, 20); qcBegin(); }
@@ -1533,7 +1554,7 @@ void umaxBegin() {
  washStopBeepActive = false;
  umNeedsDrain = false;
  umResPending = false;
- if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); return; }
+ if (pumpCtl && pumpAutoCalibrationReady() && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); return; }
  if (ENABLE_BLE && !bleConnected) {
   display.clearDisplay();
   drawFaCenter(UM_M_CONN, 24);
@@ -1543,6 +1564,7 @@ void umaxBegin() {
   return;
  }
  beep(1800, 80);
+ pumpFallbackPct = PUMP_DEF_WORK; // شروع هر چرخه UMAX در حالت دستی از 50%
  injEnMask = 0; resMeasured = false; // UMAX نیز از مرحله مقاومت R1 شروع می‌کند؛ مجوز قبلی معتبر نیست.
  umMask = (uint8_t)((1 << cfg.cyl) - 1); umDirty = 0; umT0 = millis();
  stopAll(); umPumpOn = false;
