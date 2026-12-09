@@ -122,12 +122,15 @@ need("digitalWrite(INJ_PINS[k], LOW)" in pump,
      "RMT failure path must drive injector outputs LOW.")
 
 # Board-specific pin and leak-test contract.
-need("VSENS_K = (100.0f + 10.0f) / 10.0f" in config,
-     "Supply-voltage ADC scaling must match the protected 100k/10k divider.")
+need("#define ENABLE_VOLTAGE_SENSOR 0" in config and
+     "#define ENABLE_LIQUID_TEMP_SENSOR 0" in config and "#define CAL_STRICT 0" in config,
+     "Deferred voltage/temperature modules must be disabled with nominal-reference calibration.")
+need("No voltage ADC is fitted" in pump and "No temperature protection is available" in pump,
+     "Sensor-free firmware must disclose nominal reference mode and the missing thermal cutoff.")
 need("LEAK_HOLD_MS = 60000" in config,
      "Leak-pressure hold must remain 60 seconds.")
 need("PIN_BACK = 33, PIN_OK = 4" in config and
-     "PIN_RAIL = 23" in config and "PIN_VSENS = 36" in config,
+     "PIN_RAIL = 23" in config,
      "Boot-sensitive GPIO5/GPIO15 must not drive BACK or the rail relay.")
 need("PIN_BACK = 5" not in config and "PIN_RAIL = 15" not in config,
      "A strap pin is still assigned to a safety-critical output or button.")
