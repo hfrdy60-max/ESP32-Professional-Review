@@ -235,7 +235,7 @@ need("bool authStorageFault = false" in storage and
 
 
 # Finalized behavior guards (stages 2-5).
-launch_test = ui.split("void launchTest()", 1)[1].split("void beginTest()", 1)[0]
+launch_test = ui.split("bool launchTest()", 1)[1].split("bool beginTest(bool remote = false)", 1)[0]
 need("curTest == TST_LEAK" in launch_test and "testTotal = LEAK_TOTAL_MS" in launch_test and
      "curTest == TST_CLEAN || curTest == TST_LEAK" in launch_test,
      "Leak test must use its dedicated 90-second cycle and only the specified wash modes may purge.")
