@@ -572,9 +572,8 @@ void bleCmd(char *line) {
    beginTest();
   }
  }
- else if (!strcmp(c, "STOP")) {   // توقف کامل از هر حالت
+ else if (!strcmp(c, "STOP")) {   // توقف فوری؛ اگر فشار ریل باقی است، پس از خاموشی پمپ تخلیه‌ی کنترل‌شده اجرا می‌شود.
   bleStopPending = false;
-  // خاموشی پمپ و ریل قبل از هر پاک‌سازی UI یا انتظار RMT انجام می‌شود.
   pumpHardOff();
   digitalWrite(PIN_RAIL, RELAY_OFF);
   if (screen == SCR_COIL) coilCancelRequested = true;
@@ -583,14 +582,15 @@ void bleCmd(char *line) {
   else if (calSessPending() || (screen == SCR_CAL && calSessActive())) calSessStop();
   else if (screen == SCR_RES) {
    resFromWash = false;
-   if (!resBusy) gotoScreen(SCR_MAIN, -1); // در حال اندازه‌گیری، نتیجه‌ی لغو را resTick تحویل می‌دهد.
+   if (!resBusy) gotoScreen(SCR_MAIN, -1);
   }
   else if (screen == SCR_UMAX) umaxEnd(false);
   else if (screen == SCR_QC) qcEnd();
   else if (screen == SCR_LEAKT) lkEnd();
   else if (screen == SCR_RUN) finishTest(false, testPrepActive ? 0 : millis() - testStart);
   else if (screen == SCR_PAUSE) finishTest(false, lastEl);
-  injStop(); injOn = false; pumpOfsLock = false;
+  if (!washDrainActive) { injStop(); injOn = false; }
+  pumpOfsLock = false;
   bleSendf("OK");
  }
  else if (!strcmp(c, "LIVE") && n >= 3) {
@@ -750,14 +750,9 @@ void bleCmd(char *line) {
   else { bool cOk = calFactoryReset(); bool pOk = authFactoryClear(); bleSendf((cOk && pOk) ? "OK" : "ERR,NVS"); }
  }
  // ---------- تست افت فشار و چک سریع
- else if (!strcmp(c, "LEAKGO")) {
-  if (screen == SCR_RUN && curTest == TST_LEAK && !testPrepActive && leak5BarCalibrated && leak5BarDuty <= cset.pctMax) { stopAll(); lkBegin(); bleSendf("OK"); }
-  else bleSendf("ERR,NOTRUN");
- }
- else if (!strcmp(c, "LEAKP1") && n >= 2) { if (screen == SCR_LEAKT && lk.st == LK_TIMER) { lkSetP1((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "LEAKP2") && n >= 2) { if (screen == SCR_LEAKT && lk.st == LK_P2) { lkSetP2((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_LEAKT) { lkOk(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "LEAKX")) { if (screen == SCR_LEAKT) lkEnd(); bleSendf("OK"); }
+ else if (!strcmp(c, "LEAKGO") || !strcmp(c, "LEAKP1") || !strcmp(c, "LEAKP2")) bleSendf("ERR,DISABLED");
+ else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_RUN && curTest == TST_LEAK) { blePressOK = true; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKX")) { if (screen == SCR_RUN && curTest == TST_LEAK) { finishTest(false, millis() - testStart); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "QCSTART")) { if (!calIdle()) bleSendf("ERR,BUSY"); else bleSendf(qcBegin() ? "OK" : "ERR,NOCAL"); }
  else if (!strcmp(c, "QCP") && n >= 2) { if (screen == SCR_QC) { qcSetReading((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
