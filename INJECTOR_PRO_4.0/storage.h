@@ -113,6 +113,14 @@ CalStepDef calSteps[CAL_MAXSTEPS]; uint8_t calNSteps = 0, calCur = 0;
 uint8_t    calDone[(CAL_MAXSTEPS + 7) / 8];
 GridData   grid;
 bool calSettingsValid = true;
+struct SensorCalState {
+ float voltageScale;
+ float tempOffsetC;
+ bool voltageCalibrated;
+ bool tempCalibrated;
+ uint8_t pad[2];
+};
+SensorCalState sensorCal = {1.0f, 0.0f, false, false, {0, 0}};
 Preferences calPrefs;
 uint16_t crc16(const uint8_t *p, size_t n) {
  uint16_t c = 0xFFFF;
@@ -284,6 +292,16 @@ void calSaveCur() {   // بعد از هر ثبت نقطه: فقط مرحله‌�
  blobPut("cur", &b, sizeof(b));
 }
 void calSaveGrid() { blobPut("grid", &grid, sizeof(grid)); }
+void calSaveSensorCal() {
+ if (!isfinite(sensorCal.voltageScale) || sensorCal.voltageScale < 0.5f || sensorCal.voltageScale > 2.0f ||
+     !isfinite(sensorCal.tempOffsetC) || sensorCal.tempOffsetC < -20.0f || sensorCal.tempOffsetC > 20.0f) {
+  sensorCal.voltageCalibrated = false;
+  sensorCal.tempCalibrated = false;
+  blobSaveFault = true;
+  return;
+ }
+ blobPut("scal", &sensorCal, sizeof(sensorCal));
+}
 bool calIsDone(uint8_t i) { return i < CAL_MAXSTEPS && (calDone[i >> 3] >> (i & 7)) & 1; }
 void calSetDone(uint8_t i, bool v) { if (i >= CAL_MAXSTEPS) return; if (v) calDone[i >> 3] |= (1 << (i & 7)); else calDone[i >> 3] &= ~(1 << (i & 7)); }
 void calRebuildTable();
@@ -291,6 +309,18 @@ void calAutoGen(uint16_t pMin, uint16_t pMax, uint16_t rMin, uint16_t rMax, uint
 void calLoadAll() {
  calDefaultSet(); calDefaultGrid(); calN = 0; memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
  blobGet("cset", &cset, sizeof(cset));
+ // Sensor calibrations live in a separate CRC-protected blob; old CalSet records remain compatible.
+ sensorCal = {cset.vk, 0.0f, false, false, {0, 0}};
+ SensorCalState savedSensorCal = sensorCal;
+ if (blobGet("scal", &savedSensorCal, sizeof(savedSensorCal))) {
+  bool sensorCalValid = isfinite(savedSensorCal.voltageScale) &&
+                        savedSensorCal.voltageScale >= 0.5f && savedSensorCal.voltageScale <= 2.0f &&
+                        isfinite(savedSensorCal.tempOffsetC) &&
+                        savedSensorCal.tempOffsetC >= -20.0f && savedSensorCal.tempOffsetC <= 20.0f;
+  if (sensorCalValid) sensorCal = savedSensorCal;
+  else { sensorCal = {cset.vk, 0.0f, false, false, {0, 0}}; blobSaveFault = true; }
+ }
+ if (sensorCal.voltageCalibrated) cset.vk = sensorCal.voltageScale;
  bool badSetBlob = blobLastReadCorrupt;
  bool validSet = calSanitizeSet();
  if (!validSet || badSetBlob) { calSettingsValid = false; calN = 0; }
