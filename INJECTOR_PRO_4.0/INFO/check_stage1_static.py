@@ -77,7 +77,7 @@ need('if (isStop) bleStopPending = true' in ble and "bleQT = bleQH" in ble,
      "STOP must be latched immediately and take queue priority.")
 need("txq[8192]" in ble and "ERR,TXDROP" in ble,
      "BLE TX queue/drop reporting contract is missing.")
-need("static bool txPending = false" in ble and
+need("static volatile bool txPending = false" in ble and
      "txPendingNext" in ble and "TX_NOTIFY_TIMEOUT_MS" in ble,
      "BLE notifications must use an asynchronous in-flight state with a bounded timeout.")
 need("bleTx->notify();" in ble and "if (txStatusSeen && txStatusCode" not in ble,
