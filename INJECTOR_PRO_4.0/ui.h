@@ -509,7 +509,7 @@ bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
  for (uint8_t i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
  // ریل از ابتدا فعال می‌شود تا رله پیش از بازشدن انژکتورها فرصت وصل‌شدن داشته باشد.
  digitalWrite(PIN_RAIL, RELAY_ON);
- pumpMode = PM_MANUAL; pumpManualPct = 100.0f; pumpOfs = 0; pumpOfsLock = true;
+ pumpMode = PM_MANUAL; pumpManualPct = 100.0f; pumpPrepFullDuty = true; pumpOfs = 0; pumpOfsLock = true;
  testPrepReturnMode = returnMode; testPrepOwner = owner;
  testPrepAt = millis(); testPrepDrawAt = 0; testPrepStage = 1; testPrepActive = true;
  return true;
@@ -1390,6 +1390,7 @@ bool testPrepTick(bool back) {
   for (uint8_t i = 0; i < 4; i++) digitalWrite(INJ_PINS[i], LOW);
   digitalWrite(PIN_RAIL, RELAY_OFF);
   pumpHardOff(); // در پایان ثانیه سوم پمپ واقعاً صفر می‌شود؛ حالت تست بلافاصله پس از آن فعال می‌شود.
+  pumpPrepFullDuty = false;
   pumpMode = testPrepReturnMode;
   pumpOfsLock = (testPrepReturnMode == PM_LEAK5);
   pumpOfs = 0;
