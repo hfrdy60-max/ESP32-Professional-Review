@@ -55,7 +55,7 @@ const uint32_t UNAUTH_CONN_MS = 30000;               // اتصال بلوتوث�
 const uint32_t QC_MAX_MS = 60000;                    // سقف زمان چک سریع
 const uint8_t  PIN_MIN_TECH = 6, PIN_MIN_OP = 4;     // حداقل طول رمز تکنسین / اپراتور
 const uint8_t  PROTO_VER = 2;                        // نسخه‌ی پروتکل فرمان‌ها
-const uint32_t LEAK_HOLD_MS = 10000;                 // تست افت فشار: 10 ثانیه
+const uint32_t LEAK_HOLD_MS = 60000;                 // تست افت فشار: 60 ثانیه
 const uint16_t LEAK_TARGET_X100 = 500;               // فشار مرجع تست نشتی: 5.00 bar
 const uint32_t TEST_PREP_PUMP_MS = 1000;             // پمپ یک ثانیه پیش از بازکردن انژکتورها روشن می‌شود
 const uint32_t TEST_PREP_OPEN_MS = 2000;             // بازماندن پیوسته‌ی انژکتورهای مجاز برای تخلیه هوا
@@ -90,19 +90,19 @@ struct CalSet {
   uint16_t deadheadSec; // حداکثر کار پمپ در مصرف صفر
   uint16_t pTarget;     // فشار هدف (bar×100)
   uint16_t qcTol;       // حد اختلاف چک سریع (bar×100)
-  uint16_t leakLimit;   // حد قبول افت فشار در 10 ثانیه (bar×100)
+  uint16_t leakLimit;   // حد قبول افت فشار در 60 ثانیه (bar×100)
   uint8_t  smooth;      // 1 = هموارسازی نقاط
   uint8_t  qcStep;      // مرحله‌ی چک سریع
   uint8_t  pad[2];
 };
 const uint8_t PIN_SDA = 21, PIN_SCL = 22;
 const uint8_t PIN_NEXT = 18, PIN_PREV = 19; // ناوبری منو: هر فشار یک خانه
-const uint8_t PIN_BACK = 5, PIN_OK = 4; // STOP/BACK و تأیید موجود
+const uint8_t PIN_BACK = 33, PIN_OK = 4; // BACK/STOP از GPIO5 بوت‌استرپ به GPIO33 منتقل شد
 const uint8_t INJ_PINS[4] = {25, 26, 27, 14};
-const uint8_t PIN_PUMP = 32, PIN_BUZ = 13, PIN_RAIL = 15, PIN_RES = 34;
+const uint8_t PIN_PUMP = 32, PIN_BUZ = 13, PIN_RAIL = 23, PIN_RES = 34;
 // پمپ: PWM روی گیت ماسفت (پین 32) | دکمه‌های فشار | NTC و ولتاژ تغذیه
 const uint8_t PIN_P_UP = 16, PIN_P_DN = 17;   // دکمه فشار + و - (به GND)
-const uint8_t PIN_VSENS = 33;   // تقسیم‌ولتاژ 39K/10K + خازن 100nF به GND
+const uint8_t PIN_VSENS = 36;   // ADC1_CH0 / VP؛ GPIO33 برای BACK آزاد شد
 const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
 const uint32_t RES_DWELL_MS = 100; // پنجره‌ی اندازه‌گیری هر انژکتور
 const uint32_t RES_SAMPLE_INTERVAL_MS = 5;
