@@ -18,6 +18,7 @@ uint32_t tempSampleAt = 0;
 uint32_t ntcFaultAt = 0;
 bool ntcFaultShutdown = false;
 bool voltageLowLatch = false;
+bool voltageSensorFault = false;
 uint32_t voltageLowAt = 0;
 float tHistT[13];
 uint32_t tHistMs[13];
@@ -434,7 +435,6 @@ int8_t  pumpOfs = 0;
 bool    pumpOfsLock = false, pumpOor = false, pumpHaveTbl = true;
 uint8_t alarmFlags = 0;
 bool    alarmOverLatch = false, deadTripped = false, phoneLostFlag = false;
-bool voltageSensorFault = false;
 uint32_t deadStart = 0, pumpPrimeUntil = 0, pumpLastT = 0;
 float pumpQNow() {
  if (!injOn || !g_run) return 0.0f;
