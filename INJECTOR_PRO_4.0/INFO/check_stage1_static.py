@@ -333,7 +333,7 @@ need("washStopBeepActive" in main and "washStopBeepActive = true" in ui and
      "Canceled wash must beep every two seconds until operator acknowledgement.")
 need("authFactoryClear()" in storage and "secPrefs.clear()" in storage,
      "Factory reset must remove stored PIN records.")
-need("ESP_RST_PANIC" in main and "ESP_RST_INT_WDT" in main and
+need("ESP_RST_SW" in main and "ESP_RST_PANIC" in main and "ESP_RST_INT_WDT" in main and
      "ESP_RST_TASK_WDT" in main and "ESP_RST_WDT" in main and
      "ESP_RST_BROWNOUT" in main and "if (faultReset)" in main and
      "calFactoryReset()" in main and "authFactoryClear()" in main,
