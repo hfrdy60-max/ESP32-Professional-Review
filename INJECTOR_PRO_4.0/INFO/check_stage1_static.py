@@ -125,6 +125,9 @@ need("digitalWrite(INJ_PINS[k], LOW)" in pump,
 need("#define ENABLE_VOLTAGE_SENSOR 0" in config and
      "#define ENABLE_LIQUID_TEMP_SENSOR 0" in config and "#define CAL_STRICT 0" in config,
      "Deferred voltage/temperature modules must be disabled with nominal-reference calibration.")
+need("!ENABLE_VOLTAGE_SENSOR && !ENABLE_LIQUID_TEMP_SENSOR" in cal and
+     "return (CAL_STRICT ||" in cal and "CAL_SETTLE_MS" in cal,
+     "Calibration must retain the required 30-second settling period when optional sensors are disabled.")
 need("No voltage ADC is fitted" in pump and "No temperature protection is available" in pump,
      "Sensor-free firmware must disclose nominal reference mode and the missing thermal cutoff.")
 need("LEAK_HOLD_MS = 60000" in config,
