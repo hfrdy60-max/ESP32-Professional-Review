@@ -282,6 +282,7 @@ static float calInitialPct() {
 bool calGoto(uint8_t idx) {
  if (cs.mode == CM_OFF || idx >= calLimit()) return false;
  cs.idx = idx;
+ const CalStepDef &s = calSteps[calMapped()];
  cs.pct = constrain(calInitialPct(), 0.0f, min(100.0f, cset.pctMax));
  calApplyStep();
  pumpMode = PM_MANUAL; pumpManualPct = cs.pct; pumpOfs = 0; pumpOfsLock = true; pumpPrime();
