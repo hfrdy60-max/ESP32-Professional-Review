@@ -467,7 +467,7 @@ void stopAll() {
 // تخلیه فشار پایان شستشو: پمپ خاموش، پالس با آخرین RPM و Pulse همان مرحله.
 bool washDrainStart(uint8_t owner, bool result) {
  uint8_t safeMask = 0;
- uint8_t requested = (uint8_t)(g_mask & injEnMask & 0x0F);
+ uint8_t requested = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask & 0x0F); // rail bleed uses every resistance-approved injector, including after a single-injector test
  for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
   uint8_t bit = (uint8_t)(1U << i);
   if ((requested & bit) && resStatus[i] == RS_OK && resTenths[i] >= 90 && resTenths[i] <= 170) safeMask |= bit;
