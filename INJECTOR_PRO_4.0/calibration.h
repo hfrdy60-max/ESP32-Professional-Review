@@ -123,8 +123,12 @@ float gridFactor(float v, float t) {
  return (1 - fv) * (1 - ft) * grid.f[i][j] + fv * (1 - ft) * grid.f[i + 1][j] + (1 - fv) * ft * grid.f[i][j + 1] + fv * ft * grid.f[i + 1][j + 1];
 }
 float calCorr() {
- if (!tempOk) return 1.0f;                     // سنسور دما خراب: ضریب 1 ولی هشدار دائمی (AL_SENSOR) فعال است
- return gridFactor(voltOk ? supplyV : cset.vref, tempC);
+#if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
+ if (!tempOk || !voltOk) return 1.0f;
+ return gridFactor(supplyV, tempC);
+#else
+ return 1.0f; // No voltage/temperature correction without the optional sensors.
+#endif
 }
 // خروجی نهایی: pumpPercent = جدول(Q_total) × corrFactor(V,T)
 float calPumpPct(float q, bool leak, bool *oor, bool *have) {
@@ -239,8 +243,12 @@ static uint8_t calMapped() { return (cs.mode == CM_GRID) ? cs.gsteps[cs.idx] : c
 static uint8_t calLimit() { return (cs.mode == CM_GRID) ? 3 : calNSteps; }
 uint32_t calStabSec() { uint32_t t0 = max(cs.stepT0, cs.moveT); return (millis() - t0) / 1000; }
 bool calInWindow() {
+#if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
  float cv = (cs.mode == CM_GRID) ? grid.vAx[cs.gv] : cset.vref, ct = (cs.mode == CM_GRID) ? grid.tAx[cs.gt] : cset.tref;
  return voltOk && tempOk && fabsf(supplyV - cv) <= CAL_V_WIN && fabsf(tempC - ct) <= CAL_T_WIN;
+#else
+ return true; // Fixed nominal reference mode; sensor-based grid calibration is disabled.
+#endif
 }
 uint8_t calWarnMask() {
  if (cs.mode == CM_OFF) return 0;
