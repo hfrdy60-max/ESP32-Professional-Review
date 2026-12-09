@@ -181,7 +181,7 @@ static void blobFlushTick() {
 }
 static bool blobGet(const char *key, void *data, uint16_t len) {
  blobLastReadCorrupt = false;
- if (!calPrefs.begin("injcal3", true)) {
+ if (!calPrefs.begin("injcal3", false)) {
   blobLastReadCorrupt = true; blobSaveFault = true; return false;
  }
  size_t n = calPrefs.getBytesLength(key);
@@ -442,7 +442,7 @@ static void pinHash(const char *pin, const uint8_t *salt, uint8_t *out) {
 bool authStorageFault = false;
 static void authLoadOne(const char *key, AuthBlob &b) {
  memset(&b, 0, sizeof(b));
- if (!secPrefs.begin("injsec", true)) {
+ if (!secPrefs.begin("injsec", false)) {
   // Fail closed: a storage error must never be mistaken for an unconfigured PIN.
   b.set = 1;
   authStorageFault = true;
