@@ -1,6 +1,7 @@
 #pragma once
 #include <errno.h>
 #include <stdlib.h>
+extern bool displayReady;
 
 
 static volatile bool bleNeedAdv = false;
@@ -150,6 +151,7 @@ void bleInit() {
  sec->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);
  sec->setCapability(ESP_IO_CAP_OUT);              
  sec->setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
+  sec->setRespEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
 #endif
  svc->start();
  BLEAdvertising *adv = BLEDevice::getAdvertising();
@@ -284,10 +286,11 @@ static void linkLossTick() {
  if ((uint32_t)(millis() - bleDisconnectAt) < BLE_LOSS_GRACE_MS) return;
  bleDisconnectGraceActive = false;
  bleDisconnectAt = 0;
- if (bleCycleActive()) {
+ if (bleCycleRemoteOwned && bleCycleActive()) {
   phoneLostFlag = true;
-  emergencyStop();  
+  emergencyStop();
  }
+ bleCycleRemoteOwned = false;
 }
 void bleProcess() {
  if (bleProcessing) return; 
@@ -516,6 +519,17 @@ void bleCmd(char *line) {
  }
  if (!cmdNumericRangesValid(c, n, numericArgs)) { bleSendf("ERR,RANGE"); return; }
  auto L = [&](int i) -> long { return (i >= 0 && i < n) ? numericArgs[i] : 0L; };
+ if (!displayReady) {
+  if (!strcmp(c, "STOP")) {
+   bleStopPending = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+   resAbort = true; injStop(); injOn = false; bleCycleRemoteOwned = false;
+   bleSendf("OK"); return;
+  }
+  static const char *const noDisplayAllowed[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STATUS", "TEL", "WATCH", "HB", "GETCFG", "SENS", "ACK"};
+  bool allowed = false;
+  for (size_t i = 0; i < sizeof(noDisplayAllowed) / sizeof(noDisplayAllowed[0]); i++) if (!strcmp(c, noDisplayAllowed[i])) { allowed = true; break; }
+  if (!allowed) { bleSendf("ERR,DISPLAY"); return; }
+ }
  if (!strcmp(c, "PING")) bleSendf("PONG");
  else if (!strcmp(c, "HELLO")) bleSendf("HI,%s,%u,%u,%u,%u,%u", FW_VER, cfg.cyl, pinIsSet(AUTH_TECH) ? 1 : 0, authLevel(who), pinIsSet(AUTH_OP) ? 1 : 0, PROTO_VER);
  else if (!strcmp(c, "AUTH") && n >= 2) {
@@ -561,19 +575,19 @@ void bleCmd(char *line) {
   if (alarmOverLatch) { bleSendf("ERR,HOT"); return; }
   for (char *p = t[1]; *p; p++) *p = toupper(*p);
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (!strcmp(t[1], "UMAX")) { bleSendf("OK"); umaxBegin(); }
+  if (!strcmp(t[1], "UMAX")) { bool accepted = umaxBegin(who == AUTH_BLE); bleSendf(accepted ? "OK" : "ERR,NOTRUN"); }
   else if (!strcmp(t[1], "RES")) {
-   resFromWash = false;
+   resFromWash = false; bleCycleRemoteOwned = (who == AUTH_BLE);
    if (resStart(0x0F, RES_OWNER_MENU)) bleSendf("OK");
-   else bleSendf("ERR,BUSY");
+   else { bleCycleRemoteOwned = false; bleSendf("ERR,BUSY"); }
   } else {
    int8_t tt = testByName(t[1]);
    if (tt < 0) { bleSendf("ERR,TEST"); return; }
    curTest = tt;
    if (sg.inj > cfg.cyl) sg.inj = cfg.cyl;
     sg.mask &= (uint8_t)((1U << cfg.cyl) - 1U); if (!sg.mask) sg.mask = (uint8_t)(1U << (sg.inj - 1));
-   bleSendf("OK");
-   beginTest();
+   bool accepted = beginTest(who == AUTH_BLE);
+   if (accepted) bleSendf("OK"); else { bleCycleRemoteOwned = false; bleSendf("ERR,NOTRUN"); }
   }
  }
  else if (!strcmp(c, "STOP")) {   
@@ -687,12 +701,12 @@ void bleCmd(char *line) {
  else if (!strcmp(c, "CALSTART")) {
   if (!(calIdle() || calSessActive())) { bleSendf("ERR,BUSY"); return; }
   if (calSessActive()) calSessStop();
-  bleSendf(calSessBegin(CM_MAIN, n >= 2 ? (uint8_t)L(1) : calCur, 0, 0, 1) ? "OK" : "ERR,NA");
+  bool started = calSessBegin(CM_MAIN, n >= 2 ? (uint8_t)L(1) : calCur, 0, 0, 1); bleCycleRemoteOwned = started && (who == AUTH_BLE); bleSendf(started ? "OK" : "ERR,NA");
  }
  else if (!strcmp(c, "CALGRID") && n >= 3) {
   if (!(calIdle() || calSessActive())) { bleSendf("ERR,BUSY"); return; }
   if (calSessActive()) calSessStop();
-  bleSendf(calSessBegin(CM_GRID, 0, (uint8_t)L(1), (uint8_t)L(2), 1) ? "OK" : "ERR,NA");
+  bool started = calSessBegin(CM_GRID, 0, (uint8_t)L(1), (uint8_t)L(2), 1); bleCycleRemoteOwned = started && (who == AUTH_BLE); bleSendf(started ? "OK" : "ERR,NA");
  }
  else if (!strcmp(c, "CALSTOP")) { if (calSessActive() || calSessPending()) calSessStop(); bleSendf("OK"); }
  else if (!strcmp(c, "CALNEXT"))   bleSendf(calNext(1) ? "OK" : "ERR,NA");
@@ -799,7 +813,7 @@ void bleCmd(char *line) {
  else if (!strcmp(c, "LEAKGO") || !strcmp(c, "LEAKP1") || !strcmp(c, "LEAKP2")) bleSendf("ERR,DISABLED");
  else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_RUN && curTest == TST_LEAK) { blePressOK = true; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "LEAKX")) { if (screen == SCR_RUN && curTest == TST_LEAK) { finishTest(false, millis() - testStart); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "QCSTART")) { if (!calIdle()) bleSendf("ERR,BUSY"); else bleSendf(qcBegin() ? "OK" : "ERR,NOCAL"); }
+ else if (!strcmp(c, "QCSTART")) { if (!calIdle()) bleSendf("ERR,BUSY"); else { bool started = qcBegin(); bleCycleRemoteOwned = started && (who == AUTH_BLE); bleSendf(started ? "OK" : "ERR,NOCAL"); } }
  else if (!strcmp(c, "QCP") && n >= 2) { if (screen == SCR_QC) { qcSetReading((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "OK") || !strcmp(c, "BACK")) {   
