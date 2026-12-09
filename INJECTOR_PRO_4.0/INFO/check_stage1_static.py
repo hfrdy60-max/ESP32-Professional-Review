@@ -138,6 +138,9 @@ need("TEST_PREP_PUMP_MS = 1000" in config and
      "Fuel-rail pre-sequence must remain 1 s pump + 2 s injector opening.")
 need("washDrainTick" in ui and ">= 2000U" in ui,
      "Final rail-pressure drain phase must remain time-bounded at 2 s.")
+drain_start = ui.split("bool washDrainStart(", 1)[1].split("void washDrainFinish(", 1)[0]
+need("((1U << cfg.cyl) - 1U) & injEnMask" in drain_start,
+     "Final rail bleed must open every resistance-approved injector, not only the last test mask.")
 need("void emergencyStop()" in ble and
      ble.index("pumpHardOff();", ble.index("void emergencyStop()")) <
      ble.index("injStop();", ble.index("void emergencyStop()")),
