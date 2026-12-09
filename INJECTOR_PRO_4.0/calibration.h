@@ -376,7 +376,7 @@ bool calNext(uint8_t src) { if (cs.mode != CM_MAIN) return false; cs.src = src; 
 bool calPrev(uint8_t src) { if (cs.mode != CM_MAIN || cs.idx == 0) return false; cs.src = src; return calGoto(cs.idx - 1); }
 bool calRepeat(uint8_t src) { if (cs.mode == CM_OFF) return false; cs.src = src; return calGoto(cs.idx); }
 bool calJump(uint8_t i, uint8_t src) { if (cs.mode != CM_MAIN) return false; cs.src = src; return calGoto(i); }
-uint32_t calSettleMs() { return CAL_STRICT ? CAL_SETTLE_MS : 3000UL; }
+uint32_t calSettleMs() { return (CAL_STRICT || (!ENABLE_VOLTAGE_SENSOR && !ENABLE_LIQUID_TEMP_SENSOR)) ? CAL_SETTLE_MS : 3000UL; }
 uint8_t calRecCheck(bool force) {
  if (cs.mode == CM_OFF) return RC_IDLE;
  if (cs.paused) return RC_PAUSED;
