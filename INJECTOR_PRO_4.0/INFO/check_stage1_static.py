@@ -111,6 +111,8 @@ need("digitalWrite(INJ_PINS[k], LOW)" in pump,
      "RMT failure path must drive injector outputs LOW.")
 
 # Board-specific pin and leak-test contract.
+need("VSENS_K = (100.0f + 10.0f) / 10.0f" in config,
+     "Supply-voltage ADC scaling must match the protected 100k/10k divider.")
 need("LEAK_HOLD_MS = 60000" in config,
      "Leak-pressure hold must remain 60 seconds.")
 need("PIN_BACK = 33, PIN_OK = 4" in config and
