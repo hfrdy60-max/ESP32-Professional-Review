@@ -574,6 +574,7 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "STOP")) {   // توقف فوری؛ اگر فشار ریل باقی است، پس از خاموشی پمپ تخلیه‌ی کنترل‌شده اجرا می‌شود.
   bleStopPending = false;
+  if (washDrainActive) { bleSendf("OK"); return; }
   pumpHardOff();
   digitalWrite(PIN_RAIL, RELAY_OFF);
   if (screen == SCR_COIL) coilCancelRequested = true;

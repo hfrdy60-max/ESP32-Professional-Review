@@ -317,7 +317,7 @@ void loop() {
    pumpMode = (curTest == TST_ULTRA) ? PM_OFF : (curTest == TST_LEAK ? (el < LEAK_PUMP_ON_MS ? PM_LEAK5 : PM_OFF) : (inject ? PM_WORK : PM_LEAK));
    pumpButtons();
    if (inject != injOn) { injOn = inject; if (inject) injStart(); else injStop(); }
-   bool leakPhase = !inject;
+   bool leakPhase = (curTest == TST_LEAK) ? (el < LEAK_PUMP_ON_MS) : !inject;
    uint32_t lp = leakPhaseMs();
    uint32_t remain;
    if (lp > 0 && el < lp) remain = (lp - el + 999) / 1000;
