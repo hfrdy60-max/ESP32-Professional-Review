@@ -130,8 +130,9 @@ need("!ENABLE_VOLTAGE_SENSOR && !ENABLE_LIQUID_TEMP_SENSOR" in cal and
      "Calibration must retain the required 30-second settling period when optional sensors are disabled.")
 need("No voltage ADC is fitted" in pump and "No temperature protection is available" in pump,
      "Sensor-free firmware must disclose nominal reference mode and the missing thermal cutoff.")
-need("LEAK_HOLD_MS = 60000" in config,
-     "Leak-pressure hold must remain 60 seconds.")
+need("LEAK_PUMP_ON_MS = 30000" in config and "LEAK_PUMP_OFF_MS = 60000" in config and
+     "LEAK_TOTAL_MS = LEAK_PUMP_ON_MS + LEAK_PUMP_OFF_MS" in config,
+     "Standalone leak test must run 30 seconds pump-on, then 60 seconds pump-off.")
 need("PIN_BACK = 33, PIN_OK = 4" in config and
      "PIN_RAIL = 23" in config,
      "Boot-sensitive GPIO5/GPIO15 must not drive BACK or the rail relay.")
@@ -193,11 +194,11 @@ need("memset(blobPending, 0, sizeof(blobPending))" in factory and
      "Factory reset must discard deferred calibration writes before clearing NVS.")
 need("bool calFactoryReset()" in storage and "return calClearOk && leakFlagOk;" in factory,
      "Factory reset must verify both NVS namespaces and return its result.")
-need("facMessageOk = calFactoryReset()" in main and
-     "facMessageOk ? NB_CLRD : NB_CLRQ" in ui,
-     "Local UI must distinguish successful factory reset from NVS failure.")
-need('bleSendf(calFactoryReset() ? "OK" : "ERR,NVS")' in ble,
-     "BLE factory reset must not report success if NVS clear fails.")
+need("bool calOk = calFactoryReset()" in main and "bool pinOk = authFactoryClear()" in main and
+     "facMessageOk = calOk && pinOk" in main and "facMessageOk ? NB_CLRD : NB_CLRQ" in ui,
+     "Local factory reset must clear both calibration and PINs and report NVS failures.")
+need("authFactoryClear()" in ble and "calFactoryReset()" in ble and "ERR,NVS" in ble,
+     "BLE factory reset must clear PINs as well as calibration and report NVS failures.")
 need("bool storageMutationAllowed()" in ui and
      "!testPrepActive && !washDrainActive && !umPumpOn" in ui and
      "pumpMode == PM_OFF" in ui,
@@ -234,8 +235,9 @@ need("bool authStorageFault = false" in storage and
 
 # Finalized behavior guards (stages 2-5).
 launch_test = ui.split("void launchTest()", 1)[1].split("void beginTest()", 1)[0]
-need("curTest == TST_LEAK" in launch_test and "testTotal = LEAK_HOLD_MS" in launch_test,
-     "The leak test must hold for the fixed 60-second requirement, not the general timer.")
+need("curTest == TST_LEAK" in launch_test and "testTotal = LEAK_TOTAL_MS" in launch_test and
+     "curTest == TST_CLEAN || curTest == TST_LEAK" in launch_test,
+     "Leak test must use its dedicated 90-second cycle and only the specified wash modes may purge.")
 
 res_tick = ui.split("void resTick()", 1)[1].split("void renderCurrent()", 1)[0]
 need("resSampleSumMv += sampleMv" in res_tick and "resSampleCount" in res_tick,
@@ -269,13 +271,14 @@ need("pumpPrepFullDuty" in pump and "float cap = cset.pctMax / 100.0f" in pump a
      "if (duty > cap) duty = cap" in pump,
      "Prime command must retain the configured hardware PWM ceiling.")
 
-coil = ui.split("static const uint32_t COIL_TEST_RPM", 1)[1].split("void launchTest()", 1)[0]
+coil = ui.split("static const uint32_t COIL_TEST_STAGE_MS", 1)[1].split("void launchTest()", 1)[0]
 need("resStatus[i] == RS_OK" in coil and "resTenths[i] >= 90 && resTenths[i] <= 170" in coil,
      "Coil test must pulse only injectors with an approved resistance.")
-need("coilPulseStart(coilTaskMask, 3000, 15)" in coil and
-     "coilPulseStart(coilTaskMask, 5000, 25)" in coil and
-     "COIL_TEST_STAGE_MS = 5000" in coil and "COIL_SETTLE_MS = 250" in coil,
-     "Coil test must keep the approved 5-second 15% / 25% stages and settling intervals.")
+need("coilPulseStart(coilTaskMask, 16000, 40, 3000)" in coil and
+     "coilPulseStart(coilTaskMask, 12000, 60, 6000)" in coil and
+     "coilPulseStart(coilTaskMask, 19200, 80, 5000)" in coil and
+     "COIL_TEST_STAGE_MS = 10000" in coil and "COIL_SETTLE_MS = 250" in coil,
+     "Coil test must run the 10-second 40/60/80% stages at the approved RPM/pulse pairs.")
 need("coilTaskStage == 0" in coil and "coilTaskStage == 1" in coil and
      "coilTaskStage == 2 || coilTaskStage == 3" in coil and
      "resStart(coilTaskMask, RES_OWNER_COIL)" in coil,
@@ -296,6 +299,37 @@ need("heap_caps_get_free_size" in main and "heap_caps_get_minimum_free_size" in 
      "Heap fragmentation and task stack diagnostics must remain enabled.")
 need("g_loopMaxUs" in main and "g_displayMaxUs" in main and "txDropped" in main,
      "Loop, display, and BLE queue diagnostics must remain available.")
+
+
+# Revised menu/test requirements approved by the operator.
+need("drawWashMotion(false)" in ui and "drawWashMotion(true)" in ui and
+     "PRESSURE DRAIN" in ui and "AIR PURGE" in ui,
+     "Air-purge and pressure-drain animations must be rendered.")
+need("millis() - resShownAt) >= 1000U" in main,
+     "Resistance result must advance automatically after one second.")
+need("bool needsPurge = (curTest == TST_CLEAN || curTest == TST_LEAK)" in launch_test,
+     "Only wash/leak modes should run the shared air-purge sequence.")
+need("LEAK_PUMP_ON_MS" in main and "testStart -= jump" in main,
+     "Leak-test OK must advance only ten seconds during pump-off.")
+need("washDrainStart(PREP_OWNER_TEST, ok)" in ui and "testNeedsDrain" in ui and
+     "umNeedsDrain" in ui,
+     "Cancel/STOP must drain trapped rail pressure.")
+need("sg.mask" in ui and "SELECT CYLINDERS" in ui and 'putUChar("smask", sg.mask)' in storage,
+     "Single-injector mode must support and persist multiple selected cylinders.")
+need("st = 100" in ui and "st = 500" in ui and ">= 2000U" in main and "manualRepeatAt" in main,
+     "Manual RPM/pulse increments and two-second hold-repeat are required.")
+need("UM_FLOW_PROFILE[5]" in config and "UM_FLOW_PROFILE[k]" in ui and
+     "UP_COOL" not in ui and "UM_COOL_MS" not in config,
+     "UMAX must use a shared dynamic flow profile and omit COOL.")
+need("umGoto(UP_NORMAL)" in ui and "umGoto(UP_ASK)" in ui and
+     "umGoto(UP_RW_B)" in ui and "umGoto(UP_END)" in ui,
+     "UMAX mandatory timed stages must advance automatically.")
+need("CLOSE DRAIN VALVE" in ui and "beep(1200, 180)" in ui,
+     "UMAX must warn the operator to close the drain valve before flow tests.")
+need("washStopBeepUntil" in main and "washStopBeepUntil = millis() + 6000UL" in ui,
+     "Canceled wash must emit periodic stop beeps.")
+need("authFactoryClear()" in storage and "secPrefs.clear()" in storage,
+     "Factory reset must remove stored PIN records.")
 
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")
