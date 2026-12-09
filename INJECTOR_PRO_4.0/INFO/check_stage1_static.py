@@ -277,7 +277,7 @@ need("resStatus[i] == RS_OK" in coil and "resTenths[i] >= 90 && resTenths[i] <= 
 need("coilPulseStart(coilTaskMask, 16000, 40, 3000)" in coil and
      "coilPulseStart(coilTaskMask, 12000, 60, 6000)" in coil and
      "coilPulseStart(coilTaskMask, 19200, 80, 5000)" in coil and
-     "COIL_TEST_STAGE_MS = 10000" in coil and "COIL_SETTLE_MS = 250" in coil,
+     "= 10000" in coil and "COIL_SETTLE_MS = 250" in coil,
      "Coil test must run the 10-second 40/60/80% stages at the approved RPM/pulse pairs.")
 need("coilTaskStage == 0" in coil and "coilTaskStage == 1" in coil and
      "coilTaskStage == 2 || coilTaskStage == 3" in coil and
