@@ -825,7 +825,7 @@ bool beginTest(bool remote = false) {
  
  if (curTest == TST_LEAK) {
   uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
-  if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax ||
+  if ((curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) ||
        !resMeasured || !(injEnMask & expected)) {
    beep(600, 400); resFromWash = false; bleCycleRemoteOwned = false; gotoScreen(SCR_MAIN, -1); return false;
   }
