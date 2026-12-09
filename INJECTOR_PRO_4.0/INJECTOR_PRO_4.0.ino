@@ -163,6 +163,9 @@ void loop() {
  lkTick();
  alarmBeepTick();
  static uint32_t washStopBeepAt = 0;
+ if (washStopBeepUntil && (int32_t)(millis() - washStopBeepUntil) >= 0) washStopBeepUntil = 0;
+ if (washStopBeepUntil && (uint32_t)(millis() - washStopBeepAt) >= 2000U) { washStopBeepAt = millis(); beep(1000, 80); }
+ static uint32_t washStopBeepAt = 0;
  if ((screen == SCR_PAUSE || washDrainActive) && (curTest == TST_CLEAN || curTest == TST_UMAX) &&
      (uint32_t)(millis() - washStopBeepAt) >= 2000U) { washStopBeepAt = millis(); beep(1000, 80); }
  bool nextStep = btnPressed(btnNext);
@@ -282,15 +285,15 @@ void loop() {
     break;
    }
    // شستشوی خودکار: OK (تأیید) در هر حالت شستشو را شروع می‌کند، حتی اگر انژکتوری قطع/خراب باشد
-   bool autoGo = resFromWash && resAllOk && WASH_AUTOSTART_IF_OK;
+   bool autoGo = resFromWash;
    if (resFromWash && (uint32_t)(millis() - resShownAt) >= 1000U) {
     resFromWash = false;
     if (injEnMask) launchTest(); else { beep(600, 350); gotoScreen(SCR_MAIN, -1); }
-   } else if (ok || back) { beep(1500, 20); gotoScreen(SCR_MAIN, -1); }
+   } else if (back && !resFromWash) { beep(1500, 20); gotoScreen(SCR_MAIN, -1); }
    else if (autoGo && millis() - lastDraw >= 100) { dirty = true; lastDraw = millis(); }
   } break;
   case SCR_RUN: {
-   if (washDrainActive) { washDrainTick(back); break; }
+   if (washDrainActive) { washDrainTick(false); break; }
    if (testPrepActive) { testPrepTick(back); break; }
    uint32_t el = millis() - testStart;
    if (back) { pauseRun(el); break; }
@@ -333,6 +336,7 @@ void loop() {
    break;
   }
   case SCR_PAUSE:
+   if ((curTest == TST_CLEAN || curTest == TST_UMAX) && (uint32_t)(millis() - pauseBeepAt) >= 2000U) { pauseBeepAt = millis(); beep(1000, 80); }
    if (back) finishTest(false, lastEl);
    else if (ok) resumeRun();
    break;
@@ -340,7 +344,7 @@ void loop() {
    if (ok || back) { beep(1800, 25); gotoScreen(SCR_MAIN, -1); }
    break;
   case SCR_UMAX:
-   if (washDrainActive) { washDrainTick(back); break; }
+   if (washDrainActive) { washDrainTick(false); break; }
    pumpButtons();
    umaxLoop(back, ok);
    break;
