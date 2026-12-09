@@ -136,6 +136,10 @@ need("PIN_BACK = 5" not in config and "PIN_RAIL = 15" not in config,
 need("TEST_PREP_PUMP_MS = 1000" in config and
      "TEST_PREP_OPEN_MS = 2000" in config,
      "Fuel-rail pre-sequence must remain 1 s pump + 2 s injector opening.")
+need("pumpPrepFullDuty" in pump and
+     "else if (pumpPrepFullDuty) { target = 100.0f; pumpCur = 100.0f; }" in pump and
+     "pumpPrepFullDuty = true" in ui,
+     "Fuel-rail prime must reach full commanded pump duty immediately without bypassing shutdown interlocks.")
 need("washDrainTick" in ui and ">= 2000U" in ui,
      "Final rail-pressure drain phase must remain time-bounded at 2 s.")
 drain_start = ui.split("bool washDrainStart(", 1)[1].split("void washDrainFinish(", 1)[0]
