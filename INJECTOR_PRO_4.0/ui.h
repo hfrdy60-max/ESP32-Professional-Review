@@ -1834,7 +1834,7 @@ void leakCalLoop(int d, bool okBtn, bool back) {
  if (heldRepeat(btnPDn, downAt)) next -= PCT_COARSE;
  next = roundf(next * 2.0f) / 2.0f;
  next = constrain(next, 0.0f, min(100.0f, cset.pctMax));
- if (next != pumpManualPct) { pumpManualPct = next; dirty = true; }
+ if (next != pumpManualPct) { pumpManualPct = next; deadStart = 0; dirty = true; }
  if (okBtn) {
   if (!saveLeak5BarCalibration(pumpManualPct)) {
    beep(600, 350);
