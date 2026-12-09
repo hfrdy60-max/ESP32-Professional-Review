@@ -414,7 +414,7 @@ bool pumpManualFallbackActive() {
 
 static bool pumpPwmReady = false;
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-#define PUMP_ATTACH() (pumpPwmReady = ledcAttach(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS))
+#define PUMP_ATTACH() (pumpPwmReady = ledcAttachChannel(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS, PUMP_CH))
 #define PUMP_WRITE(d) do { if (pumpPwmReady) ledcWrite(PIN_PUMP, (d)); } while (0)
 #else
 #define PUMP_ATTACH() do { double actualHz = ledcSetup(PUMP_CH, PUMP_PWM_HZ, PUMP_PWM_BITS); if (actualHz > 0.0) { ledcAttachPin(PIN_PUMP, PUMP_CH); pumpPwmReady = true; } } while (0)
