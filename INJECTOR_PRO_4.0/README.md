@@ -379,3 +379,15 @@
 - زمان‌بندی LEDC و RMT، Heap/Stack و تأخیر STOP هنوز روی برد واقعی اندازه‌گیری نشده‌اند؛ گزارش [MEM] در Serial Monitor برای ثبت این مقادیر اضافه شده است.
 - در Firmware فعلی `CAL_STRICT=1` است؛ ثبت نقطه به سلامت سنسورها، پنجره ولتاژ/دما، پایداری دما و حداقل ۳۰ ثانیه تثبیت وابسته است. این تنظیم نرم‌افزاری جایگزین آزمون عملی سنسورها و کالیبراسیون با ابزار مرجع نیست.
 - هیچ‌یک از اصلاحات نرم‌افزاری، وضعیت NOT APPROVED FOR LIVE-LOAD OPERATION را تغییر نمی‌دهد.
+
+
+## وضعیت Rev4 — 2026-12-09
+
+- آخرین مرجع Firmware: شاخه `development`.
+- نگاشت کنترل پنل: NEXT=GPIO18، PREVIOUS=GPIO19، SELECT=GPIO4، BACK/STOP=GPIO33.
+- کنترل رله ریل روی GPIO23 است؛ GPIO15 دیگر استفاده نمی‌شود.
+- ADC ولتاژ روی GPIO36/VP و ضریب تقسیم Firmware برابر 11.0 با تقسیم‌کننده 100kΩ/10kΩ است.
+- تست نشتی/افت فشار 60 ثانیه است.
+- مرجع قطعات و طراحی سخت‌افزار: `HARDWARE/SCHEMATIC/REVISION_INDEX_REV4.md`.
+- BOM مقدماتی: `HARDWARE/SCHEMATIC/BOM_PRELIMINARY_REV4.md`.
+- CAD و PCB هنوز ساخته/اعتبارسنجی نشده‌اند؛ وضعیت سخت‌افزار NOT APPROVED FOR FABRICATION OR LIVE-LOAD OPERATION باقی می‌ماند.
