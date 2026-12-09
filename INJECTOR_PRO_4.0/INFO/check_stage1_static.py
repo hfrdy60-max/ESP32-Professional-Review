@@ -269,7 +269,7 @@ need("pumpPrepFullDuty" in pump and "float cap = cset.pctMax / 100.0f" in pump a
      "if (duty > cap) duty = cap" in pump,
      "Prime command must retain the configured hardware PWM ceiling.")
 
-coil = ui.split("static bool coilPulseStart(", 1)[1].split("void coilHealthTick()", 1)[0]
+coil = ui.split("static const uint32_t COIL_TEST_RPM", 1)[1].split("void launchTest()", 1)[0]
 need("resStatus[i] == RS_OK" in coil and "resTenths[i] >= 90 && resTenths[i] <= 170" in coil,
      "Coil test must pulse only injectors with an approved resistance.")
 need("coilPulseStart(coilTaskMask, 3000, 15)" in coil and
