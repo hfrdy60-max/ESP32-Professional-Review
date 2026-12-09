@@ -384,5 +384,10 @@ need("soundFlags = alarmFlags & (AL_OVER | AL_DEAD | AL_LOWV)" in alarm_beep and
      "!(pumpCtl && pumpMode != PM_OFF)" in alarm_beep,
      "Fallback 3-second warning must not compete with the generic 4-second alarm beep.")
 
+
+factory_sensor_reset = storage.split("bool calFactoryReset()", 1)[1].split("// ===================== رمز", 1)[0]
+need("sensorCal = {cset.vk, 0.0f, false, false, {0, 0}}" in factory_sensor_reset,
+     "Explicit factory reset must clear both runtime sensor-calibration flags.")
+
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")
