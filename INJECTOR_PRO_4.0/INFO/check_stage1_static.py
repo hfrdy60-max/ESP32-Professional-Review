@@ -110,6 +110,15 @@ need("while (true)" in pump and "INJ_RMT_STOP_TIMEOUT_MS" in pump,
 need("digitalWrite(INJ_PINS[k], LOW)" in pump,
      "RMT failure path must drive injector outputs LOW.")
 
+# Board-specific pin and leak-test contract.
+need("LEAK_HOLD_MS = 60000" in config,
+     "Leak-pressure hold must remain 60 seconds.")
+need("PIN_BACK = 33, PIN_OK = 4" in config and
+     "PIN_RAIL = 23" in config and "PIN_VSENS = 36" in config,
+     "Boot-sensitive GPIO5/GPIO15 must not drive BACK or the rail relay.")
+need("PIN_BACK = 5" not in config and "PIN_RAIL = 15" not in config,
+     "A strap pin is still assigned to a safety-critical output or button.")
+
 # Safety sequence / state machines.
 need("TEST_PREP_PUMP_MS = 1000" in config and
      "TEST_PREP_OPEN_MS = 2000" in config,
