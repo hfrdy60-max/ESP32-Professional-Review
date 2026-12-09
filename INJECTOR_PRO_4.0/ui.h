@@ -475,7 +475,7 @@ bool washDrainStart(uint8_t owner, bool result) {
  if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
      washDrainActive || testPrepActive || resBusy ||
      !injRmtCoreReady || injRmtFault ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) return false;
  uint8_t safeMask = 0;
  uint8_t requested = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask & 0x0F); // rail bleed uses every resistance-approved injector, including after a single-injector test
  for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
@@ -506,7 +506,7 @@ void drawWashMotion(bool drain);
 void washDrainTick(bool back) {
  if (!washDrainActive) return;
  if (back || bleStopPending || !injRmtCoreReady || injRmtFault || !injOn ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) {
   washDrainFinish(false); return;
  }
  if (!washDrainTimingStarted) {
@@ -688,7 +688,7 @@ static void drawCoilProgress() {
 }
 static bool coilPulseTick() {
  if (!coilPulseActive) return true;
- bool back = btnPressed(btnBack) || blePressBack; blePressBack = false;
+ bool back = btnPressed(btnBack) || blePressBack.exchange(false, std::memory_order_acq_rel);
  if (coilCancelRequested || bleStopPending || back || injRmtFault || (!g_run && !injStartPending) || !injOn ||
      alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
   coilPulseAborted = true; coilPulseActive = false;
@@ -753,7 +753,7 @@ static void coilResistanceComplete(bool ok) {
 }
 void coilHealthRun() {
  const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || !injRmtCoreReady || injRmtFault || coilTaskActive || resBusy) { beep(600, 300); return; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault || !injRmtCoreReady || injRmtFault || coilTaskActive || resBusy) { beep(600, 300); return; }
  resFromWash = false; coilCancelRequested = false;
  coilTaskStage = 0; coilTaskActive = true; coilTaskMask = configuredMask;
  screen = SCR_COIL; flipDir = 0; dirty = true;
@@ -1231,6 +1231,7 @@ static void calTryRecord() {
  if (rc != RC_OK) { calMsgRc = rc; calMsgAt = now; beep(rc == RC_SETTLE ? 1000 : 600, 120); dirty = true; }
 }
 void calRunLoop(int d, bool okBtn, bool back) {
+ if (calCheckpointPending) { if (back || bleStopPending) calSessStop(); dirty = true; return; }
  static uint32_t cu = 0, cd = 0, bothT = 0, backT = 0, okT = 0;
  static bool okLong = false;
  static bool repDone = false;
@@ -1813,7 +1814,7 @@ void drawLeakCal() {
  drawSmall(4, 58, "OK SAVE / BACK EXIT");
 }
 void leakCalBegin() {
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { beep(600, 300); return; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) { beep(600, 300); return; }
  stopAll();
  injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
  pumpManualPct = leak5BarCalibrated ? leak5BarDuty : max(15.0f, cset.pctMinStart);
@@ -1829,7 +1830,7 @@ void leakCalCancel() {
 void leakCalLoop(int d, bool okBtn, bool back) {
  static uint32_t upAt = 0, downAt = 0;
  if (back) { beep(1500, 20); leakCalCancel(); return; }
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { leakCalCancel(); beep(600, 300); return; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) { leakCalCancel(); beep(600, 300); return; }
  float next = pumpManualPct + (float)d * PCT_FINE;
  if (heldRepeat(btnPUp, upAt)) next += PCT_COARSE;
  if (heldRepeat(btnPDn, downAt)) next -= PCT_COARSE;
