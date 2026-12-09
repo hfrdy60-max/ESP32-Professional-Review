@@ -722,7 +722,7 @@ static void coilResistanceComplete(bool ok) {
   coilTaskMask &= injEnMask;
   if (!coilTaskMask) { coilTaskStage = 4; coilResultFinish(); return; }
   coilTaskStage = 2;
-  if (!coilPulseStart(coilTaskMask, 12000, 60, 6000)) coilTaskFail();
+  if (!coilPulseStart(coilTaskMask, 18000, 60, 4000)) coilTaskFail();
   return;
  }
  if (coilTaskStage == 2) {
@@ -844,7 +844,7 @@ void resumeRun() {
 void finishTest(bool ok, uint32_t elMs) {
  (void)elMs;
  bool needDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f || testPrepActive;
- if (!ok && (curTest == TST_CLEAN || curTest == TST_UMAX)) washStopBeepUntil = millis() + 6000UL;
+ if (!ok && curTest != TST_ULTRA) washStopBeepUntil = millis() + 6000UL;
  stopAll();
  if (curTest != TST_ULTRA && needDrain && washDrainStart(PREP_OWNER_TEST, ok)) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
@@ -894,7 +894,7 @@ void drawParam() {
    if (sg.mask & (1U << i)) display.fillCircle(x + 7, 31, 7, WHITE);
    drawNum(x + 3, 48, i + 1, WHITE);
   }
-  drawSmall(4, 60, "HOLD OK = NEXT");
+  drawSmall(4, 56, "HOLD OK = NEXT");
   return;
  }
  if (wizLen > 1) {

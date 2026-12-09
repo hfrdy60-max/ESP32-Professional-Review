@@ -275,7 +275,7 @@ coil = ui.split("static const uint32_t COIL_TEST_STAGE_MS", 1)[1].split("void la
 need("resStatus[i] == RS_OK" in coil and "resTenths[i] >= 90 && resTenths[i] <= 170" in coil,
      "Coil test must pulse only injectors with an approved resistance.")
 need("coilPulseStart(coilTaskMask, 16000, 40, 3000)" in coil and
-     "coilPulseStart(coilTaskMask, 12000, 60, 6000)" in coil and
+     "coilPulseStart(coilTaskMask, 18000, 60, 4000)" in coil and
      "coilPulseStart(coilTaskMask, 19200, 80, 5000)" in coil and
      "= 10000" in coil and "COIL_SETTLE_MS = 250" in coil,
      "Coil test must run the 10-second 40/60/80% stages at the approved RPM/pulse pairs.")
