@@ -60,6 +60,7 @@ const uint8_t  PROTO_VER = 2;                        // نسخه‌ی پروتک
 const uint32_t LEAK_PUMP_ON_MS = 30000;              // تست نشتی: 30 ثانیه پمپ روشن
 const uint32_t LEAK_PUMP_OFF_MS = 60000;             // سپس 60 ثانیه پمپ خاموش و انژکتورها بسته
 const uint32_t LEAK_TOTAL_MS = LEAK_PUMP_ON_MS + LEAK_PUMP_OFF_MS;
+const uint32_t LEAK_HOLD_MS = LEAK_PUMP_OFF_MS;       // سازگاری با صفحه‌ی قدیمی غیرفعال افت فشار
 const uint16_t LEAK_TARGET_X100 = 500;               // فشار مرجع تست نشتی: 5.00 bar
 const uint32_t TEST_PREP_PUMP_MS = 1000;             // پمپ یک ثانیه پیش از بازکردن انژکتورها روشن می‌شود
 const uint32_t TEST_PREP_OPEN_MS = 2000;             // بازماندن پیوسته‌ی انژکتورهای مجاز برای تخلیه هوا

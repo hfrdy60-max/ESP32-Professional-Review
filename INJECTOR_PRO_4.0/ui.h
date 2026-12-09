@@ -1642,11 +1642,19 @@ void drawUmax() {
  if (umIsTimed(umPhase)) {
   uint32_t el = millis() - umStart; if (el > umDur) el = umDur;
   if (umDur) display.fillRect(0, 14, (int)(128UL * el / umDur), 2, WHITE);
-  uint32_t rpmS = injOn ? (g_rpm + 5) / 10 * 10 : 0;
-  uint32_t pulseS = injOn ? usToTenthsMs(g_pulseUs) : 0;
-  drawFa(FA_L_RPM, 124, 16);   drawNum(4, 16, rpmS);
-  drawFa(FA_L_PULSE, 124, 32); drawNum1(4, 32, pulseS); drawSmall(4 + num1Width(pulseS) + 3, 32, "ms");
-  drawFa(FA_L_REMAIN, 124, 48); drawNum(4, 48, (umDur - el + 999) / 1000);
+  if (umPhase == UP_LEAK) {
+   drawSmall(4, 22, "LEAK CHECK / PUMP ON");
+   drawFa(FA_L_REMAIN, 124, 48); drawNum(4, 48, (umDur - el + 999) / 1000);
+  } else {
+   uint32_t rpmS = injOn ? (g_rpm + 5) / 10 * 10 : 0;
+   uint32_t pulseS = injOn ? usToTenthsMs(g_pulseUs) : 0;
+   drawFa(FA_L_RPM, 124, 16);   drawNum(4, 16, rpmS);
+   drawFa(FA_L_PULSE, 124, 32); drawNum1(4, 32, pulseS); drawSmall(4 + num1Width(pulseS) + 3, 32, "ms");
+   drawFa(FA_L_REMAIN, 124, 48); drawNum(4, 48, (umDur - el + 999) / 1000);
+  }
+ } else if (umPhase == UP_VALVE || umPhase == UP_VALVE3) {
+  drawSmall(4, 22, "CLOSE DRAIN VALVE");
+  drawSmall(4, 40, "PRESS OK TO CONTINUE");
  } else if (umPhase == UP_R1 || umPhase == UP_R2 || umPhase == UP_R3) {
   drawFa(UM_M_MEAS, 124, 24);
  } else {
