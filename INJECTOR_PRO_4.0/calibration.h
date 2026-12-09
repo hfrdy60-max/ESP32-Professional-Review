@@ -314,7 +314,8 @@ static bool calSessActivate(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, u
  return true;
 }
 bool calSessBegin(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
- if (!pumpPwmReady || alarmOverLatch || calSessActive() || calResPending) { beep(600, 300); return false; }
+ if (!pumpPwmReady || alarmOverLatch || calSessActive() || calResPending ||
+     !pumpSensorCalibrationReady()) { beep(600, 300); return false; }
  if (mode == CM_MAIN) { if (idx >= calNSteps) idx = 0; }
  else if (mode == CM_GRID) {
   int nz = (int)calNSteps - 1;
@@ -382,22 +383,17 @@ uint8_t calRecCheck(bool force) {
  if (cs.paused) return RC_PAUSED;
  if (alarmOverLatch) return RC_HOT;
  if (deadTripped) return RC_DEAD;
-#if CAL_STRICT
- if (!tempOk) return RC_SENSOR;
- if (!voltOk) return RC_VOLT;
-#endif
+if (!pumpSensorCalibrationReady()) return RC_SENSOR;
  if (millis() - max(cs.stepT0, cs.moveT) < calSettleMs()) return RC_SETTLE;
-#if CAL_STRICT
  if (!calInWindow()) return RC_WINDOW;
  if (!tempStable()) return RC_TUNST;
-#endif
  if (cs.pct < 1.0f) return RC_ZERO;
  if (cs.lastDir < 0 && !force) return RC_DOWN;
  return RC_OK;
 }
 #if CAL_DEBUG
 static void calDbgRec(uint8_t rc) {
- static const char *const nm[] = {"OK", "SETTLE: wait 30s since last change", "WINDOW: V/T outside +-0.3V/+-3C of reference", "TEMP_UNSTABLE", "SENSOR: NTC invalid", "VOLT invalid", "HOT: pump cut", "DOWN: last move was down, press again", "DEADHEAD: pump cut", "FULL: 100 points", "PAUSED", "ZERO_PCT", "NO_TABLE", "IDLE"};
+ static const char *const nm[] = {"OK", "SETTLE: wait 30s since last change", "WINDOW: V/T outside +-0.3V/+-3C of reference", "TEMP_UNSTABLE", "SENSOR: missing or uncalibrated", "VOLT invalid", "HOT: pump cut", "DOWN: last move was down, press again", "DEADHEAD: pump cut", "FULL: 100 points", "PAUSED", "ZERO_PCT", "NO_TABLE", "IDLE"};
  char b[200];
  snprintf(b, sizeof(b), "[CAL] REC rc=%u %s | V=%.2f(ref %.2f) T=%.1f(ref %.1f) stab=%lus tStable=%d dir=%d pct=%.1f step=%u", rc, rc < 14 ? nm[rc] : "?", supplyV, cset.vref, tempC, cset.tref,
   (unsigned long)calStabSec(), tempStable() ? 1 : 0, (int)cs.lastDir, cs.pct, (unsigned)cs.idx);
@@ -456,6 +452,7 @@ void calSafetyTick(bool linkBle) {
  }
 #endif
  if (cs.paused) return;
+ if (!pumpSensorCalibrationReady()) { beep(600, 300); calSessStop(); return; }
  if (now - max(cs.stepT0, cs.moveT) > CAL_MAX_STEP_MS) { beep(600, 300); calSessStop(); return; }
  if (cs.src == 1 && linkBle && now - phoneHbAt > PHONE_HB_TIMEOUT_MS) calPause();
 }
@@ -488,7 +485,7 @@ enum { QC_OFF = 0, QC_RUN = 1, QC_ENTER = 2, QC_RES = 3 };
 struct QuickC { uint8_t st; int16_t reading; int16_t diff; bool bad; uint8_t step; uint32_t t0; } qc = {QC_OFF, 300, 0, false, 1, 0};
 bool qcBegin() {
  if (!pumpPwmReady) { beep(600, 300); return false; }
- if (alarmOverLatch || !tblOk || calNSteps < 2) { beep(600, 300); return false; }
+ if (alarmOverLatch || !pumpSensorCalibrationReady() || !calibrationValid() || !tblOk || calNSteps < 2) { beep(600, 300); return false; }
  qc.step = constrain((int)cset.qcStep, 1, (int)calNSteps - 1);
  const CalStepDef &s = calSteps[qc.step];
  g_mask = calEffMask(s);
