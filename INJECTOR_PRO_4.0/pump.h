@@ -518,7 +518,7 @@ void pumpTick() {
  float target = pumpCompute();
  uint8_t a = 0;
  if (alarmOverLatch) a |= AL_OVER;
- if (!tempOk || !voltOk || (pumpCtl && !pumpSensorCalibrationReady())) a |= AL_SENSOR; // نبود/عدم کالیبراسیون سنسور
+ if (pumpCtl && pumpMode != PM_OFF && (!tempOk || !voltOk || !pumpSensorCalibrationReady())) a |= AL_SENSOR; // حالت PWM دستیِ کنترل‌شده
  if (deadTripped) a |= AL_DEAD;
  if (supplyV < 9.0f || voltageLowLatch) a |= AL_LOWV;
  if (pumpMode != PM_OFF && pumpOor) a |= AL_OOR;
