@@ -498,6 +498,7 @@ void washDrainFinish(bool ok) {
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
 }
+void drawWashMotion(bool drain);
 void washDrainTick(bool back) {
  if (!washDrainActive) return;
  if (back || bleStopPending || !injRmtCoreReady || injRmtFault || !injOn ||
