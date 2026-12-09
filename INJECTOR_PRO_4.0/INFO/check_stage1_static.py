@@ -328,8 +328,9 @@ need("umGoto(UP_NORMAL)" in ui and "umGoto(UP_ASK)" in ui and
      "UMAX mandatory timed stages must advance automatically.")
 need("CLOSE DRAIN VALVE" in ui and "beep(1200, 180)" in ui,
      "UMAX must warn the operator to close the drain valve before flow tests.")
-need("washStopBeepUntil" in main and "washStopBeepUntil = millis() + 6000UL" in ui,
-     "Canceled wash must emit periodic stop beeps.")
+need("washStopBeepActive" in main and "washStopBeepActive = true" in ui and
+     "washStopBeepActive = false" in main,
+     "Canceled wash must beep every two seconds until operator acknowledgement.")
 need("authFactoryClear()" in storage and "secPrefs.clear()" in storage,
      "Factory reset must remove stored PIN records.")
 
