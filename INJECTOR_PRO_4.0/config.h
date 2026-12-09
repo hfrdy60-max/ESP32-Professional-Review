@@ -4,6 +4,7 @@
 
 // ============================================================================
 #include <Arduino.h>
+#include <atomic>
 #include <driver/gpio.h>
 #include "soc/gpio_struct.h"
 #include <Wire.h>
@@ -19,11 +20,21 @@
 volatile uint32_t g_loopBeatMs = 0;
 volatile bool g_loopWatchdogTrip = false;
 #define ENABLE_BLE 1
-#define ENABLE_VOLTAGE_SENSOR 0  
-#define ENABLE_LIQUID_TEMP_SENSOR 0  
-#define CAL_DEBUG 1    
-#define CAL_STRICT 1   
-#define INJ_MEM_DEBUG 1   
+// Rev4: voltage divider at GPIO36 is fitted; NTC is not fitted.
+// No pressure transducer is used; leak calibration remains gauge-based.
+#ifndef ENABLE_VOLTAGE_SENSOR
+#define ENABLE_VOLTAGE_SENSOR 1
+#endif
+#ifndef ENABLE_LIQUID_TEMP_SENSOR
+#define ENABLE_LIQUID_TEMP_SENSOR 0
+#endif
+#ifndef CAL_DEBUG
+#define CAL_DEBUG 0
+#endif
+#define CAL_STRICT 1
+#ifndef INJ_MEM_DEBUG
+#define INJ_MEM_DEBUG 0
+#endif
 #define SIM_ANALOG 0   
 #if ENABLE_BLE
 #include <BLEDevice.h>
@@ -78,8 +89,8 @@ const int8_t   PUMP_OFS_MAX  = 30;
 const int8_t   PUMP_OFS_STEP = 3;         
 const uint32_t PUMP_FALLBACK_WARN_MS = 3000; 
 const float PUMP_FALLBACK_STEP = 3.0f;       
-const float VSENS_K = (100.0f + 10.0f) / 10.0f; 
-const float V_ASSUMED = 12.0f, V_MIN_VALID = 5.0f;
+const float VSENS_K = (100.0f + 10.0f) / 10.0f; // 100k/10k divider
+const float V_ASSUMED = 12.0f, V_MIN_VALID = 5.0f, V_MAX_VALID = 20.0f;
 enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3, PM_LEAK5 = 4, PM_LEAKCAL = 5 };
 enum AlarmBit : uint8_t { AL_OVER = 1, AL_SENSOR = 2, AL_DEAD = 4, AL_OOR = 8, AL_NOCAL = 16, AL_PHONE = 32, AL_LOWV = 64 };
 
@@ -130,6 +141,8 @@ const uint16_t ULTRA_RPM      = 200;
 const uint32_t ULTRA_PULSE_US = 20000;
 
 
+// NVS calibration checkpoint window; enabled only with all actuator outputs OFF.
+bool calCheckpointWindow = false;
 const bool WASH_AUTOSTART_IF_OK = true;
 // ---- Ultra Max
 const uint16_t UM_FLOW_RPM       = 4000;
@@ -142,10 +155,11 @@ const uint32_t UM_WASH_A_MS      = 120000;
 const uint32_t UM_WASH_B_MS      = 120000;   
 const uint32_t UM_LEAK_PUMP_MAX_MS = 180000;
 // ---- Bluetooth
-const char *FW_VER = "4.1-dev";
+const char *FW_VER = "4.1.1-dev";
 volatile bool bleConnected = false;
 volatile bool bleStopPending = false; 
-volatile bool blePressOK = false, blePressBack = false;
+std::atomic_bool blePressOK{false};
+std::atomic_bool blePressBack{false};
 volatile bool calZeroStepDeadhead = false;
 volatile bool bleCycleRemoteOwned = false;
 enum { RS_OK = 0, RS_BAD = 1, RS_OPEN = 2, RS_SHORT = 3 };
@@ -181,7 +195,7 @@ uint32_t readResMv() {
  return (s[2] + s[3] + s[4] + s[5] + s[6]) / 5;
 }
 uint16_t usToTenthsMs(uint32_t us) { return (us + 50) / 100; }
-Adafruit_SSD1306 display(128, 64, &Wire, -1, 800000UL, 400000UL);
+Adafruit_SSD1306 display(128, 64, &Wire, -1, 400000UL, 400000UL);
 void displayFlushMeasured();
 struct Cfg {
  uint8_t  cyl     = 4;
