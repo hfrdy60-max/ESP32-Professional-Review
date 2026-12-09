@@ -382,6 +382,7 @@ static bool pumpPwmReady = false;
 #define PUMP_WRITE(d) do { if (pumpPwmReady) ledcWrite(PUMP_CH, (d)); } while (0)
 #endif
 uint8_t pumpMode = PM_OFF;
+volatile bool pumpPrepFullDuty = false; // 1-second fuel-rail prime bypasses the normal ramp, but never bypasses shutdown interlocks.
 float   pumpCur = 0.0f, pumpManualPct = 0.0f, pumpBase = 0.0f, pumpOutPct = 0.0f, pumpQ = 0.0f;
 int8_t  pumpOfs = 0;
 bool    pumpOfsLock = false, pumpOor = false, pumpHaveTbl = true;
@@ -411,7 +412,7 @@ float pumpCompute() {
  pumpBase = pct;
  return constrain(pct + (pumpOfsLock ? 0 : (int)pumpOfs), 0.0f, 100.0f);
 }
-void pumpHardOff() { pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; if (pumpPwmReady) PUMP_WRITE(0); else { pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); } }
+void pumpHardOff() { pumpPrepFullDuty = false; pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; if (pumpPwmReady) PUMP_WRITE(0); else { pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); } }
 void pumpTick();
 void pumpPrime() {   // زمان استارت ثبت می‌شود؛ ramp و حفاظت در pumpTick ادامه می‌یابد.
  pumpPrimeUntil = millis() + PUMP_PRIME_MS + 200;
@@ -464,6 +465,7 @@ void pumpTick() {
  if (phoneLostFlag) a |= AL_PHONE;
  alarmFlags = a;
  if (alarmOverLatch || deadTripped || voltageLowLatch || ntcFaultShutdown) { target = 0.0f; pumpCur = 0.0f; }
+ else if (pumpPrepFullDuty) { target = 100.0f; pumpCur = 100.0f; } // no ramp during the specified rail-prime window
  if (target > 0.5f && pumpCur < 0.5f) pumpCur = min(cset.pctMinStart, target);   // استارت با حداقل duty
  if (target > pumpCur) { pumpCur += PUMP_RAMP_UP * dt; if (pumpCur > target) pumpCur = target; }
  else if (target < pumpCur) { pumpCur -= PUMP_RAMP_DN * dt; if (pumpCur < target) pumpCur = target; }
