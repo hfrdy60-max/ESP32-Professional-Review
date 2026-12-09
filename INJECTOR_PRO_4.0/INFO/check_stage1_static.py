@@ -309,7 +309,8 @@ need("millis() - resShownAt) >= 1000U" in main,
      "Resistance result must advance automatically after one second.")
 need("bool needsPurge = (curTest == TST_CLEAN || curTest == TST_LEAK)" in launch_test,
      "Only wash/leak modes should run the shared air-purge sequence.")
-need("LEAK_PUMP_ON_MS" in main and "testStart -= jump" in main,
+need("LEAK_PUMP_ON_MS" in main and "testStart -= jump" in main and
+     "digitalWrite(PIN_RAIL, RELAY_ON)" in main and "digitalWrite(PIN_RAIL, RELAY_ON)" in ui,
      "Leak-test OK must advance only ten seconds during pump-off.")
 need("washDrainStart(PREP_OWNER_TEST, ok)" in ui and "testNeedsDrain" in ui and
      "umNeedsDrain" in ui,
