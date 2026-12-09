@@ -1326,11 +1326,11 @@ void drawPasskey() {
 }
 // ===================== Ultra Max + Bluetooth =====================
 enum UmPhase : uint8_t {
- UP_OFF = 0, UP_R1, UP_LEAK, UP_FLOW1, UP_NORMAL, UP_WASH_A, UP_R2, UP_WASH_B,
+ UP_OFF = 0, UP_R1, UP_DELAY, UP_LEAK, UP_FLOW1, UP_NORMAL, UP_WASH_A, UP_R2, UP_WASH_B,
  UP_VALVE, UP_FLOW2, UP_ASK, UP_RW_A, UP_RW_B, UP_R3, UP_VALVE3, UP_FLOW3, UP_END, UP_COUNT
 };
 const FaImg *const UM_IMGS[UP_COUNT] = {
- nullptr, &UM_N_R1, &UM_N_LEAK, &UM_N_FLOW1, &UM_N_NORMAL, &UM_N_WASH_A, &UM_N_R2, &UM_N_WASH_B,
+ nullptr, &UM_N_R1, &UM_N_LEAK, &UM_N_LEAK, &UM_N_FLOW1, &UM_N_NORMAL, &UM_N_WASH_A, &UM_N_R2, &UM_N_WASH_B,
  &UM_N_VALVE, &UM_N_FLOW2, &UM_N_ASK, &UM_N_RW_A, &UM_N_RW_B, &UM_N_R3, &UM_N_VALVE, &UM_N_FLOW3, &UM_N_END
 };
 uint8_t  umPhase = UP_OFF, umMask = 0x0F, umDirty = 0;
@@ -1349,7 +1349,7 @@ void umPump(bool on, uint8_t mode = PM_WORK) {
 }
 
 bool umIsTimed(uint8_t p) {
- return p == UP_LEAK || p == UP_FLOW1 || p == UP_NORMAL || p == UP_WASH_A || p == UP_WASH_B || p == UP_FLOW2 ||
+ return p == UP_DELAY || p == UP_LEAK || p == UP_FLOW1 || p == UP_NORMAL || p == UP_WASH_A || p == UP_WASH_B || p == UP_FLOW2 ||
      p == UP_RW_A || p == UP_RW_B || p == UP_FLOW3;
 }
 void umProfile(uint8_t ph, uint32_t el, uint32_t &rpm, uint32_t &pulse) {
@@ -1357,7 +1357,7 @@ void umProfile(uint8_t ph, uint32_t el, uint32_t &rpm, uint32_t &pulse) {
   uint32_t slot = UM_FLOW_MS / 5U; uint8_t k = (uint8_t)min((uint32_t)4, el / slot);
   rpm = UM_FLOW_PROFILE[k].rpm; pulse = UM_FLOW_PROFILE[k].pulse; return;
  }
- if (ph == UP_LEAK) { rpm = 0; pulse = 0; return; }
+ if (ph == UP_DELAY || ph == UP_LEAK) { rpm = 0; pulse = 0; return; }
  if (ph == UP_NORMAL) {   // شستشوی معمولی: 6 پله اول جدول شستشوی خودکار
   uint32_t k = el / (UM_NORMAL_MS / 6); if (k > 5) k = 5;
   rpm = CLEAN_TABLE[k].rpm; pulse = CLEAN_TABLE[k].pulse;
@@ -1463,6 +1463,7 @@ bool testPrepTick(bool back) {
 void umGoto(uint8_t ph) {
  umNext = false; umPhase = ph; telRemain = 0; dirty = true;
  switch (ph) {
+  case UP_DELAY: umPump(false); umDur = 1000U; umStart = millis(); break;
   case UP_LEAK: {
    umDur = UM_LEAK_MS;
    if (!testPrepStart(umMask, PM_LEAK5, PREP_OWNER_UMAX)) { umaxEnd(false); return; }
@@ -1490,6 +1491,7 @@ void umEndTimed() {
   bleSendf("PUMPINFO,%u,%u,%d,%u,%d", umPhase, (unsigned)(pumpCur * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (int)pumpOfs);
  injOn = false; injStop();
  switch (umPhase) {
+  case UP_DELAY:  umGoto(UP_LEAK); break;
   case UP_LEAK:   umPump(false); umGoto(UP_FLOW1); break;
   case UP_FLOW1:  umGoto(UP_NORMAL); break;
   case UP_NORMAL: umGoto(UP_WASH_A); break;
@@ -1506,7 +1508,7 @@ void umTimedTick() {
  uint32_t el = millis() - umStart;
  if (el >= umDur) { umEndTimed(); return; }
  telRemain = (umDur - el + 999) / 1000;
- if (umPhase == UP_LEAK) { if (injOn) { injOn = false; injStop(); } pumpOfsLock = true; return; }
+ if (umPhase == UP_DELAY || umPhase == UP_LEAK) { if (injOn) { injOn = false; injStop(); } pumpOfsLock = true; return; }
  pumpOfsLock = (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3);   // در تست دبی آفست اعمال نمی‌شود
  uint32_t rpm, pulse;
  umProfile(umPhase, el, rpm, pulse);
@@ -1548,7 +1550,7 @@ static void umaxResistanceComplete(bool ok) {
   umMask &= injEnMask;
   if (umMask == 0) { umaxEnd(false); return; }
  }
- umGoto(ph == UP_R1 ? UP_LEAK : ph == UP_R2 ? UP_WASH_B : UP_VALVE3);
+ umGoto(ph == UP_R1 ? UP_DELAY : ph == UP_R2 ? UP_WASH_B : UP_VALVE3);
 }
 void umaxLoop(bool back, bool ok) {
  if (testPrepActive && testPrepOwner == PREP_OWNER_UMAX) { testPrepTick(back); return; }
@@ -1643,7 +1645,10 @@ void drawUmax() {
  if (umIsTimed(umPhase)) {
   uint32_t el = millis() - umStart; if (el > umDur) el = umDur;
   if (umDur) display.fillRect(0, 14, (int)(128UL * el / umDur), 2, WHITE);
-  if (umPhase == UP_LEAK) {
+  if (umPhase == UP_DELAY) {
+   drawSmall(4, 22, "WAIT BEFORE AIR PURGE");
+   drawFa(FA_L_REMAIN, 124, 48); drawNum(4, 48, (umDur - el + 999) / 1000);
+  } else if (umPhase == UP_LEAK) {
    drawSmall(4, 22, "LEAK CHECK / PUMP ON");
    drawFa(FA_L_REMAIN, 124, 48); drawNum(4, 48, (umDur - el + 999) / 1000);
   } else {
