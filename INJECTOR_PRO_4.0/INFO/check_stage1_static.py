@@ -337,5 +337,44 @@ need("faultReset" not in main and "calFactoryReset()" in main and
      "authFactoryClear()" in main,
      "Boot/reset handling must preserve calibration and PINs; explicit factory-reset handler must retain the clear operations.")
 
+
+# Pump automatic-calibration prerequisites and warned manual PWM fallback.
+need("PUMP_DEF_WORK = 50.0f" in config and
+     "PUMP_FALLBACK_WARN_MS = 3000" in config and
+     "PUMP_FALLBACK_STEP = 3.0f" in config,
+     "Manual fallback must start at 50%, adjust in 3-point steps, and warn every 3 seconds.")
+need("bool pumpSensorCalibrationReady()" in pump and
+     "sensorCal.voltageCalibrated && sensorCal.tempCalibrated" in pump and
+     "bool pumpAutoCalibrationReady()" in pump and
+     "bool pumpManualFallbackActive()" in pump,
+     "Automatic pump-map control must require both live, calibrated sensors and a valid table.")
+need("if (pumpManualFallbackActive())" in pump and
+     "return constrain(pumpFallbackPct, 0.0f, 100.0f);" in pump,
+     "Missing sensor calibration or flow map must use the manual PWM fallback.")
+need("if (!pumpCtl) { pumpBase = 100.0f; pumpHaveTbl = true; return 100.0f; }" in pump,
+     "Disabling pump control must command 100% PWM.")
+need("pumpFallbackWarningTick(now)" in pump and
+     "now - pumpFallbackBeepAt) >= PUMP_FALLBACK_WARN_MS" in pump,
+     "Manual fallback warning must be periodic and non-blocking.")
+need("pumpFallbackPct = PUMP_DEF_WORK" in ui and
+     "constrain(next, 0.0f, 100.0f)" in ui and
+     "PUMP_FALLBACK_STEP" in ui and "pumpManualFallbackActive()" in ui,
+     "Pump buttons must adjust fallback duty from 0 to 100 without changing saved calibration.")
+need("pumpSensorCalibrationReady()" in cal and
+     "!pumpSensorCalibrationReady()" in cal,
+     "Main calibration and Quick Check must be disabled until both sensors are calibrated.")
+need("struct SensorCalState" in storage and
+     "void calSaveSensorCal()" in storage and 'blobPut("scal", &sensorCal' in storage and
+     'blobGet("scal", &savedSensorCal' in storage,
+     "Sensor calibration flags and correction values must persist in a CRC-protected NVS blob.")
+need('{"TCAL",2,2}' in ble and 'if (!strcmp(c, "TCAL"))' in ble and
+     'else if (!strcmp(c, "TCAL")' in ble and '"VCAL"' in ble and
+     "storageMutationAllowed()" in ble.split('else if (!strcmp(c, "TCAL")', 1)[1].split("// ---------- جلسه", 1)[0],
+     "Voltage and temperature sensor calibration commands must be validated and idle-gated.")
+need("if (!calSettingsValid)" in pump and "if (!calibrationValid())" not in pump.split("bool startBlocked()", 1)[1],
+     "Missing pump calibration must not block operation when manual fallback is available.")
+need("float vs = (pumpCtl && !pumpManualFallbackActive() && pumpSensorCalibrationReady()) ? supplyV : cset.vref;" in pump,
+     "Manual fallback and pump-control-off must drive literal PWM without voltage compensation.")
+
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")
