@@ -70,7 +70,7 @@ const float    PUMP_DEF_WORK = 70.0f;     // اگر کالیبره نشده
 const float    PUMP_DEF_LEAK = 85.0f;
 const int8_t   PUMP_OFS_MAX  = 30;
 const int8_t   PUMP_OFS_STEP = 3;         // هر بار فشردن + / - : 3 درصد
-const float VSENS_K = (39.0f + 10.0f) / 10.0f; // تقسیم مقاومتی 39K بالا / 10K پایین
+const float VSENS_K = (100.0f + 10.0f) / 10.0f; // تقسیم مقاومتی 100K بالا / 10K پایین؛ خروجی ایمن‌تر برای گذراها
 const float V_ASSUMED = 12.0f, V_MIN_VALID = 5.0f;
 enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3, PM_LEAK5 = 4, PM_LEAKCAL = 5 };
 enum AlarmBit : uint8_t { AL_OVER = 1, AL_SENSOR = 2, AL_DEAD = 4, AL_OOR = 8, AL_NOCAL = 16, AL_PHONE = 32, AL_LOWV = 64 };
