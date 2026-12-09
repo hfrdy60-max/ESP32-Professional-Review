@@ -647,6 +647,7 @@ void bleCmd(char *line) {
   calSaveSet(); calRebuildTable(); blobFlushTick(); bleSendf("OK"); sendCset();
  }
  else if (!strcmp(c, "VCAL") && n >= 2) {   // کالیبراسیون مقیاس ولتاژ با مولتی‌متر، مقدار ورودی ×100
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
 #if ENABLE_VOLTAGE_SENSOR
   float meas = L(1) / 100.0f;
   float oldScale = sensorCal.voltageCalibrated ? sensorCal.voltageScale : cset.vk;
@@ -664,6 +665,7 @@ void bleCmd(char *line) {
 #endif
  }
  else if (!strcmp(c, "TCAL") && n >= 2) {   // دمای واقعی دماسنج مرجع برحسب 0.1°C
+  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
 #if ENABLE_LIQUID_TEMP_SENSOR
   float referenceC = L(1) / 10.0f;
   float offset = referenceC - tempRawC;
