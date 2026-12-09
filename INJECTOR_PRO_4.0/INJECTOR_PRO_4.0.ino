@@ -1,9 +1,9 @@
-// نسخه توسعه 4.1؛ بهینه‌سازی زمان‌بندی، BLE، RMT و مدیریت منابع بر پایه 4.0.
-// تخلیه فشار UMAX نیز از تمام انژکتورهای مجاز استفاده می‌کند؛ زمان‌بندی در ui.h غیرمسدودکننده است.
-// این نسخه هنوز برای اتصال به سخت‌افزار یا کار عملیاتی تأیید نشده است.
+
+
+
 // ============================================================================
 //  INJECTOR_PRO_4.0.ino : Firmware 4.1
-//  فایل‌ها: inj_config.h  inj_store.h  inj_pump.h  inj_calib.h  inj_ui.h  inj_ble.h  (+ fa_bitmaps.h fa_extra.h fa_umax.h)
+
 // ============================================================================
 #include "config.h"
 #include "storage.h"
@@ -69,7 +69,7 @@ static void memoryDiagTick() {
  uint32_t now = millis();
  if (!serialLink && (uint32_t)(now - lastAt) >= 10000U) {
   lastAt = now;
-  if (Serial.availableForWrite() < 160) return; // لاگ منابع نباید loop را به‌خاطر UART متوقف کند.
+  if (Serial.availableForWrite() < 160) return; 
   UBaseType_t stackWords = uxTaskGetStackHighWaterMark(NULL);
   Serial.printf("[MEM] free=%u min=%u largest=%u stack_hw=%u loop_max_us=%lu oled_last_us=%lu oled_max_us=%lu txDropped=%u reset=%d cfgSaveFault=%u blobSaveFault=%u authStorageFault=%u\\n",
    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
@@ -117,10 +117,10 @@ void setup() {
  displayReady = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
  if (!displayReady) Serial.println("FATAL: OLED not found; outputs locked OFF, BLE/serial diagnostics remain available.");
  if (displayReady) display.cp437(true);
- // کالیبراسیون و PIN در NVS باقی می‌مانند؛ فقط فرمان صریح Factory Reset آن‌ها را پاک می‌کند.
+ 
  loadCfg();
  authLoad();
- calLoadAll();     // تنظیمات، نقاط، مرحله‌ها و جدول ضرایب از NVS؛ جدول ریز PCHIP یک‌بار ساخته می‌شود
+ calLoadAll();     
  pumpInit();
  if (!injRmtInit()) Serial.println("RMT INIT FAILED: injector outputs will remain disabled");
  bleInit();
@@ -151,13 +151,13 @@ void loop() {
  if (!ntcFaultShutdown) ntcStopHandled = false;
  if (deadTripped && !deadStopHandled) { deadStopHandled = true; emergencyStop(); }
  if (!deadTripped) deadStopHandled = false;
- if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();  // خارج از محدوده جدول: توقف کامل، نه استفاده از مقدار لبه
- if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   // دمای بالا: توقف کامل تا خنک‌شدن
+ if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();  
+ if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   
  serialPoll();
- if (displayReady) bleProcess(); // بدون OLED هیچ فرمانی که بتواند خروجی را فعال کند پذیرفته نمی‌شود.
+ if (displayReady) bleProcess(); 
  if (!displayReady) {
   pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop();
-  // خرابی OLED نباید موتور مقاومت را در حالت نیمه‌فعال رها کند.
+  
   if (resBusy) { resAbort = true; resTick(); }
   bleTxService(); delay(10); return;
  }
@@ -257,9 +257,9 @@ void loop() {
     beep(2200, 20);
     if (setIdx == 0)      startOneParam(P_CFG_CYL, SCR_SETTINGS);
     else if (setIdx == 1) startOneParam(P_CFG_TIME, SCR_SETTINGS);
-    else if (setIdx == 2) startPinFlow(PA_PUMPCTL);   // «کنترل پمپ» فعال/غیرفعال: با رمز؛ همان لحظه در حافظه ثبت می‌شود
-    else if (setIdx == 3) startPinFlow(PA_CAL);       // کالیبراسیون: با رمز
-    else if (setIdx == 4) startPinFlow(PA_FAC);       // تنظیمات کارخانه: با رمز
+    else if (setIdx == 2) startPinFlow(PA_PUMPCTL);   
+    else if (setIdx == 3) startPinFlow(PA_CAL);       
+    else if (setIdx == 4) startPinFlow(PA_FAC);       
     else { saveAll(); gotoScreen(SCR_MAIN, -1); }
    }
    if (back) { beep(1500, 20); saveAll(); gotoScreen(SCR_MAIN, -1); }
@@ -278,12 +278,12 @@ void loop() {
    }
    break;
   case SCR_RES: {
-   // در زمان اندازه‌گیری، OK پنجره‌ی 100ms را قطع نمی‌کند؛ BACK فقط لغو را علامت می‌زند.
+   
    if (resBusy) {
     if (back) resAbort = true;
     break;
    }
-   // شستشوی خودکار: OK (تأیید) در هر حالت شستشو را شروع می‌کند، حتی اگر انژکتوری قطع/خراب باشد
+   
    bool autoGo = resFromWash;
    if (resFromWash && (uint32_t)(millis() - resShownAt) >= 1000U) {
     resFromWash = false;
@@ -401,7 +401,7 @@ void loop() {
   animF++;
   if (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_PARAM || screen == SCR_PIN ||
     screen == SCR_PAUSE || screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_FACTORY || screen == SCR_QC || screen == SCR_LEAKT) dirty = true;
-  else if ((alarmFlags && screen != SCR_RUN) || blePassKey) dirty = true;   // چشمک‌زدن هشدار / رمز جفت‌سازی
+  else if ((alarmFlags && screen != SCR_RUN) || blePassKey) dirty = true;   
  }
  if ((d || ok || back) && flipAnimActive) flipAnimActive = false;
  flipAnimateTick();

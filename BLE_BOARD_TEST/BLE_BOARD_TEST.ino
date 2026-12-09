@@ -4,8 +4,8 @@
 #include <BLEUtils.h>
 #include <BLE2902.h>
 
-// تست مستقل BLE برای ESP32 DevKit V1
-// هیچ نمایشگر، رله، پمپ یا انژکتوری لازم نیست.
+
+
 static const char *DEVICE_NAME = "INJ-WASH-TEST";
 static const char *SERVICE_UUID = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
 static const char *RX_UUID      = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
@@ -76,7 +76,7 @@ void setup() {
 }
 
 void loop() {
-  // پس از قطع اتصال، تبلیغ BLE دوباره فعال شود.
+  
   if (!deviceConnected && oldDeviceConnected) {
     delay(200);
     BLEDevice::startAdvertising();
@@ -87,7 +87,7 @@ void loop() {
     oldDeviceConnected = deviceConnected;
   }
 
-  // پیام دوره‌ای برای تست Notify در برنامه اسکنر
+  
   if (deviceConnected && millis() - lastNotify >= 2000) {
     lastNotify = millis();
     txCharacteristic->setValue("INJ-WASH-TEST:OK");

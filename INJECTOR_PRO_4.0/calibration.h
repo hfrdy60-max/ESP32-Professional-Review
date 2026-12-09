@@ -4,9 +4,9 @@ static void calSerialDebug(const char *s) {
  size_t need = strlen(s) + 2U;
  if (Serial.availableForWrite() >= (int)need) Serial.println(s);
 }
-// inj_calib.h : مدل مصرف، نقاط، PCHIP، جدول V/T، جلسه‌ی کالیبراسیون، تست افت فشار و چک سریع
-// ===================== مدل مصرف انژکتورها =====================
-// Q_total (cc/min) = تعداد انژکتور فعال × Qstatic × (پالس - deadtime(V)) ÷ پریود
+
+
+
 float calDeadUs(float v) {
  static const float ax[5] = {8.0f, 10.0f, 12.0f, 14.0f, 16.0f};
  if (v <= ax[0]) return cset.dead[0];
@@ -17,15 +17,15 @@ float calDeadUs(float v) {
 float calcQ(uint32_t rpm, uint32_t pulseUs, uint8_t nAct, float v) {
  if (rpm < 100 || pulseUs == 0 || nAct == 0) return 0.0f;
  float period = 120000000.0f / (float)rpm, p = (float)pulseUs;
- if (p > period * 0.8f) p = period * 0.8f;            // همان سقف تایمر انژکتور
+ if (p > period * 0.8f) p = period * 0.8f;            
  float eff = p - calDeadUs(v);
  if (eff < 0.0f) eff = 0.0f;
  return (float)nAct * cset.qs * eff / period;
 }
-// انژکتورهای فعال = همه‌ی انژکتورهای دستگاه که تست مقاومت اجازه‌ی پالس داده (تعداد را دستگاه از تست مقاومت می‌فهمد)
+
 uint8_t calEffMask(const CalStepDef &s) { return (uint8_t)(s.mask & ((1U << cfg.cyl) - 1U) & injEnMask & 0x0F); }
 float calStepQ(const CalStepDef &s, float v) { return calcQ(s.rpm, s.pulse, (uint8_t)__builtin_popcount(calEffMask(s)), v); }
-// ===================== جدول ریز 512 خانه‌ای با PCHIP =====================
+
 float tblPct[TBL_N];
 float tblQ0 = 0.0f, tblQ1 = 0.0f;
 bool  tblOk = false;
@@ -48,7 +48,7 @@ static void pchipSlopes(const float *x, const float *y, uint8_t n, float *d) {
  d[0] = pchipEnd(h[0], h[1], m[0], m[1]);
  d[n - 1] = pchipEnd(h[n - 2], h[n - 3], m[n - 2], m[n - 3]);
 }
-// هموارسازی نقاط نویزی: رگرسیون یکنوا (PAV) و یک گذر میانگین سه‌نقطه‌ای (دو سر ثابت)
+
 static void smoothPts(float *y, uint8_t n) {
  if (n < 3) return;
  float v[CAL_MAXPTS]; int w[CAL_MAXPTS]; int m = 0;
@@ -62,7 +62,7 @@ static void smoothPts(float *y, uint8_t n) {
  for (uint8_t i = 1; i + 1 < n; i++) t[i] = 0.25f * y[i - 1] + 0.5f * y[i] + 0.25f * y[i + 1];
  for (uint8_t i = 1; i + 1 < n; i++) y[i] = t[i];
 }
-// فقط هنگام روشن‌شدن یا تغییر نقاط ساخته می‌شود، نه در هر چرخه
+
 void calRebuildTable() {
  tblOk = false;
  for (uint16_t i = 0; i < TBL_N; i++) tblPct[i] = 0.0f;
@@ -90,7 +90,7 @@ void calRebuildTable() {
  }
  tblOk = true;
 }
-// اعتبارسنجی نرم‌افزاری پایه جدول کالیبراسیون؛ آزمون عملی با گیج همچنان الزامی است.
+
 bool calibrationValid() {
  if (!calSettingsValid) return false; // corrupt/non-finite NVS settings require explicit correction
  if (!tblOk || calN < 2 || !(tblQ1 > tblQ0)) return false;
@@ -102,7 +102,7 @@ bool calibrationValid() {
  }
  return true;
 }
-// خواندن با درون‌یابی خطی از جدول ریز؛ بیرون بازه برون‌یابی نمی‌شود (مقدار لبه + هشدار). -1 = جدول نیست
+
 float calLookup(float q, bool *oor) {
  *oor = false;
  if (!tblOk) return -1.0f;
@@ -113,7 +113,7 @@ float calLookup(float q, bool *oor) {
  uint16_t i = (uint16_t)pos; float f = pos - i;
  return tblPct[i] + (tblPct[i + 1] - tblPct[i]) * f;
 }
-// ===================== جدول ضریب اصلاح ولتاژ × دما (دوخطی) =====================
+
 float gridFactor(float v, float t) {
  v = constrain(v, grid.vAx[0], grid.vAx[2]);
  t = constrain(t, grid.tAx[0], grid.tAx[2]);
@@ -130,17 +130,17 @@ float calCorr() {
  return 1.0f; // No voltage/temperature correction without the optional sensors.
 #endif
 }
-// خروجی نهایی: pumpPercent = جدول(Q_total) × corrFactor(V,T)
+
 float calPumpPct(float q, bool leak, bool *oor, bool *have) {
  float b = calLookup(q, oor);
  if (b < 0.0f || *oor) {
   *have = false;
-  return 0.0f; // نبود جدول یا خروج از محدوده: فرمان پمپ صفر؛ بدون درصد پیش‌فرض/مقدار لبه
+  return 0.0f; 
  }
  *have = true;
  return constrain(b * calCorr(), 0.0f, 100.0f);
 }
-// ===================== نقاط: مرتب‌سازی و میانگین نقاط تکراری =====================
+
 static float mergeTol(float q) { return max(0.5f, 0.005f * q); }
 void calNormalize() {
  for (uint8_t i = 1; i < calN; i++) { CalPt t = calPts[i]; int j = i - 1; while (j >= 0 && calPts[j].q > t.q) { calPts[j + 1] = calPts[j]; j--; } calPts[j + 1] = t; }
@@ -158,7 +158,7 @@ void calNormalize() {
 bool calNearExisting(float q) { for (uint8_t i = 0; i < calN; i++) if (fabsf(calPts[i].q - q) < mergeTol(q)) return true; return false; }
 bool calAddPoint(float q, float pct, uint8_t v10, uint8_t step, uint8_t n = 0) {
  if (!(q >= 0.0f && q <= 5000.0f && pct >= 0.0f && pct <= 100.0f)) return false;
- // در ظرفیت کامل، نقطه‌ی نزدیک در همان خانه ادغام می‌شود؛ نوشتن خارج از آرایه ممنوع است.
+ 
  if (calN >= CAL_MAXPTS) {
   int8_t found = -1;
   for (uint8_t i = 0; i < calN; i++) if (fabsf(calPts[i].q - q) < mergeTol(q)) { found = (int8_t)i; break; }
@@ -185,8 +185,8 @@ void calRemoveStepPoint(uint8_t step) {
 }
 void calDelPoint(uint8_t i) { if (i >= calN) return; for (uint8_t j = i; j + 1 < calN; j++) calPts[j] = calPts[j + 1]; calN--; }
 void calCommitPoints() { calNormalize(); calRebuildTable(); calSavePts(); }
-// ===================== مرحله‌ها =====================
-// مرحله 0 = «مصرف صفر» همیشه اول. مراحل بعدی: pulse و rpm خطی بین دو سر بازه
+
+
 void calAutoGen(uint16_t pMin, uint16_t pMax, uint16_t rMin, uint16_t rMax, uint8_t n) {
  n = constrain((int)n, 2, (int)CAL_MAXSTEPS - 1);
  uint8_t mask = (uint8_t)((1 << cfg.cyl) - 1);
@@ -211,7 +211,7 @@ bool calStepAdd(uint16_t rpm, uint16_t pulse, uint8_t mask) {
  return true;
 }
 bool calStepSet(uint8_t i, uint16_t rpm, uint16_t pulse, uint8_t mask) {
- if (i == 0 || i >= calNSteps) return false;   // مرحله‌ی صفر ثابت است
+ if (i == 0 || i >= calNSteps) return false;   
  uint8_t full = (uint8_t)((1 << cfg.cyl) - 1);
  calSteps[i].rpm = constrain((int)rpm, 300, 6500); calSteps[i].pulse = constrain((int)pulse, 500, 20000);
  calSteps[i].mask = (mask & full) ? (mask & full) : full;
@@ -225,7 +225,7 @@ bool calStepDel(uint8_t i) {
  if (calCur >= calNSteps) calCur = calNSteps - 1;
  return true;
 }
-// ===================== جلسه‌ی کالیبراسیون (دستگاه و گوشی، یک منبع فرمان: آخرین تغییر برنده) =====================
+
 enum { CM_OFF = 0, CM_MAIN = 1, CM_GRID = 2 };
 enum { RC_OK = 0, RC_SETTLE, RC_WINDOW, RC_TUNST, RC_SENSOR, RC_VOLT, RC_HOT, RC_DOWN, RC_DEAD, RC_FULL, RC_PAUSED, RC_ZERO, RC_NOTBL, RC_IDLE };
 enum { CW_DOWN = 1, CW_VOLT = 2, CW_WIN = 4, CW_TUNS = 8 };
@@ -265,7 +265,7 @@ static void calApplyStep() {
  g_mask = calEffMask(s); g_rpm = s.rpm; g_pulseUs = s.pulse;
  if (s.rpm > 0 && g_mask) { injOn = true; injStart(); } else injOn = false;
 }
-// درصد اولیه‌ی هر مرحله: نقطه‌ی ذخیره‌شده ← پیش‌بینی جدول ← درصد قبلی. چند درصد پایین‌تر شروع می‌کنیم تا از پایین نزدیک شویم.
+
 static float calInitialPct() {
  uint8_t si = calMapped();
  if (cs.mode == CM_MAIN) for (uint8_t i = 0; i < calN; i++) if (calPts[i].step == si && calPts[i].w <= 1) return max(0.0f, calPts[i].pct - 3.0f);
@@ -354,7 +354,7 @@ bool calSessResistanceComplete(bool ok) {
  }
  return true;
 }
-void calPause() {   // قطع ارتباط گوشی هنگام فرمان پمپ: توان به‌صورت امن پایین می‌آید
+void calPause() {   
  if (cs.mode == CM_OFF || cs.paused) return;
  cs.paused = true; pumpManualPct = 0.0f; injStop(); injOn = false; phoneLostFlag = true; dirty = true;
  beep(700, 150);
@@ -362,10 +362,10 @@ void calPause() {   // قطع ارتباط گوشی هنگام فرمان پمپ
 void calResume() { if (cs.mode != CM_OFF && cs.paused) calGoto(cs.idx); }
 void calAdjust(float d, uint8_t src) {
  if (cs.mode == CM_OFF) return;
- if (cs.paused) { beep(700, 60); return; }   // ادامه فقط با «تکرار مرحله» یا OK، نه با + و −
+ if (cs.paused) { beep(700, 60); return; }   
  float mx = min(100.0f, cset.pctMax);
  float np = constrain(cs.pct + d, 0.0f, mx);
- np = roundf(np * 2.0f) / 2.0f;                       // گام‌های 0.5 درصد
+ np = roundf(np * 2.0f) / 2.0f;                       
  if (np == cs.pct) { beep(800, 20); return; }
  cs.lastDir = (np > cs.pct) ? 1 : -1; cs.pct = np; pumpManualPct = np;
  cs.moveT = millis(); cs.dirAsk = false; cs.src = src;
@@ -400,7 +400,7 @@ static void calDbgRec(uint8_t rc) {
  calSerialDebug(b);
 }
 #endif
-// ثبت نقطه‌ی جاری. هر نقطه همان لحظه در NVS ذخیره می‌شود. force = تأیید هشدار «از بالا آمدی»
+
 uint8_t calRecord(bool force) {
  uint8_t rc = calRecCheck(force);
 #if CAL_DEBUG
@@ -439,7 +439,7 @@ uint8_t calRecord(bool force) {
  }
  return RC_OK;
 }
-// نگهبان: انقضای مرحله، ضربان گوشی. linkBle = اتصال بلوتوث فعال است
+
 void calSafetyTick(bool linkBle) {
  if (cs.mode == CM_OFF) return;
  uint32_t now = millis();
@@ -456,7 +456,7 @@ void calSafetyTick(bool linkBle) {
  if (now - max(cs.stepT0, cs.moveT) > CAL_MAX_STEP_MS) { beep(600, 300); calSessStop(); return; }
  if (cs.src == 1 && linkBle && now - phoneHbAt > PHONE_HB_TIMEOUT_MS) calPause();
 }
-// ===================== تست افت فشار (نشتی بدون سنسور) =====================
+
 enum { LK_OFF = 0, LK_TIMER = 1, LK_P2 = 2, LK_RES = 3 };
 struct LeakT { uint8_t st; uint32_t t0; int16_t p1, p2; bool pass; uint8_t lastSec; } lk = {LK_OFF, 0, 300, 300, false, 0};
 void lkBegin() {
@@ -480,7 +480,7 @@ void lkOk() {
   bleSendf("LKRES,%d,%d,%d,%d", (int)lk.p1, (int)lk.p2, drop, lk.pass ? 1 : 0); }
  else if (lk.st == LK_RES) lkEnd();
 }
-// ===================== چک سریع: اجرای یک حالت مشخص و مقایسه‌ی گیج با مقدار ذخیره‌شده =====================
+
 enum { QC_OFF = 0, QC_RUN = 1, QC_ENTER = 2, QC_RES = 3 };
 struct QuickC { uint8_t st; int16_t reading; int16_t diff; bool bad; uint8_t step; uint32_t t0; } qc = {QC_OFF, 300, 0, false, 1, 0};
 bool qcBegin() {

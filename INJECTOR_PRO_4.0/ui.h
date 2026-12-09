@@ -2,7 +2,7 @@
 
 // calIdle() is implemented in ble.h, which is included after this UI header.
 static bool calIdle();
-// inj_ui.h : صفحه‌ها، منو، آزمون‌ها (شستشو، تست‌ها، Ultra Max) به‌همراه صفحه‌های جدید
+
 Btn btnNext = {PIN_NEXT, false, 0};
 Btn btnPrev = {PIN_PREV, false, 0};
 Btn btnBack = {PIN_BACK, false, 0};
@@ -18,14 +18,14 @@ bool btnPressed(Btn &b) {
  }
  return false;
 }
-// صف بوق غیرمسدودکننده؛ تولید فرکانس با PWM سخت‌افزاری LEDC، نه حلقه‌ی delayMicroseconds.
+
 struct BeepItem { uint16_t freq, ms; };
 static BeepItem beepQueue[8];
 static uint8_t beepHead = 0, beepTail = 0;
 static bool beepActive = false;
 static uint32_t beepStartedAt = 0;
 static uint16_t beepDurationMs = 0;
-static const uint8_t BUZ_CH = 1; // کانال جدا از PWM پمپ (کانال 0 در Core 2.x)
+static const uint8_t BUZ_CH = 1; 
 void beepInit() {
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
  ledcAttach(PIN_BUZ, 2000, 8);
@@ -151,7 +151,7 @@ void drawDropShape(int x, int y) {
  display.fillCircle(x, y, 3, WHITE);
  display.fillTriangle(x, y - 7, x - 3, y - 1, x + 3, y - 1, WHITE);
 }
-// منوی اصلی: شستشو، دستی، اولترا، مقاومت، نشتی، دبی، شستشوی حرفه‌ای، تک‌انژکتور، کویل، تنظیمات.
+
 enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_RES, ACT_LEAK, ACT_FULL, ACT_UMAX, ACT_SINGLE, ACT_COIL, ACT_SETTINGS, ACT_COUNT };
 void drawCardIcon(uint8_t act, int f) {
  switch (act) {
@@ -278,7 +278,7 @@ static bool flipAnimActive = false;
 static int8_t flipAnimDir = 1;
 static uint8_t flipAnimFrame = 0;
 static uint32_t flipAnimLastAt = 0;
-// شروع انیمیشن فقط state را تنظیم می‌کند؛ انتقال فریم‌ها در loop انجام می‌شود.
+
 void flipAnimate(int8_t dir) {
  flipAnimDir = dir; flipAnimFrame = 0; flipAnimLastAt = 0; flipAnimActive = true;
 }
@@ -464,14 +464,14 @@ static uint32_t washDrainAt = 0, washDrainDrawAt = 0;
 void stopAll() {
  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;
  washDrainActive = false; washDrainTimingStarted = false; washDrainOwner = PREP_OWNER_NONE;
- // ابتدا توان پمپ و ریل قطع می‌شود تا انتظار احتمالی RMT، خاموشی پمپ را عقب نیندازد.
+ 
  pumpHardOff();
  digitalWrite(PIN_RAIL, RELAY_OFF);
  injStop();
  injOn = false;
- pumpSaveLast();   // آخرین توان پمپ (فقط اگر تغییر کرده باشد) در حافظه
+ pumpSaveLast();   
 }
-// تخلیه فشار پایان شستشو: پمپ خاموش، پالس با آخرین RPM و Pulse همان مرحله.
+
 bool washDrainStart(uint8_t owner, bool result) {
  if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
      washDrainActive || testPrepActive || resBusy ||
@@ -527,7 +527,7 @@ bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
  stopAll();
  testPrepMask = mask; testPrepRunMask = runMask; g_mask = mask;
  for (uint8_t i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
- // ریل از ابتدا فعال می‌شود تا رله پیش از بازشدن انژکتورها فرصت وصل‌شدن داشته باشد.
+ 
  digitalWrite(PIN_RAIL, RELAY_ON);
  pumpMode = PM_MANUAL; pumpManualPct = 100.0f; pumpPrepFullDuty = true; pumpOfs = 0; pumpOfsLock = true;
  testPrepReturnMode = returnMode; testPrepOwner = owner;
@@ -535,18 +535,18 @@ bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
  if (owner == PREP_OWNER_UMAX) umNeedsDrain = true;
  return true;
 }
-// تکرار خودکار دکمه با نگه داشتن
+
 static bool heldRepeat(Btn &b, uint32_t &tNext) {
  if (btnPressed(b)) { tNext = millis() + 450; return true; }
  if (b.state && millis() > tNext) { tNext = millis() + 120; return true; }
  return false;
 }
-// در حالت کالیبراسیون خودکار، دکمه‌ها آفست محدود ±30 را تغییر می‌دهند.
-// در حالت دستیِ هشدار‌دار، مقدار PWM مستقیماً از 0 تا 100 درصد تنظیم می‌شود.
+
+
 void pumpButtons() {
  bool up = btnPressed(btnPUp), dn = btnPressed(btnPDn);
  if (!up && !dn) return;
- if (!pumpCtl) { beep(800, 20); return; } // کنترل خاموش = فرمان ثابت 100%
+ if (!pumpCtl) { beep(800, 20); return; } 
  if (pumpManualFallbackActive() && pumpMode != PM_OFF &&
      pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL) {
   float next = pumpFallbackPct + (up ? PUMP_FALLBACK_STEP : 0.0f) -
@@ -556,7 +556,7 @@ void pumpButtons() {
    pumpFallbackPct = next; pumpOfs = 0; beep(2400, 8);
   } else beep(800, 20);
   lastSig = 0xFFFFFFFF; dirty = true;
-  return; // در حالت دستی قفل آفست مراحل نباید تنظیم 0..100 را مسدود کند.
+  return; 
  }
  if (pumpOfsLock) { beep(800, 20); return; }
  int o = (int)pumpOfs + (up ? PUMP_OFS_STEP : 0) - (dn ? PUMP_OFS_STEP : 0);
@@ -578,7 +578,7 @@ void drawMeasuring(uint8_t idx, uint8_t ord, uint8_t cnt, uint16_t tenths, uint3
  display.drawRect(14, 46, 100, 10, WHITE);
  display.fillRect(14, 46, w, 10, WHITE);
 }
-// موتور تست مقاومت: هر tick فقط یک نمونه/مرحله انجام می‌دهد؛ هیچ حلقه‌ی انتظار یا delay ندارد.
+
 bool resStart(uint8_t mask, uint8_t owner) {
  const uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
  mask &= (uint8_t)(full & 0x0F);
@@ -606,7 +606,7 @@ bool resStart(uint8_t mask, uint8_t owner) {
  resUiAt = 0;
  resLiveTenths = 0;
 
- injEnMask &= (uint8_t)~mask; // لغو مجوز قبلی پیش از شروع؛ هیچ مسیر خطایی آن را برنمی‌گرداند.
+ injEnMask &= (uint8_t)~mask; 
  for (uint8_t i = 0; i < 4; i++) {
   if (mask & (1U << i)) { resTenths[i] = 0; resStatus[i] = RS_OPEN; }
   pinMode(INJ_PINS[i], OUTPUT);
@@ -653,8 +653,8 @@ static bool resAdvanceChannel() {
 static void resComplete(bool ok);
 
 void sendRes(uint8_t phase, uint8_t mask);
-// آزمون مستقل سلامت سیم‌پیچ: اندازه‌گیری اولیه، دو پله تحریک گروهی و اندازه‌گیری مجدد تکی.
-static const uint32_t COIL_TEST_STAGE_MS = 10000; // هر پله 10 ثانیه
+
+static const uint32_t COIL_TEST_STAGE_MS = 10000; 
 static bool coilTaskActive = false, coilPulseActive = false, coilPulseAborted = false;
 static volatile bool coilCancelRequested = false;
 static uint8_t coilTaskStage = 0, coilTaskMask = 0, coilTaskPct = 0;
@@ -662,7 +662,7 @@ static uint32_t coilPulseAt = 0, coilPulseDrawAt = 0, coilStageOffAt = 0;
 static bool coilStageSettling = false;
 static const uint32_t COIL_SETTLE_MS = 250;
 static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct, uint32_t rpm) {
- // قفل ایمنی مستقل: فقط کانال‌های مجاز با نتیجه RS_OK و مقاومت 9.0 تا 17.0 اهم پالس می‌گیرند.
+ 
  uint8_t safeMask = 0;
  for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
   uint8_t bit = (uint8_t)(1U << i);
@@ -782,7 +782,7 @@ void coilHealthTick() {
 
 void launchTest() {
  washStopBeepActive = false;
- pumpFallbackPct = PUMP_DEF_WORK; // هر آزمون جدیدِ حالت دستی از 50% شروع می‌شود.
+ pumpFallbackPct = PUMP_DEF_WORK; 
  if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return; }
  if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
  if (curTest == TST_LEAK && pumpCtl && pumpAutoCalibrationReady() &&
@@ -794,7 +794,7 @@ void launchTest() {
  else if (curTest == TST_SINGLE) testTotal = (uint32_t)sg.sec * 1000UL;
  else                            testTotal = (uint32_t)cfg.timeSec * 1000UL;
  g_mask = (curTest == TST_SINGLE) ? sg.mask : (uint8_t)((1 << cfg.cyl) - 1);
- g_mask = (uint8_t)(g_mask & injEnMask);   // فقط انژکتورهایی که تست مقاومت اجازه داده (قطع، اتصال کوتاه یا ردشده پالس نمی‌گیرند و پمپ مصرفشان را حساب نمی‌کند)
+ g_mask = (uint8_t)(g_mask & injEnMask);   
  if (g_mask == 0) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
  injOn = false;
  beep(1800, 80);
@@ -821,7 +821,7 @@ void launchTest() {
  screen = SCR_RUN; flipDir = 0; dirty = true;
 }
 void beginTest() {
- // تست نشتی عمداً تست مقاومت جدید اجرا نمی‌کند؛ فقط به مجوز قبلیِ انژکتورهای سالم نیاز دارد.
+ 
  if (curTest == TST_LEAK) {
   uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
   if ((pumpCtl && pumpAutoCalibrationReady() && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) ||
@@ -832,7 +832,7 @@ void beginTest() {
   launchTest();
   return;
  }
- // همه‌ی مسیرهای دیگر از یک تست مقاومت غیرمسدودکننده عبور می‌کنند.
+ 
  resFromWash = false;
  if (!resStart((uint8_t)((1U << cfg.cyl) - 1U), RES_OWNER_TEST)) {
   gotoScreen(SCR_MAIN, -1);
@@ -941,7 +941,7 @@ void drawParam() {
  display.drawFastHLine(20, 47, 88, WHITE);
  drawFaCenter(*pLabel(id), 48);
 }
-// ===================== ظاهر کارتی (ورقه‌ای) تنظیمات و کالیبراسیون =====================
+
 void drawCardChrome(uint8_t idx, uint8_t n) {
  display.fillRect(0, 47, 128, 17, BLACK);
  display.drawFastHLine(20, 47, 88, WHITE);
@@ -967,7 +967,7 @@ void drawCardTitleNum1(const FaImg &t, uint16_t tenths) {
 }
 void drawSetIcon(uint8_t i, int f) {
  switch (i) {
-  case 0: {   // سیلندرها
+  case 0: {   
    int n = cfg.cyl, w = 14, g = 5, tot = n * w + (n - 1) * g, x0 = 64 - tot / 2;
    for (int k = 0; k < n; k++) {
     int x = x0 + k * (w + g);
@@ -978,7 +978,7 @@ void drawSetIcon(uint8_t i, int f) {
    }
    display.drawFastHLine(x0 - 3, 42, tot + 6, WHITE);
   } break;
-  case 1: {   // ساعت
+  case 1: {   
    display.drawCircle(64, 25, 19, WHITE);
    for (int a = 0; a < 12; a++) {
     float r = a * 30 * DEG;
@@ -989,7 +989,7 @@ void drawSetIcon(uint8_t i, int f) {
    display.drawLine(64, 25, 64 + (int)(9 * sinf(ah)), 25 - (int)(9 * cosf(ah)), WHITE);
    display.fillCircle(64, 25, 2, WHITE);
   } break;
-  case 4: {   // گیج کالیبراسیون
+  case 4: {   
    for (int d = 180; d >= 0; d -= 3) display.drawPixel(64 + (int)(22 * cosf(d * DEG)), 40 - (int)(22 * sinf(d * DEG)), WHITE);
    for (int d = 180; d >= 0; d -= 30) {
     display.drawLine(64 + (int)(17 * cosf(d * DEG)), 40 - (int)(17 * sinf(d * DEG)), 64 + (int)(22 * cosf(d * DEG)), 40 - (int)(22 * sinf(d * DEG)), WHITE);
@@ -998,7 +998,7 @@ void drawSetIcon(uint8_t i, int f) {
    display.drawLine(64, 40, 64 + (int)(18 * cosf(ang * DEG)), 40 - (int)(18 * sinf(ang * DEG)), WHITE);
    display.fillCircle(64, 40, 3, WHITE);
   } break;
-  case 6: {   // کنترل پمپ: پروانه‌ی چرخان (کنترل خاموش = ثابت با خط ضربدر)
+  case 6: {   
    display.drawCircle(64, 24, 16, WHITE);
    display.fillCircle(64, 24, 3, WHITE);
    int ang = pumpCtl ? f * 25 : 0;
@@ -1009,7 +1009,7 @@ void drawSetIcon(uint8_t i, int f) {
    display.drawFastHLine(30, 24, 18, WHITE); display.drawFastHLine(80, 24, 18, WHITE);
    if (!pumpCtl) { display.drawLine(44, 6, 84, 42, WHITE); display.drawLine(45, 6, 85, 42, WHITE); }
   } break;
-  case 7: {   // تنظیمات کارخانه: سطل زباله با درب بازشونده
+  case 7: {   
    int o = (f % 10 < 5) ? 0 : 3;
    display.drawRect(50, 18, 28, 26, WHITE);
    for (int x = 57; x <= 71; x += 7) display.drawFastVLine(x, 22, 18, WHITE);
@@ -1017,7 +1017,7 @@ void drawSetIcon(uint8_t i, int f) {
    display.drawFastHLine(58, 11 - o, 12, WHITE);
    display.drawFastVLine(58, 11 - o, 3, WHITE); display.drawFastVLine(69, 11 - o, 3, WHITE);
   } break;
-  default: {   // بازگشت
+  default: {   
    int o = (f % 8 < 4) ? 0 : 3;
    display.fillTriangle(40 + o, 25, 62 + o, 8, 62 + o, 42, WHITE);
    display.fillRect(62 + o, 18, 28, 14, WHITE);
@@ -1029,7 +1029,7 @@ void drawCardTitleState(const FaImg &t, const FaImg &st) {
  drawFa(st, left + st.w - 1, 48);
  drawFa(t, left + total - 1, 48);
 }
-const uint8_t SET_N = 6;   // 0 سیلندر | 1 زمان | 2 کنترل پمپ | 3 کالیبراسیون | 4 تنظیمات کارخانه | 5 بازگشت
+const uint8_t SET_N = 6;   
 void drawSettings() {
  display.clearDisplay();
  static const uint8_t icn[SET_N] = {0, 1, 6, 4, 7, 5};
@@ -1044,7 +1044,7 @@ void drawSettings() {
   default: drawCardTitle(FA_S_BACK); break;
  }
 }
-// تنظیمات کارخانه: نگه داشتن OK به مدت 2 ثانیه کالیبراسیون را پاک می‌کند
+
 static bool facMessageActive = false;
 static bool facMessageOk = true;
 static uint32_t facMessageAt = 0;
@@ -1063,15 +1063,15 @@ void drawFactory() {
   if (p > 0) display.fillRect(15, 47, p, 8, WHITE);
  }
 }
-// ===================== صفحه‌های جدید: رمز، کالیبراسیون روی دستگاه، چک سریع، تست افت فشار، هشدار =====================
+
 int num2Width(int v100) { if (v100 < 0) v100 = -v100; return numWidth(v100 / 100) + 3 + 2 * FA_DIGIT_W; }
-void drawNum2(int16_t x, int16_t y, int v100, uint16_t col = WHITE) {   // دو رقم اعشار (فشار bar)
+void drawNum2(int16_t x, int16_t y, int v100, uint16_t col = WHITE) {   
  if (v100 < 0) { display.fillRect(x, y + 8, 4, 2, col); x += 6; v100 = -v100; }
  drawNum(x, y, v100 / 100, col); x += numWidth(v100 / 100);
  display.fillRect(x + 1, y + 9, 2, 2, col); x += 3;
  drawNum(x, y, (v100 % 100) / 10, col); drawNum(x + FA_DIGIT_W, y, v100 % 10, col);
 }
-// ---- رمز
+
 enum { PA_NONE = 0, PA_CAL, PA_FAC, PA_PUMPCTL };
 uint8_t pinStage = 0, pinAction = PA_NONE, pinCur = 0, pinLen = 0, pinMsg = 0;
 char pinBuf[8], pinFirst[8];
@@ -1100,7 +1100,7 @@ void pinUiLoop(int d, bool ok, bool back) {
    if (!pinValidFormat(pinBuf, pinStage == 0 ? 4 : PIN_MIN_TECH)) { pinMsg = 1; pinMsgAt = millis(); beep(600, 150); pinLen = 0; pinBuf[0] = 0; dirty = true; }
    else if (pinStage == 0) {
     uint8_t lv = 0, r = pinTry(pinBuf, &lv);
-    if (r == 0 && lv == AUTH_TECH) { authGrant(AUTH_DEV, AUTH_TECH); beep(2200, 60); runPinAction(pinAction); }   // صفحه‌ی دستگاه فقط رمز تکنسین را می‌پذیرد
+    if (r == 0 && lv == AUTH_TECH) { authGrant(AUTH_DEV, AUTH_TECH); beep(2200, 60); runPinAction(pinAction); }   
     else { pinMsg = 1; pinMsgAt = millis(); beep(600, 250); }
     pinLen = 0; pinBuf[0] = 0; dirty = true;
    } else if (pinStage == 1) { strcpy(pinFirst, pinBuf); pinStage = 2; pinLen = 0; pinBuf[0] = 0; dirty = true; beep(2200, 30); }
@@ -1131,7 +1131,7 @@ void drawPin() {
  display.fillTriangle(3 + nudge, 44, 8 + nudge, 40, 8 + nudge, 48, WHITE);
  display.fillTriangle(124 - nudge, 44, 119 - nudge, 40, 119 - nudge, 48, WHITE);
 }
-// ---- صفحه‌ی کالیبراسیون روی دستگاه (کار اصلی از گوشی است؛ اینجا وضعیت زنده و کنترل ساده)
+
 uint8_t calMsgRc = 0; uint32_t calMsgAt = 0;
 const FaImg *rcImg(uint8_t rc) {
  switch (rc) {
@@ -1176,24 +1176,24 @@ void drawCalRun() {
  if (voltOk) { int v10 = (int)lroundf(supplyV * 10.0f); snprintf(vs, sizeof(vs), "%d.%d", v10 / 10, v10 % 10); } else strcpy(vs, "--");
  snprintf(sb, sizeof(sb), "%sC %sV", ts, vs);
  drawSmall(max(xl + 12, 46), 0, sb);
- // ردیف 1: توان پمپ + جهت آخرین حرکت + Q_total
+ 
  uint16_t d10 = (uint16_t)(cs.pct * 10.0f + 0.5f);
  drawFa(UM_C_DUTY, 124, 16); drawNum1(4, 16, d10); drawSmall(4 + num1Width(d10) + 3, 16, "%");
  int ax = 4 + num1Width(d10) + 14;
  if (cs.lastDir > 0) display.fillTriangle(ax, 27, ax + 8, 27, ax + 4, 19, WHITE);
  else if (cs.lastDir < 0) display.fillTriangle(ax, 19, ax + 8, 19, ax + 4, 27, WHITE);
  float q = calStepQ(st, supplyV);
- uint8_t nAct = (uint8_t)__builtin_popcount(calEffMask(st));   // تعداد انژکتور فعال (از تست مقاومت)
+ uint8_t nAct = (uint8_t)__builtin_popcount(calEffMask(st));   
  if (q < 100) snprintf(sb, sizeof(sb), "Q%d.%d n%u", (int)q, (int)(q * 10.0f) % 10, nAct); else snprintf(sb, sizeof(sb), "Q%d n%u", (int)q, nAct);
  drawSmall(ax + 12, 16, sb);
- // ردیف 2: دور و پالس
+ 
  if (st.rpm == 0) drawFa(FA_L_CLOSED, 124, 32);
  else {
   uint32_t rpm = st.rpm; uint16_t pt = usToTenthsMs(st.pulse);
   drawFa(FA_L_RPM, 124, 32); drawNum(73 - numWidth(rpm), 32, rpm);
   drawNum1(2, 32, pt); drawSmall(2 + num1Width(pt) + 3, 32, "ms");
  }
- // ردیف 3: شمارنده پایداری / هشدارها (چرخشی)
+ 
  const FaImg *w[8]; uint8_t nw = 0;
  if (alarmFlags & AL_OVER) w[nw++] = &NC_ALM_HOT;
  if (alarmFlags & AL_SENSOR) w[nw++] = &NC_ALM_SENS;
@@ -1204,7 +1204,7 @@ void drawCalRun() {
  if (wm & CW_VOLT) w[nw++] = &NC_W_VOLT;
  if (wm & CW_WIN)  w[nw++] = &NC_W_WIN;
  if (wm & CW_TUNS) w[nw++] = &NC_W_TUNS;
- if (cs.savedAt && millis() - cs.savedAt < 1200) { drawFaCenter(UM_C_SAVED, 48); return; }   // «ذخیره شد»
+ if (cs.savedAt && millis() - cs.savedAt < 1200) { drawFaCenter(UM_C_SAVED, 48); return; }   
  bool forceCounter = false;
  if (calMsgRc && millis() - calMsgAt < 1500) { const FaImg *m = rcImg(calMsgRc); if (m) { drawFaCenter(*m, 48); return; } forceCounter = true; }
  uint8_t slot = forceCounter ? nw : (uint8_t)((animF / 25) % (nw + 1));
@@ -1217,8 +1217,8 @@ void drawCalRun() {
  display.fillRect(17, 53, bw, 6, WHITE);
  if (sec * 1000UL >= calSettleMs() && nw == 0 && (animF / 6) % 2 == 0) display.fillRect(76, 52, 4, 8, WHITE);
 }
-// کنترل با دستگاه: NEXT/PREV = ±0.5% ، +/- = ±5% ، فشار کوتاه SELECT = ثبت ، نگه‌داشتن SELECT = مرحله‌ی بعد ، BACK = قبلی (نگه‌داشتن = خروج بدون ذخیره) ،
-// نگه‌داشتن هم‌زمان +/- = تکرار مرحله
+
+
 static void calTryRecord() {
  uint32_t now = millis();
  if (cs.paused) { calResume(); return; }
@@ -1239,7 +1239,7 @@ void calRunLoop(int d, bool okBtn, bool back) {
   if (!bothT) bothT = now;
   else if (!repDone && now - bothT > 600) { repDone = true; beep(1200, 30); calRepeat(0); return; }
  } else { bothT = 0; repDone = false; }
- // فشار کوتاه OK = ثبت؛ نگه‌داشتن OK (۰٫۷ ثانیه) = مرحله‌ی بعد
+ 
  if (okBtn) { if (btnOk.state) { okT = now; okLong = false; } else { calTryRecord(); return; } }
  if (okT) {
   if (!btnOk.state) { okT = 0; if (!okLong) calTryRecord(); return; }
@@ -1266,7 +1266,7 @@ void calMenuLoop(int d, bool ok, bool back) {
  }
  if (back) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
 }
-// ---- چک سریع
+
 void drawQC() {
  display.clearDisplay();
  drawFa(NC_QCHK, 124, 0);
@@ -1289,7 +1289,7 @@ void drawQC() {
   if (qc.bad) drawFaCenter(NC_RECAL, 48); else drawFaCenter(NC_PASS, 48);
  } else drawSmall(4, 52, "OK >");
 }
-// ---- تست افت فشار
+
 void drawLeakT() {
  display.clearDisplay();
  drawFa(FA_T_LEAK, 124, 0);
@@ -1320,13 +1320,13 @@ void leakLoop(int d, bool ok, bool back) {
  if (lk.st == LK_TIMER) dirty = true;
 }
 void qcLoop(int d, bool ok, bool back) {
- if (qc.st != QC_RES && millis() - qc.t0 > QC_MAX_MS) { beep(600, 300); qcEnd(); return; }   // سقف زمان چک سریع
+ if (qc.st != QC_RES && millis() - qc.t0 > QC_MAX_MS) { beep(600, 300); qcEnd(); return; }   
  if (qc.st == QC_ENTER && d) qcSetReading(qc.reading + d * 5);
  if (ok) qcOk();
  if (back) { beep(1500, 20); qcEnd(); }
  dirty = true;
 }
-// ---- هشدارهای عمومی (روی همه‌ی صفحه‌ها، چشمک‌زن) + بوق دوره‌ای
+
 void drawAlarmOverlay() {
  if (!alarmFlags || (screen == SCR_CAL && calStage == 1)) return;
  if ((animF / 12) % 2 != 0) return;
@@ -1351,7 +1351,7 @@ void alarmBeepTick() {
  if (millis() - lastB > 4000) { lastB = millis(); beep(900, 120); }
 }
 
-// ---- رمز جفت‌سازی بلوتوث روی OLED (فقط هنگام جفت‌شدن گوشی)
+
 bool passkeyActive() { return blePassKey && millis() - blePassAt < 90000UL; }
 void drawPasskey() {
  display.clearDisplay();
@@ -1374,10 +1374,10 @@ bool     umNext = false, umGotDirty = false;
 uint32_t umStart = 0, umDur = 0, umT0 = 0;
 static bool umResPending = false;
 static uint8_t umResPhase = UP_OFF, umResMask = 0;
-   // لینک سریال (برای تست در Wokwi)، تله‌متری، ذخیره معوق
+   
 // ---- Ultra Max logic
 void umPump(bool on, uint8_t mode = PM_WORK) {
- if (on && !umPumpOn) { pumpMode = mode; pumpPrime(); }   // استارت نرم
+ if (on && !umPumpOn) { pumpMode = mode; pumpPrime(); }   
  else if (on) pumpMode = mode;
  else pumpHardOff();
  if (on) umNeedsDrain = true;
@@ -1394,14 +1394,14 @@ void umProfile(uint8_t ph, uint32_t el, uint32_t &rpm, uint32_t &pulse) {
   rpm = UM_FLOW_PROFILE[k].rpm; pulse = UM_FLOW_PROFILE[k].pulse; return;
  }
  if (ph == UP_DELAY || ph == UP_LEAK) { rpm = 0; pulse = 0; return; }
- if (ph == UP_NORMAL) {   // شستشوی معمولی: 6 پله اول جدول شستشوی خودکار
+ if (ph == UP_NORMAL) {   
   uint32_t k = el / (UM_NORMAL_MS / 6); if (k > 5) k = 5;
   rpm = CLEAN_TABLE[k].rpm; pulse = CLEAN_TABLE[k].pulse;
   if (pulse > CLEAN_MAX_PULSE_US) pulse = CLEAN_MAX_PULSE_US;
   return;
  }
  if (ph == UP_WASH_A || ph == UP_RW_A) {
-  uint32_t t = el % 7500;                      // چرخه 7.5 ثانیه
+  uint32_t t = el % 7500;                      
   if (t < 1000)      { rpm = 1000; pulse = 2000; }
   else if (t < 5000) { float q = (t - 1000) / 4000.0f; rpm = 1000 + 4000 * q; pulse = 2000 + 13000 * q; }
   else if (t < 6000) { rpm = 5000; pulse = 500; }
@@ -1409,7 +1409,7 @@ void umProfile(uint8_t ph, uint32_t el, uint32_t &rpm, uint32_t &pulse) {
   return;
  }
  if (ph == UP_WASH_B || ph == UP_RW_B) {
-  uint32_t lvl = UM_WASH_B_MS / 4;       // 4 پله: دور 1000 تا 4000
+  uint32_t lvl = UM_WASH_B_MS / 4;       
   uint32_t k = el / lvl; if (k > 3) k = 3;
   uint32_t t = el - k * lvl;
   rpm = 1000 * (k + 1);
@@ -1480,7 +1480,7 @@ bool testPrepTick(bool back) {
  if (testPrepStage == 2 && (uint32_t)(millis() - testPrepOpenAt) >= TEST_PREP_OPEN_MS) {
   for (uint8_t i = 0; i < 4; i++) digitalWrite(INJ_PINS[i], LOW);
   digitalWrite(PIN_RAIL, RELAY_OFF);
-  pumpHardOff(); // در پایان ثانیه سوم پمپ واقعاً صفر می‌شود؛ حالت تست بلافاصله پس از آن فعال می‌شود.
+  pumpHardOff(); 
   pumpPrepFullDuty = false;
   pumpMode = testPrepReturnMode;
   pumpOfsLock = (testPrepReturnMode == PM_LEAK5);
@@ -1523,7 +1523,7 @@ void umGoto(uint8_t ph) {
  bleSendf("UM,%u,%lu,%u", ph, (unsigned long)umDur, (ph >= UP_RW_A) ? umDirty : umMask);
 }
 void umEndTimed() {
- if (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3)   // شرایط پمپ هر تست دبی برای ثبت در گوشی
+ if (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3)   
   bleSendf("PUMPINFO,%u,%u,%d,%u,%d", umPhase, (unsigned)(pumpCur * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (int)pumpOfs);
  injOn = false; injStop();
  switch (umPhase) {
@@ -1549,7 +1549,7 @@ void umTimedTick() {
   if (umPhase == UP_LEAK) digitalWrite(PIN_RAIL, RELAY_ON);
   pumpOfsLock = true; return;
  }
- pumpOfsLock = (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3);   // در تست دبی آفست اعمال نمی‌شود
+ pumpOfsLock = (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3);   
  uint32_t rpm, pulse;
  umProfile(umPhase, el, rpm, pulse);
  g_rpm = rpm; g_pulseUs = pulse;
@@ -1570,8 +1570,8 @@ void umaxBegin() {
   return;
  }
  beep(1800, 80);
- pumpFallbackPct = PUMP_DEF_WORK; // شروع هر چرخه UMAX در حالت دستی از 50%
- injEnMask = 0; resMeasured = false; // UMAX نیز از مرحله مقاومت R1 شروع می‌کند؛ مجوز قبلی معتبر نیست.
+ pumpFallbackPct = PUMP_DEF_WORK; 
+ injEnMask = 0; resMeasured = false; 
  umMask = (uint8_t)((1 << cfg.cyl) - 1); umDirty = 0; umT0 = millis();
  stopAll(); umPumpOn = false;
  pumpOfs = 0; pumpOfsLock = false;
@@ -1620,7 +1620,7 @@ void umaxLoop(bool back, bool ok) {
   default: break;
  }
 }
-// نتیجه‌ی موتور مشترک مقاومت؛ هر مالک فقط پس از DONE/ABORTED وارد مرحله‌ی بعد می‌شود.
+
 static void resComplete(bool ok) {
  uint8_t owner = resOwner;
  uint8_t mask = resRequestedMask;
@@ -1754,7 +1754,7 @@ void drawRun(uint32_t el, uint32_t rpmShown, uint32_t pulseShown, uint32_t remai
   drawSmall(x, 0, "/");
   drawNum(x + 6, 0, runStepTot);
  }
- { char pb[10]; snprintf(pb, sizeof(pb), "P%d%%", (int)(pumpCur + 0.5f)); drawSmall(runStepTot > 0 ? 46 : 4, 0, pb); }   // درصد زنده‌ی پمپ
+ { char pb[10]; snprintf(pb, sizeof(pb), "P%d%%", (int)(pumpCur + 0.5f)); drawSmall(runStepTot > 0 ? 46 : 4, 0, pb); }   
  uint16_t c0 = WHITE, c1 = WHITE, c2 = WHITE;
  if (curTest == TST_LEAK) {
   drawFa(FA_L_PUMP, 124, 16);
@@ -1839,7 +1839,7 @@ void leakCalLoop(int d, bool okBtn, bool back) {
 void drawCal() {
  display.clearDisplay();
  if (calStage == 2) { drawLeakCal(); return; }
- if (calStage == 0 && calDoneAt && millis() - calDoneAt < 3000) {   // پایان همه‌ی مراحل: «ذخیره شد» + تعداد
+ if (calStage == 0 && calDoneAt && millis() - calDoneAt < 3000) {   
   uint8_t dn = 0; for (uint8_t i = 0; i < calNSteps; i++) if (calIsDone(i)) dn++;
   drawFaCenter(UM_C_SAVED, 10);
   int w = numWidth(dn) + 8 + numWidth(calNSteps), x = 64 - w / 2;
@@ -1867,8 +1867,8 @@ void resTick() {
   return;
  }
 
- // نمونه‌برداری در همان پنجره‌ی 100ms انجام می‌شود؛ هیچ نمونه‌ی اضافه‌ای
- // پس از پایان پنجره با خروجی فعال گرفته نمی‌شود.
+ 
+ 
  if (!resSampleAt || (uint32_t)(now - resSampleAt) >= RES_SAMPLE_INTERVAL_MS) {
   const uint16_t sampleMv = readResMv();
   resLiveTenths = adcToTenths(sampleMv);
@@ -1886,7 +1886,7 @@ void resTick() {
  }
 
  if ((uint32_t)(now - resChannelAt) >= RES_DWELL_MS) {
-  // قطع خروجی دقیقاً در اولین tick پس از انتهای پنجره‌ی 100ms.
+  
   digitalWrite(INJ_PINS[resChannel], LOW);
   if (!resSampleCount) {
    resComplete(false);

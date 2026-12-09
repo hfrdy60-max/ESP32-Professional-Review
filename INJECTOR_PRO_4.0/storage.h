@@ -1,11 +1,11 @@
 #pragma once
-// inj_store.h : تنظیمات دستگاه، کالیبراسیون و رمز در NVS
+
 Preferences prefs;
-bool  pumpCtl = true;                          // کنترل پمپ: true = بر اساس کالیبراسیون | false = توان ثابت (آخرین توان)
-float pumpLastDuty = 70.0f, pumpLastSaved = 70.0f;   // آخرین درصد کار پمپ (ثابت‌شده در حافظه)
-float leak5BarDuty = 15.0f;                          // duty مستقل برای رسیدن دستی به 5.00 bar
-bool leak5BarCalibrated = false;                     // تا تأیید اپراتور با گیج، تست نشتی 5bar مجاز نیست
-bool cfgSaveFault = false;                       // خطای ذخیره تنظیمات عادی NVS
+bool  pumpCtl = true;                          
+float pumpLastDuty = 70.0f, pumpLastSaved = 70.0f;   
+float leak5BarDuty = 15.0f;                          
+bool leak5BarCalibrated = false;                     
+bool cfgSaveFault = false;                       
 bool saveLeak5BarCalibration(float requestedDuty) {
  if (!isfinite(requestedDuty)) return false;
  const float value = constrain(requestedDuty, 0.0f, 100.0f); // UI has already applied the configured pump ceiling.
@@ -81,7 +81,7 @@ void loadCfg() {
   leak5BarDuty = storedLeakDuty;
   leak5BarCalibrated = storedLeakValid;
  }
- prefs.remove("stats");   // پاک کردن آمار/تاریخچه قدیمی از حافظه
+ prefs.remove("stats");   
  prefs.end();
 }
 bool saveCfg() {
@@ -104,7 +104,7 @@ bool saveCfg() {
  return ok;
 }
 bool saveAll() { return saveCfg(); }
-// ===================== ذخیره‌سازی کالیبراسیون (NVS) =====================
+
 // Calibration, sensor-calibration state and PINs persist across every reset/power cycle; only explicit Factory Reset clears them.
 const uint32_t CAL_MAGIC = 0x494E4A33UL;
 CalSet     cset;
@@ -256,7 +256,7 @@ bool calSanitizeSet() {
  cset.tref = constrain(cset.tref, -10.0f, 80.0f);
  cset.vk   = constrain(cset.vk, 0.5f, 2.0f);
  cset.tmax = constrain(cset.tmax, 30.0f, 90.0f);
- cset.pctMax = constrain(cset.pctMax, 20.0f, 100.0f);          // سقف توان در سمت دستگاه؛ صفحه وب نمی‌تواند از آن عبور کند
+ cset.pctMax = constrain(cset.pctMax, 20.0f, 100.0f);          
  cset.pctMinStart = constrain(cset.pctMinStart, 0.0f, 50.0f);
  cset.deadheadSec = constrain((int)cset.deadheadSec, 10, 600);
  cset.pTarget = constrain((int)cset.pTarget, 10, 1000);
@@ -287,7 +287,7 @@ void calSaveSteps() {
  b.n = calNSteps; b.cur = calCur; memcpy(b.s, calSteps, sizeof(calSteps)); memcpy(b.done, calDone, sizeof(calDone));
  blobPut("stp", &b, sizeof(StepBlob));
 }
-void calSaveCur() {   // بعد از هر ثبت نقطه: فقط مرحله‌ی جاری و وضعیت انجام‌شده (برای ادامه بعد از خاموشی)
+void calSaveCur() {   
  CurBlob b; memset(&b, 0, sizeof(b)); b.cur = calCur; memcpy(b.done, calDone, sizeof(calDone));
  blobPut("cur", &b, sizeof(b));
 }
@@ -381,10 +381,10 @@ void calLoadAll() {
   calCur = cb.cur; memcpy(calDone, cb.done, sizeof(calDone));
  } else if (blobLastReadCorrupt) blobSaveFault = true;
  if (calCur >= calNSteps) calCur = 0;
- calSteps[0].rpm = 0; calSteps[0].pulse = 0;      // مرحله‌ی «مصرف صفر» همیشه اول است
+ calSteps[0].rpm = 0; calSteps[0].pulse = 0;      
  calRebuildTable();
 }
-// فقط بازنشانی صریح تنظیمات کارخانه کالیبراسیون را پاک می‌کند؛ ریست و خاموش‌روشن عادی داده‌ها را حفظ می‌کنند.
+
 bool calFactoryReset() {
  // Never allow deferred pre-reset data to be written back after NVS clear.
  memset(blobPending, 0, sizeof(blobPending));
@@ -417,18 +417,18 @@ bool calFactoryReset() {
  if (!leakFlagOk) cfgSaveFault = true;
  return calClearOk && leakFlagOk;
 }
-// ===================== رمز (PIN) با دو سطح دسترسی =====================
-// تکنسین: کالیبراسیون، تنظیمات، کارخانه، «کنترل پمپ» و تعیین رمز اپراتور (حداقل 6 رقم، فقط روی خود دستگاه تعیین می‌شود)
-// اپراتور: شستشو و تست‌ها (4 تا 6 رقم). نشست‌ها: 0 = دستگاه، 1 = بلوتوث، 2 = سریال (جدا از هم)
-// فقط هش با نمک تصادفی ذخیره می‌شود. بعد از 5 تلاش اشتباه، 2 دقیقه قفل.
+
+
+
+
 enum { AUTH_NONE = 0, AUTH_OP = 1, AUTH_TECH = 2 };
 enum { AUTH_DEV = 0, AUTH_BLE = 1, AUTH_SER = 2 };
 struct AuthBlob { uint8_t set; uint8_t salt[8]; uint8_t hash[8]; uint8_t pad[7]; };
-AuthBlob authB, authO;            // تکنسین / اپراتور
+AuthBlob authB, authO;            
 Preferences secPrefs;
 uint8_t  pinFails = 0;
 uint32_t pinLockUntil = 0;
-uint32_t authAt[3] = {0, 0, 0};   // زمان آخرین فعالیت (0 = خارج شده)
+uint32_t authAt[3] = {0, 0, 0};   
 uint8_t  authLvl[3] = {0, 0, 0};
 static void pinHash(const char *pin, const uint8_t *salt, uint8_t *out) {
  uint64_t h = 1469598103934665603ULL;
@@ -506,7 +506,7 @@ bool pinClearOp() {
  return true;
 }
 uint32_t pinLockLeftSec() { return (pinLockUntil && (int32_t)(pinLockUntil - millis()) > 0) ? (pinLockUntil - millis() + 999) / 1000 : 0; }
-// 0 = درست، 1 = اشتباه، 2 = قفل. lvlOut = سطح رمز مطابق (تکنسین اول بررسی می‌شود)
+
 uint8_t pinTry(const char *pin, uint8_t *lvlOut = nullptr) {
  if (pinLockLeftSec()) return 2;
  uint8_t h[8];

@@ -1,13 +1,13 @@
 #pragma once
 #include <driver/rmt_tx.h>
-// inj_pump.h : تایمر دقیق انژکتور، سنسورها (NTC و ولتاژ)، پمپ PWM و ایمنی
-// ===================== تولید پالس چهار انژکتور با RMT =====================
+
+
 volatile bool     g_run     = false;
 volatile uint32_t g_rpm     = 800;
 volatile uint32_t g_pulseUs = 2500;
 volatile uint8_t  g_mask    = 0x0F;
 
-// وضعیت سنسورها و latchهای ایمنی
+
 float tempC = 25.0f;
 float tempRawC = 25.0f; // NTC temperature before the stored sensor offset
 float supplyV = 12.0f;
@@ -24,7 +24,7 @@ uint32_t tHistMs[13];
 uint8_t tHistN = 0;
 uint32_t tHistAt = 0;
 
-// اعلان توابعی که پیاده‌سازی آن‌ها در calibration.h قرار دارد
+
 bool calibrationValid();
 float calcQ(uint32_t rpm, uint32_t pulseUs, uint8_t nAct, float v);
 float calPumpPct(float q, bool leak, bool *oor, bool *have);
@@ -79,8 +79,8 @@ static void injPulseTimerCb(void *arg) {
  injPulseSymbol[i].level1 = 0;
 
  rmt_transmit_config_t txCfg = {};
- txCfg.loop_count = 0;          // هر تراکنش فقط یک پالس؛ زمان‌بندی تکرار با esp_timer
- // آخرین فاز نماد RMT سطح LOW است؛ درایور نسخه 5.1 این سطح را حفظ می‌کند.
+ txCfg.loop_count = 0;          
+ 
  // Queue depth is one. Never wait for a previous RMT transaction from this timer task.
  esp_err_t ready = rmt_tx_wait_all_done(channel, 0);
  if (ready != ESP_OK) {
@@ -266,7 +266,7 @@ void injRmtUpdate() {
  if (!g_run) return;
  uint32_t rpm = g_rpm, pulse = g_pulseUs;
  uint8_t mask = g_mask & 0x0F;
- // تغییر RPM/پالس فقط پارامترهای callback را عوض می‌کند؛ کانال RMT بی‌جهت بازسازی نمی‌شود.
+ 
  if (mask == injAppliedMask) {
   uint32_t safeRpm = rpm < 100 ? 100 : rpm;
   uint32_t period = 120000000UL / safeRpm;
@@ -296,19 +296,19 @@ void injStart() {
  }
  digitalWrite(PIN_RAIL, RELAY_ON);
  g_run = false; injRmtReconfiguring = true;
- injStartAt = millis(); injStartPending = true; // فرصت 40ms رله بدون متوقف‌کردن loop
+ injStartAt = millis(); injStartPending = true; 
 }
 
 void injStop() {
  g_run = false; injStartPending = false;
  bool stopped = injRmtStopChannels();
- // در timeout، وضعیت reconfiguring را فعال نگه دار تا callback نتواند تایمر تازه‌ای مسلح کند.
+ 
  if (stopped) { portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = false; portEXIT_CRITICAL(&injRmtMux); }
 }
 
 #if ENABLE_LIQUID_TEMP_SENSOR
-// ===================== NTC 10K B3950 و پایش دما =====================
-// مدار مورد انتظار: 3.3V -- مقاومت ثابت 10K -- GPIO35 -- NTC 10K B3950 -- GND
+
+
 void tempInit() {
  pinMode(PIN_NTC, INPUT);
  tempOk = false; tempBad = 0; tempSampleAt = 0;
@@ -347,8 +347,8 @@ void tempTick() {
   tHistT[tHistN] = tempC; tHistMs[tHistN] = now; tHistN++;
  }
 }
-// پایدار = شیب دما کمتر از 0.2 درجه در دقیقه. شیب با کمترین مربعات روی نمونه‌های 5 ثانیه‌ای حساب می‌شود
-// (برای کاهش اثر نویز ADC در اندازه‌گیری NTC). حداقل 25 ثانیه داده لازم است.
+
+
 bool tempStable() {
  if (!tempOk || tHistN < 6) return false;
  float span = (tHistMs[tHistN - 1] - tHistMs[0]) / 60000.0f;
@@ -388,14 +388,14 @@ void voltSample() {
  float a = 0; for (uint8_t i = 0; i < vN; i++) a += vBuf[i];
  supplyV = a / vN; voltOk = (supplyV >= V_MIN_VALID);
 }
-void voltTick() { uint32_t n = millis(); if (n - vAt < 40) return; vAt = n; voltSample(); }   // میانگین متحرک 16 نمونه؛ پمپ روشن = ولتاژ زیر بار
+void voltTick() { uint32_t n = millis(); if (n - vAt < 40) return; vAt = n; voltSample(); }   
 
 #else
 // No voltage ADC is fitted: calculations use the configured nominal reference voltage.
 void voltSample() { supplyV = cset.vref; voltOk = false; }
 void voltTick() { supplyV = cset.vref; voltOk = false; }
 #endif
-// ===================== پمپ: PWM آزاد (feedforward) =====================
+
 // Automatic pump-map control is permitted only when BOTH fitted sensors are
 // live and individually calibrated, and the multi-point pump table is valid.
 bool pumpSensorCalibrationReady() {
@@ -434,7 +434,7 @@ float pumpQNow() {
  if (!injOn || !g_run) return 0.0f;
  return calcQ(g_rpm, g_pulseUs, (uint8_t)__builtin_popcount(g_mask & 0x0F), voltOk ? supplyV : cset.vref);
 }
-// درصد فرمان پمپ (قبل از جبران ولتاژ): جدول(Q) × ضریب(V,T) + آفست دکمه‌ها
+
 float pumpCompute() {
  pumpOor = false;
  pumpQ = pumpQNow();
@@ -475,7 +475,7 @@ static void pumpFallbackWarningTick(uint32_t now) {
 }
 void pumpHardOff() { pumpPrepFullDuty = false; pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; if (pumpPwmReady) PUMP_WRITE(0); else { pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); } }
 void pumpTick();
-void pumpPrime() {   // زمان استارت ثبت می‌شود؛ ramp و حفاظت در pumpTick ادامه می‌یابد.
+void pumpPrime() {   
  pumpPrimeUntil = millis() + PUMP_PRIME_MS + 200;
  deadStart = 0;
 }
@@ -493,7 +493,7 @@ void pumpTick() {
  pumpLastT = now;
  tempTick(); voltTick();
  if (!pumpPwmReady) { pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; pumpOor = true; }
- // افت ولتاژ: زیر 9.0V به مدت پیوسته 3s توقف؛ بازیابی فقط بالاتر از 9.5V
+ 
  if (supplyV < 9.0f) {
   if (!voltageLowAt) voltageLowAt = now;
   if (now - voltageLowAt >= 3000UL) voltageLowLatch = true;
@@ -501,14 +501,14 @@ void pumpTick() {
   voltageLowAt = 0;
  }
  if (voltageLowLatch && supplyV > 9.5f) { voltageLowLatch = false; voltageLowAt = 0; }
- // ---- ایمنی: دمای بالا (قفل تا تأیید و خنک‌شدن)، سنسور دما، بن‌بست
+ 
  if (tempOk && tempC >= cset.tmax) alarmOverLatch = true;
- else if (alarmOverLatch && tempOk && tempC < cset.tmax - 3.0f) alarmOverLatch = false;   // قفل دمای بالا: خودکار بعد از خنک‌شدن باز می‌شود (تست متوقف‌شده خودش شروع نمی‌شود)
+ else if (alarmOverLatch && tempOk && tempC < cset.tmax - 3.0f) alarmOverLatch = false;   
  bool dh = (pumpMode != PM_OFF && pumpCur > 1.0f && !injOn && now > pumpPrimeUntil);
  if (!dh) deadStart = 0;
  else if (!deadStart) deadStart = now;
  else {
-  // سقف قطعی بدون مصرف: 30s در حالت عادی و 60s در تست نشتی؛ تنظیم کالیبراسیون فقط می‌تواند کوتاه‌تر کند.
+  
   uint32_t hardLimitSec = (pumpMode == PM_LEAK || pumpMode == PM_LEAK5 || pumpMode == PM_LEAKCAL) ? 60UL : 30UL;
   uint32_t configuredSec = cset.deadheadSec;
   uint32_t effectiveLimitSec = (configuredSec < hardLimitSec) ? configuredSec : hardLimitSec;
@@ -518,7 +518,7 @@ void pumpTick() {
  float target = pumpCompute();
  uint8_t a = 0;
  if (alarmOverLatch) a |= AL_OVER;
- if (pumpCtl && pumpMode != PM_OFF && (!tempOk || !voltOk || !pumpSensorCalibrationReady())) a |= AL_SENSOR; // حالت PWM دستیِ کنترل‌شده
+ if (pumpCtl && pumpMode != PM_OFF && (!tempOk || !voltOk || !pumpSensorCalibrationReady())) a |= AL_SENSOR; 
  if (deadTripped) a |= AL_DEAD;
  if (supplyV < 9.0f || voltageLowLatch) a |= AL_LOWV;
  if (pumpMode != PM_OFF && pumpOor) a |= AL_OOR;
@@ -527,24 +527,24 @@ void pumpTick() {
  alarmFlags = a;
  if (alarmOverLatch || deadTripped || voltageLowLatch || ntcFaultShutdown) { target = 0.0f; pumpCur = 0.0f; }
  else if (pumpPrepFullDuty) { target = 100.0f; pumpCur = 100.0f; } // no ramp during the specified rail-prime window
- if (target > 0.5f && pumpCur < 0.5f) pumpCur = min(cset.pctMinStart, target);   // استارت با حداقل duty
+ if (target > 0.5f && pumpCur < 0.5f) pumpCur = min(cset.pctMinStart, target);   
  if (target > pumpCur) { pumpCur += PUMP_RAMP_UP * dt; if (pumpCur > target) pumpCur = target; }
  else if (target < pumpCur) { pumpCur -= PUMP_RAMP_DN * dt; if (pumpCur < target) pumpCur = target; }
  if (pumpCur < 0.01f) pumpCur = 0.0f;
  if (pumpAutoCalibrationReady() && pumpMode == PM_WORK && pumpCur > 0.0f) pumpLastDuty = constrain(pumpCur - (pumpOfsLock ? 0 : pumpOfs), 0.0f, 100.0f);
  float vs = (pumpCtl && !pumpManualFallbackActive() && pumpSensorCalibrationReady()) ? supplyV : cset.vref; // manual fallback and control-OFF mean literal PWM
- float duty = pumpCur / 100.0f * cset.vref / vs;               // جبران ولتاژ تغذیه
+ float duty = pumpCur / 100.0f * cset.vref / vs;               
  if (!isfinite(duty) || !isfinite(pumpCur) || !isfinite(vs) || vs <= 0.0f) {
   pumpOor = true; pumpHardOff(); return;
  }
  duty = constrain(duty, 0.0f, 1.0f);
- float cap = cset.pctMax / 100.0f;                              // سقف توان در سمت دستگاه
+ float cap = cset.pctMax / 100.0f;                              
  if (duty > cap) duty = cap;
  pumpOutPct = duty * 100.0f;
  PUMP_WRITE((uint32_t)(duty * ((1UL << PUMP_PWM_BITS) - 1) + 0.5f));
  pumpFallbackWarningTick(now);
 }
-// تا وقتی دما بالاست هیچ تستی شروع نمی‌شود
+
 bool alarmAckOver() { return !alarmOverLatch; }
 bool startBlocked() {
  if (!injRmtCoreReady || injRmtFault) { beep(600, 300); return true; }
