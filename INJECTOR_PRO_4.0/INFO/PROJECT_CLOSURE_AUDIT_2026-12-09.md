@@ -7,39 +7,37 @@ Repository: hfrdy60-max/ESP32-Professional-Review
 This report establishes the verified baseline and the gates required before the project can be called complete. It does not authorize PCB fabrication or live-load operation.
 
 ## Verified software baseline
-- Latest observed firmware workflow: run #395, commit `3dc0e621e59195d25752af6922bdf97d91ba6d57`, conclusion SUCCESS.
-- The firmware workflow completed all of these steps successfully: ESP32 Dev Module build using the min_spiffs OTA partition, standalone BLE board-test build, and Stage 1 static regression checks.
-- Latest observed Stage 1 static workflow: run #28, same commit, conclusion SUCCESS.
-- A separate Stage 1 workflow run #28 also completed successfully.
-- This confirms CI build/static checks only. It does not confirm behavior on a physical ESP32, under electrical load, or with a real fuel rail.
+- Last verified Firmware source baseline: `62118e9f1a384c311fb05b6497ca582913e7b380` on `development`.
+- GitHub Actions firmware workflow Run `48304299420`: **SUCCESS**. It completed the main ESP32 Dev Module build with `min_spiffs`, standalone `BLE_BOARD_TEST` build, and Stage 1 static regression checks.
+- Independent Stage 1 static workflow Run `48304299481`: **SUCCESS**.
+- Main Firmware image: 1,291,601 / 1,966,080 bytes (65.7%); global RAM: 69,888 / 327,680 bytes (21.3%).
+- Standalone BLE board-test image: 1,137,701 / 1,310,720 bytes (86.8%); global RAM: 38,808 / 327,680 bytes (11.8%).
+- This confirms compile and source-level CI only. It does not confirm behavior on a physical ESP32, electrical load, temperature, pressure, real fuel rail or E-STOP response.
 
-## Confirmed source baseline and discrepancies
-1. The active firmware configuration is not yet fully aligned with the user's latest hardware scope:
-   - It still declares and initializes NTC and supply-voltage ADC inputs.
-   - It retains calibration rules and sensor-related behavior that depend on those inputs.
-   - The hardware documents describe the NTC/voltage sheet as optional/DNP. Firmware and hardware must be reconciled before a production build.
-2. The UI/pin map must be frozen from the current source, not copied from older notes:
-   - Current source declares NEXT=GPIO18, PREV=GPIO19, BACK=GPIO33, OK=GPIO4, pressure +/−=GPIO16/17.
-   - Current source declares injector outputs GPIO25/26/27/14, pump PWM GPIO32, buzzer GPIO13, rail relay GPIO23, resistance ADC GPIO34, NTC GPIO35, voltage ADC GPIO36.
-   - This differs from older proposed maps that used GPIO5/GPIO15 and from the earlier four-button NEXT/PREV/SELECT/STOP agreement. Confirm the final four-button behavior and retain only one authoritative pin table.
-3. The BOM and decision log conflict:
-   - Preliminary BOM Rev3 lists TC4426EPA, an inverting driver.
-   - The hardware decision log selects TC4427, a non-inverting driver.
-   - These are not interchangeable without changing polarity/fail-safe logic. The BOM must be corrected to the chosen non-inverting topology, or the firmware/interface logic must be explicitly redesigned and revalidated.
-4. Several BOM entries remain candidates, not approved parts:
-   - IRL540N injector MOSFETs, IRLZ44N pump MOSFET, TVS clamp parts, reverse-polarity MOSFET array, relays, LM2596 module/implementation, connectors, and fuses require datasheet-level electrical/thermal checks and exact footprints.
-   - No final part number or fuse rating may be inferred from nominal 6 A pump design current alone.
-5. The resistance-test schematic uses an SPDT relay to select 3.3 V measurement versus 12 V injector supply. Contact behavior, isolation, sequencing, ADC protection, and default state must be verified with the exact relay and hardware before connection to real injectors.
-6. The E-STOP documents describe a hardware latch, but the complete relay/coil-release topology and power-domain behavior must be checked as one circuit. A software STOP is not a substitute for independent hardware interruption.
-7. Existing hardware deliverables are Markdown and conceptual SVG sheets. There is no verified integrated KiCad project, completed ERC/DRC report, final footprint-checked PCB, or released fabrication package in the reviewed directory.
+## Confirmed source baseline and remaining hardware discrepancies
+1. Optional/deferred sensor policy is now explicit in Firmware:
+   - `ENABLE_VOLTAGE_SENSOR=0` and `ENABLE_LIQUID_TEMP_SENSOR=0` in the current build; these ADC paths are not sampled.
+   - With the pump-control setting ON, automatic pump-map operation and Quick Check require both sensors enabled, live, valid and individually calibrated, plus a valid multi-point pump table.
+   - If a sensor/table prerequisite is absent, normal tests enter a warning-driven manual PWM fallback at 50%, adjustable from 0 to 100%; the duty is not persisted. With pump control OFF, normal operation commands 100% PWM. `cset.pctMax` and independent shutdown interlocks still apply.
+   - Because the modules are disabled, actual voltage-drop sensing and liquid-temperature cutoff are unavailable in this current hardware configuration. This is a known limitation, not a completed hardware safety test.
+   - `CAL_STRICT=1` preserves the 30-second settle requirement for future sensor-enabled table calibration.
+2. Current source pin map is authoritative for the Rev4 design:
+   - NEXT=GPIO18, PREVIOUS=GPIO19, OK=GPIO4, BACK/STOP=GPIO33, pump +/−=GPIO16/17.
+   - Injector outputs GPIO25/26/27/14, pump PWM GPIO32, buzzer GPIO13, rail relay GPIO23, resistance ADC GPIO34, NTC ADC GPIO35 (currently disabled), supply ADC GPIO36/VP (currently disabled).
+   - GPIO5/GPIO15 are not used for STOP or rail relay in this revision. The four navigation buttons plus separate pump adjustment buttons are intentional.
+3. Hardware architecture remains open:
+   - Earlier BOM/decision-log snapshots contain a TC4426/TC4427 polarity conflict. The final populated design must select one topology and reconcile BOM, schematic and firmware interface polarity against manufacturer datasheets before PCB work.
+   - IRL540N injector MOSFETs, IRLZ44N pump MOSFET, TVS clamp parts, reverse-polarity MOSFET array, relays, DC/DC, connectors and fuses still require datasheet-level electrical/thermal checks and exact orderable footprints. No fuse rating is approved based solely on nominal pump current.
+4. The resistance-test SPDT relay topology must be verified for break-before-make behavior, isolation of 3.3V measurement from 12V rail, ADC protection and fail-safe contact state.
+5. The E-STOP relay/latch topology and power-domain interruption still require integrated circuit review and measured contact-release timing. Software STOP is not a substitute for independent hardware interruption.
+6. Existing hardware deliverables remain design notes/conceptual SVG sheets. There is no verified integrated KiCad project, ERC/DRC report, footprint-checked PCB or released fabrication package.
 
-## Required closure work
-A. Freeze one authoritative functional specification and one GPIO/pin map. Preserve the agreed menu order and all safety timings. Remove obsolete menu/features only after tracing every reference.
-B. Reconcile firmware with the agreed hardware scope, including the optional/deferred sensors and calibration behavior. Keep all injector outputs fail-safe OFF until a valid resistance test is completed; out-of-range/open/short channels must never receive pulses.
-C. Complete a source-level review of BLE queues/reconnect/STOP priority, RMT lifecycle/timeouts, nonblocking state machines, NVS validation, pump timeout/thermal handling, and startup/reset behavior. Run the full CI workflow after each code change.
-D. Freeze a parts architecture using manufacturer datasheets and exact orderable packages. Check gate-driver polarity, logic thresholds, VDD/VGS limits, MOSFET RDS(on) at actual gate voltage, VDS margin, SOA, repetitive inductive energy, TVS clamping, relay DC ratings, coil suppression, and thermal rise.
-E. Produce integrated native CAD schematics and PCB only after A–D are consistent. Verify all footprints against exact purchased/available parts, calculate copper width from current, copper thickness, length, and temperature rise, then run ERC/DRC.
-F. Bench-test in stages: power-only, reset/boot safe states, resistance standards, isolated dummy loads, injector channels, pump with current-limited supply, hardware E-STOP, BLE reconnect/STOP, and finally controlled fluid/pressure tests. Record measured values and instrument setup.
+## Remaining closure work
+A. Freeze the final hardware BOM and driver topology against manufacturer datasheets. Check gate-driver polarity/logic thresholds, VDD/VGS limits, MOSFET RDS(on) at actual gate voltage, VDS margin, SOA, repetitive inductive energy, TVS clamp voltage, relay DC ratings, coil suppression and thermal rise.
+B. Complete integrated native CAD schematics and PCB only after the parts architecture is consistent. Verify footprints against exact orderable parts, calculate copper width using current/copper thickness/length/temperature rise, then pass ERC/DRC.
+C. Bench-test in stages: power-only, reset/boot safe states, resistance standards, isolated dummy loads, injector channels, pump with current-limited supply, hardware E-STOP, BLE reconnect/STOP, and only then controlled fluid/pressure tests. Record measured conditions, equipment and results.
+D. If the app-driven wash-program engine is resumed later, it must be a separate implementation phase. The current `APP_DRIVEN_WASH_ENGINE_PLAN.md` is architecture documentation only; that engine is not in the current Firmware and must not be described as implemented.
+E. Source-level CI is green, but physical behavior of RMT, BLE reconnect/STOP latency, ADC scale, thermal behavior, relay contacts and pressure remains NOT TESTED until measurements are recorded.
 
 ## Release gates
 - Software CI green is necessary but not sufficient.
@@ -48,7 +46,7 @@ F. Bench-test in stages: power-only, reset/boot safe states, resistance standard
 - Items that require physical hardware or instruments must remain explicitly marked NOT TESTED until measured.
 
 ## Current release status
-**SOFTWARE CI BASELINE: PASS**
+**SOFTWARE SOURCE + CI BASELINE: PASS (HEAD 62118e9)**
 **SOURCE/HARDWARE CONSISTENCY: OPEN**
 **FINAL BOM: OPEN**
 **INTEGRATED CAD / ERC / DRC: OPEN**
