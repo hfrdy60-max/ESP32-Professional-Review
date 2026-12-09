@@ -90,7 +90,7 @@ const int8_t   PUMP_OFS_STEP = 3;
 const uint32_t PUMP_FALLBACK_WARN_MS = 3000; 
 const float PUMP_FALLBACK_STEP = 3.0f;       
 const float VSENS_K = (100.0f + 10.0f) / 10.0f; // 100k/10k divider
-const float V_ASSUMED = 12.0f, V_MIN_VALID = 5.0f, V_MAX_VALID = 20.0f;
+const float V_MIN_VALID = 5.0f, V_MAX_VALID = 20.0f;
 enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3, PM_LEAK5 = 4, PM_LEAKCAL = 5 };
 enum AlarmBit : uint8_t { AL_OVER = 1, AL_SENSOR = 2, AL_DEAD = 4, AL_OOR = 8, AL_NOCAL = 16, AL_PHONE = 32, AL_LOWV = 64 };
 
