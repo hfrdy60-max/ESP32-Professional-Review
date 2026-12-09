@@ -38,3 +38,19 @@
 - `SHEETS/01_REVERSE_POLARITY_REVIEW.md` و `.svg` — مقایسه حفاظت پلاریته با چهار IRF4905 موازی و تعیین ریسک حرارتی.
 - `SHEETS/05_GATE_INPUT_ISOLATION_REVIEW.md` و `.svg` — ایزولاسیون ورودی‌های TC442x در حالت USB-only با BC547B و TC4426.
 این اسناد، بازبینی تکمیلی‌اند؛ تا ورود اصلاحات به شماتیک اصلی و تأیید آزمون‌ها، نسخه‌های قبلی Sheetها همچنان Draft هستند.
+
+
+## Rev4 — مرجع فعلی قطعات و مدارها
+
+از 2026-12-09، فایل‌های مرجع طراحی سخت‌افزار در این پوشه عبارت‌اند از:
+
+- `REVISION_INDEX_REV4.md` — ترتیب و مرجع Sheetها و وضعیت.
+- `REV4_COMPONENT_DECISIONS.md` — تصمیمات قطعات، pin map، حفاظت، جریان‌ها و PCB.
+- `BOM_PRELIMINARY_REV4.md` — فهرست قطعات با MPN و تعداد.
+- `SHEETS/04_RESISTANCE_TEST_REV4.md` — مدار تست مقاومت و رله تغییر مسیر.
+- `SHEETS/08_REQUIRED_SENSORS_REV4.md` — NTC و تقسیم ولتاژ موردنیاز Firmware.
+- `../../HARDWARE_WIRING.md` — سیم‌کشی مطابق Firmware Rev4.
+
+فایل‌های Rev1/Rev2/Rev3 برای تاریخچه نگهداری می‌شوند. هر سند قدیمی که GPIO5/GPIO15 را برای عملکردهای جدید، سنسورها را DNP یا TC4427 مستقیم به GPIO تعریف می‌کند، برای اجرای Rev4 مرجع نیست.
+
+**وضعیت همچنان PRE-CAD / NOT FOR FABRICATION است.** فایل‌های SVG و Markdown به‌جای پروژه Native KiCad، ERC/DRC یا Gerber قابل استفاده نیستند.
