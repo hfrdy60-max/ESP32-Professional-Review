@@ -408,6 +408,7 @@ bool calFactoryReset() {
  leak5BarDuty = 15.0f;
  leak5BarCalibrated = false;
  calDefaultSet(); calDefaultGrid(); calN = 0;
+ sensorCal = {cset.vk, 0.0f, false, false, {0, 0}}; // Factory Reset also invalidates both sensor calibrations in RAM.
  memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
  calAutoGen(1500, 8000, 1000, 6000, 12);
  calRebuildTable();
