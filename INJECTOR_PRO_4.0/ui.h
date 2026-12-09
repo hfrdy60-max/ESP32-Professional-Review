@@ -876,6 +876,7 @@ void finishTest(bool ok, uint32_t elMs) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
  }
  testNeedsDrain = false;
+ bleCycleRemoteOwned = false;
  doneOk = ok;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
@@ -1440,7 +1441,7 @@ void umaxEnd(bool ok) {
  injOn = false;
  stopAll();
  umPumpOn = false;
- if (!needDrain) umNeedsDrain = false;
+ if (!needDrain) { umNeedsDrain = false; bleCycleRemoteOwned = false; }
  umPhase = UP_OFF;
  if (needDrain && washDrainStart(PREP_OWNER_UMAX, ok)) {
   screen = SCR_UMAX; flipDir = 0; dirty = true; return;
