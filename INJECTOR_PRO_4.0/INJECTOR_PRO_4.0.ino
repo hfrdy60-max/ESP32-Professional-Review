@@ -296,6 +296,7 @@ void loop() {
    uint32_t el = millis() - testStart;
    if (back) { pauseRun(el); break; }
    if (ok) {
+    if (curTest == TST_CLEAN) { beep(800, 40); break; }
     if (curTest == TST_LEAK) {
      if (el >= LEAK_PUMP_ON_MS && el < LEAK_TOTAL_MS) {
       uint32_t jump = min(10000UL, LEAK_TOTAL_MS - el);

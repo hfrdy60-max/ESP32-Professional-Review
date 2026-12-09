@@ -862,6 +862,8 @@ void drawMain() {
  const FaImg &t = *mainItems[mainIdx];
  if (mainIdx == ACT_UMAX) {
   drawFaCenter(UM_TITLE, 48);
+ } else if (mainIdx == ACT_ULTRA) {
+  drawSmall(28, 53, "ULTRASONIC");
  } else if (cardNum[mainIdx]) {
   int xr = 64 + (t.w + 8) / 2 - 1;
   drawFa(t, xr, 48);
@@ -1694,13 +1696,10 @@ void drawResults() {
   display.setCursor(xo, y + 4); display.write(0xEA);
   drawFa(*rsText[resStatus[i]], 78, y, col);
  }
- if (resFromWash && resAllOk && WASH_AUTOSTART_IF_OK) {
+ if (resFromWash) {
   uint32_t e = millis() - resShownAt;
-  int w = (e >= 3000) ? 128 : (int)(e * 128UL / 3000UL);
+  int w = (e >= 1000) ? 128 : (int)(e * 128UL / 1000UL);
   display.drawFastHLine(0, 63, w, INVERSE);
- } else if (resFromWash && cfg.cyl < 4) {
-  display.setTextSize(1); display.setTextColor(WHITE);
-  display.setCursor(30, 16 * cfg.cyl + 4); display.print("OK = START");
  }
 }
 void drawRun(uint32_t el, uint32_t rpmShown, uint32_t pulseShown, uint32_t remain, bool leakPhase) {
