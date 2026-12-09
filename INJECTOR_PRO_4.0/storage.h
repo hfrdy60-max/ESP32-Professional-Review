@@ -1,4 +1,5 @@
 #pragma once
+#include <mbedtls/md.h>
 
 Preferences prefs;
 bool  pumpCtl = true;                          
@@ -137,19 +138,26 @@ static PendingBlob blobPending[BLOB_PENDING_SLOTS] = {};
 static bool blobSaveFault = false;
 static bool blobLastReadCorrupt = false;
 static uint32_t blobRetryAt = 0;
-static void blobPut(const char *key, const void *data, uint16_t len) {
+static bool blobPut(const char *key, const void *data, uint16_t len) {
  if (!key || !data || strlen(key) >= sizeof(blobPending[0].key) || len > BLOB_PENDING_BYTES) {
-  blobSaveFault = true; return;
+  blobSaveFault = true; return false;
  }
  int8_t slot = -1;
  for (uint8_t i = 0; i < BLOB_PENDING_SLOTS; i++) {
   if (blobPending[i].used && !strcmp(blobPending[i].key, key)) { slot = (int8_t)i; break; }
   if (!blobPending[i].used && slot < 0) slot = (int8_t)i;
  }
- if (slot < 0) { blobSaveFault = true; return; }
+ if (slot < 0) { blobSaveFault = true; return false; }
  PendingBlob &p = blobPending[(uint8_t)slot];
  strncpy(p.key, key, sizeof(p.key) - 1); p.key[sizeof(p.key) - 1] = 0;
  p.len = len; memcpy(p.data, data, len); p.used = true;
+ return true;
+}
+static bool blobHasPendingKey(const char *key) {
+ if (!key) return false;
+ for (uint8_t i = 0; i < BLOB_PENDING_SLOTS; i++)
+  if (blobPending[i].used && !strcmp(blobPending[i].key, key)) return true;
+ return false;
 }
 static void blobFlushTick() {
  uint32_t now = millis();
@@ -181,7 +189,7 @@ static void blobFlushTick() {
 }
 static bool blobGet(const char *key, void *data, uint16_t len) {
  blobLastReadCorrupt = false;
- if (!calPrefs.begin("injcal3", true)) {
+ if (!calPrefs.begin("injcal3", false)) {
   blobLastReadCorrupt = true; blobSaveFault = true; return false;
  }
  size_t n = calPrefs.getBytesLength(key);
@@ -275,11 +283,11 @@ void calSaveSet()  {
 struct PtBlob   { uint8_t n; uint8_t pad[3]; CalPt p[CAL_MAXPTS]; };
 struct StepBlob { uint8_t n; uint8_t cur; uint8_t pad[2]; CalStepDef s[CAL_MAXSTEPS]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
 struct CurBlob  { uint8_t cur; uint8_t pad[3]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
-void calSavePts() {
+bool calSavePts() {
  static PtBlob b;
  memset(&b, 0, sizeof(b));
  b.n = calN; memcpy(b.p, calPts, sizeof(CalPt) * CAL_MAXPTS);
- blobPut("pts", &b, sizeof(PtBlob));
+ return blobPut("pts", &b, sizeof(PtBlob));
 }
 void calSaveSteps() {
  static StepBlob b;
@@ -287,9 +295,9 @@ void calSaveSteps() {
  b.n = calNSteps; b.cur = calCur; memcpy(b.s, calSteps, sizeof(calSteps)); memcpy(b.done, calDone, sizeof(calDone));
  blobPut("stp", &b, sizeof(StepBlob));
 }
-void calSaveCur() {   
+bool calSaveCur() {
  CurBlob b; memset(&b, 0, sizeof(b)); b.cur = calCur; memcpy(b.done, calDone, sizeof(calDone));
- blobPut("cur", &b, sizeof(b));
+ return blobPut("cur", &b, sizeof(b));
 }
 void calSaveGrid() { blobPut("grid", &grid, sizeof(grid)); }
 void calSaveSensorCal() {
@@ -423,14 +431,45 @@ bool calFactoryReset() {
 
 enum { AUTH_NONE = 0, AUTH_OP = 1, AUTH_TECH = 2 };
 enum { AUTH_DEV = 0, AUTH_BLE = 1, AUTH_SER = 2 };
-struct AuthBlob { uint8_t set; uint8_t salt[8]; uint8_t hash[8]; uint8_t pad[7]; };
-AuthBlob authB, authO;            
+struct AuthBlob { uint8_t set; uint8_t version; uint8_t salt[16]; uint8_t hash[32]; };
+struct AuthLegacyBlob { uint8_t set; uint8_t salt[8]; uint8_t hash[8]; uint8_t pad[7]; };
+static const uint8_t AUTH_FORMAT_PBKDF2 = 2;
+static const uint32_t AUTH_PBKDF2_ITERATIONS = 20000UL;
+static const uint32_t AUTH_THROTTLE_MAGIC = 0x50494E32UL;
+struct AuthThrottleBlob { uint32_t magic; uint8_t fails; uint8_t locked; uint8_t pad[2]; };
+AuthBlob authB, authO;
 Preferences secPrefs;
-uint8_t  pinFails = 0;
+uint8_t pinFails = 0;
 uint32_t pinLockUntil = 0;
-uint32_t authAt[3] = {0, 0, 0};   
-uint8_t  authLvl[3] = {0, 0, 0};
-static void pinHash(const char *pin, const uint8_t *salt, uint8_t *out) {
+bool pinPersistentLocked = false;
+uint32_t authAt[3] = {0, 0, 0};
+uint8_t authLvl[3] = {0, 0, 0};
+bool authStorageFault = false;
+
+static bool pinHash(const char *pin, const uint8_t *salt, uint8_t *out) {
+ if (!pin || !salt || !out) return false;
+ const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+ if (!md) return false;
+ const uint8_t *password = (const uint8_t *)pin;
+ const size_t passwordLen = strlen(pin);
+ uint8_t block[20] = {};
+ memcpy(block, salt, 16); block[19] = 1;
+ uint8_t u[32], next[32], accum[32];
+ if (mbedtls_md_hmac(md, password, passwordLen, block, sizeof(block), u) != 0) return false;
+ memcpy(accum, u, sizeof(accum));
+ for (uint32_t i = 1; i < AUTH_PBKDF2_ITERATIONS; i++) {
+  if (mbedtls_md_hmac(md, password, passwordLen, u, sizeof(u), next) != 0) {
+   memset(u, 0, sizeof(u)); memset(next, 0, sizeof(next)); memset(accum, 0, sizeof(accum)); return false;
+  }
+  memcpy(u, next, sizeof(u));
+  for (size_t j = 0; j < sizeof(accum); j++) accum[j] ^= u[j];
+ }
+ memcpy(out, accum, sizeof(accum));
+ memset(block, 0, sizeof(block)); memset(u, 0, sizeof(u));
+ memset(next, 0, sizeof(next)); memset(accum, 0, sizeof(accum));
+ return true;
+}
+static void pinHashLegacy(const char *pin, const uint8_t *salt, uint8_t *out) {
  uint64_t h = 1469598103934665603ULL;
  for (int r = 0; r < 4000; r++) {
   for (int i = 0; i < 8; i++) { h ^= salt[i]; h *= 1099511628211ULL; }
@@ -439,31 +478,68 @@ static void pinHash(const char *pin, const uint8_t *salt, uint8_t *out) {
  }
  for (int i = 0; i < 8; i++) out[i] = (uint8_t)(h >> (8 * i));
 }
-bool authStorageFault = false;
-static void authLoadOne(const char *key, AuthBlob &b) {
- memset(&b, 0, sizeof(b));
- if (!secPrefs.begin("injsec", true)) {
-  // Fail closed: a storage error must never be mistaken for an unconfigured PIN.
-  b.set = 1;
-  authStorageFault = true;
-  return;
+static bool authDigestEqual(const uint8_t *a, const uint8_t *b, size_t n) {
+ uint8_t diff = 0;
+ for (size_t i = 0; i < n; i++) diff |= (uint8_t)(a[i] ^ b[i]);
+ return diff == 0;
+}
+static bool authSaveThrottle(uint8_t fails, bool locked) {
+ AuthThrottleBlob b = {};
+ b.magic = AUTH_THROTTLE_MAGIC;
+ b.fails = (uint8_t)min(fails, (uint8_t)4);
+ b.locked = locked ? 1 : 0;
+ if (!secPrefs.begin("injsec", false)) return false;
+ size_t wrote = secPrefs.putBytes("throt", &b, sizeof(b));
+ secPrefs.end();
+ return wrote == sizeof(b);
+}
+static void authLoadThrottle() {
+ pinFails = 0; pinPersistentLocked = false; pinLockUntil = 0;
+ if (!secPrefs.begin("injsec", false)) {
+  authStorageFault = true; pinPersistentLocked = true; pinLockUntil = millis() + 120000UL; return;
  }
- size_t storedLen = secPrefs.getBytesLength(key);
- bool valid = false;
- if (storedLen == sizeof(b)) {
-  valid = (secPrefs.getBytes(key, &b, sizeof(b)) == sizeof(b) && b.set <= 1);
+ size_t n = secPrefs.getBytesLength("throt");
+ bool valid = (n == 0);
+ AuthThrottleBlob b = {};
+ if (n != 0) {
+  valid = (n == sizeof(b) && secPrefs.getBytes("throt", &b, sizeof(b)) == sizeof(b) &&
+           b.magic == AUTH_THROTTLE_MAGIC && b.fails <= 4 && b.locked <= 1);
  }
  secPrefs.end();
- if (storedLen != 0 && !valid) {
-  memset(&b, 0, sizeof(b));
-  b.set = 1; // Lock this access level instead of silently allowing first-time PIN setup.
-  authStorageFault = true;
+ if (!valid) {
+  authStorageFault = true; pinPersistentLocked = true; pinLockUntil = millis() + 120000UL; return;
  }
+ if (n != 0) {
+  pinFails = b.fails; pinPersistentLocked = (b.locked != 0);
+  if (pinPersistentLocked) pinLockUntil = millis() + 120000UL;
+ }
+}
+
+static void authLoadOne(const char *key, AuthBlob &b) {
+ memset(&b, 0, sizeof(b));
+ if (!secPrefs.begin("injsec", false)) { b.set = 1; authStorageFault = true; return; }
+ size_t storedLen = secPrefs.getBytesLength(key);
+ bool valid = (storedLen == 0);
+ if (storedLen == sizeof(AuthBlob)) {
+  valid = (secPrefs.getBytes(key, &b, sizeof(b)) == sizeof(b) && b.set <= 1 &&
+           (!b.set || b.version == AUTH_FORMAT_PBKDF2));
+ } else if (storedLen == sizeof(AuthLegacyBlob)) {
+  AuthLegacyBlob legacy = {};
+  valid = (secPrefs.getBytes(key, &legacy, sizeof(legacy)) == sizeof(legacy) && legacy.set <= 1);
+  if (valid && legacy.set) {
+   b.set = 1; b.version = 1;
+   memcpy(b.salt, legacy.salt, sizeof(legacy.salt));
+   memcpy(b.hash, legacy.hash, sizeof(legacy.hash));
+  }
+ }
+ secPrefs.end();
+ if (!valid) { memset(&b, 0, sizeof(b)); b.set = 1; authStorageFault = true; }
 }
 void authLoad() {
  authStorageFault = false;
  authLoadOne("auth", authB);
  authLoadOne("oper", authO);
+ authLoadThrottle();
 }
 bool authFactoryClear() {
  if (!secPrefs.begin("injsec", false)) return false;
@@ -472,7 +548,7 @@ bool authFactoryClear() {
  if (!ok) return false;
  memset(&authB, 0, sizeof(authB)); memset(&authO, 0, sizeof(authO));
  memset(authAt, 0, sizeof(authAt)); memset(authLvl, 0, sizeof(authLvl));
- pinFails = 0; pinLockUntil = 0; authStorageFault = false;
+ pinFails = 0; pinLockUntil = 0; pinPersistentLocked = false; authStorageFault = false;
  return true;
 }
 bool pinIsSet(uint8_t lvl = AUTH_TECH) { return (lvl == AUTH_TECH ? authB : authO).set == 1; }
@@ -485,14 +561,13 @@ bool pinValidFormat(const char *p, uint8_t minLen = 4) {
 bool pinStore(const char *pin, uint8_t lvl = AUTH_TECH) {
  if (!pinValidFormat(pin, lvl == AUTH_TECH ? PIN_MIN_TECH : PIN_MIN_OP)) return false;
  AuthBlob candidate = {};
- candidate.set = 1;
- for (int i = 0; i < 8; i++) candidate.salt[i] = (uint8_t)(esp_random() & 0xFF);
- pinHash(pin, candidate.salt, candidate.hash);
+ candidate.set = 1; candidate.version = AUTH_FORMAT_PBKDF2;
+ for (uint8_t i = 0; i < sizeof(candidate.salt); i++) candidate.salt[i] = (uint8_t)(esp_random() & 0xFF);
+ if (!pinHash(pin, candidate.salt, candidate.hash)) return false;
  if (!secPrefs.begin("injsec", false)) return false;
  size_t wrote = secPrefs.putBytes(lvl == AUTH_TECH ? "auth" : "oper", &candidate, sizeof(candidate));
  secPrefs.end();
  if (wrote != sizeof(candidate)) return false;
- // Publish the new credential in RAM only after NVS confirms the full write.
  (lvl == AUTH_TECH ? authB : authO) = candidate;
  return true;
 }
@@ -505,15 +580,49 @@ bool pinClearOp() {
  authO = cleared;
  return true;
 }
-uint32_t pinLockLeftSec() { return (pinLockUntil && (int32_t)(pinLockUntil - millis()) > 0) ? (pinLockUntil - millis() + 999) / 1000 : 0; }
-
+uint32_t pinLockLeftSec() {
+ if (!pinPersistentLocked) return 0;
+ uint32_t now = millis();
+ if (pinLockUntil && (int32_t)(pinLockUntil - now) > 0) return (pinLockUntil - now + 999) / 1000;
+ pinPersistentLocked = false; pinLockUntil = 0; pinFails = 0;
+ if (!authSaveThrottle(0, false)) { authStorageFault = true; pinPersistentLocked = true; pinLockUntil = now + 120000UL; return 120; }
+ return 0;
+}
 uint8_t pinTry(const char *pin, uint8_t *lvlOut = nullptr) {
- if (pinLockLeftSec()) return 2;
- uint8_t h[8];
- if (authB.set) { pinHash(pin, authB.salt, h); if (memcmp(h, authB.hash, 8) == 0) { pinFails = 0; if (lvlOut) *lvlOut = AUTH_TECH; return 0; } }
- if (authO.set) { pinHash(pin, authO.salt, h); if (memcmp(h, authO.hash, 8) == 0) { pinFails = 0; if (lvlOut) *lvlOut = AUTH_OP; return 0; } }
- if (++pinFails >= 5) { pinFails = 0; pinLockUntil = millis() + 120000UL; return 2; }
- return 1;
+ if (authStorageFault || pinLockLeftSec()) return 2;
+ auto checkOne = [&](AuthBlob &record, uint8_t level) -> bool {
+  if (!record.set) return false;
+  uint8_t digest[32] = {}; bool matched = false;
+  if (record.version == 1) {
+   uint8_t legacy[8] = {};
+   pinHashLegacy(pin, record.salt, legacy);
+   matched = authDigestEqual(legacy, record.hash, sizeof(legacy));
+   memset(legacy, 0, sizeof(legacy));
+   if (matched) (void)pinStore(pin, level);
+  } else if (record.version == AUTH_FORMAT_PBKDF2 && pinHash(pin, record.salt, digest)) {
+   matched = authDigestEqual(digest, record.hash, sizeof(digest));
+  }
+  memset(digest, 0, sizeof(digest));
+  return matched;
+ };
+ uint8_t matchedLevel = 0;
+ if (checkOne(authB, AUTH_TECH)) matchedLevel = AUTH_TECH;
+ else if (checkOne(authO, AUTH_OP)) matchedLevel = AUTH_OP;
+ if (matchedLevel) {
+  pinFails = 0; pinPersistentLocked = false; pinLockUntil = 0;
+  if (!authSaveThrottle(0, false)) authStorageFault = true;
+  if (lvlOut) *lvlOut = matchedLevel;
+  return 0;
+ }
+ if (pinFails < 5) pinFails++;
+ bool lock = pinFails >= 5;
+ if (lock) pinFails = 0;
+ pinPersistentLocked = lock;
+ pinLockUntil = lock ? millis() + 120000UL : 0;
+ if (!authSaveThrottle(pinFails, lock)) {
+  authStorageFault = true; pinPersistentLocked = true; pinLockUntil = millis() + 120000UL; return 2;
+ }
+ return lock ? 2 : 1;
 }
 uint8_t authLevel(uint8_t who) {
  if (!authAt[who]) return 0;

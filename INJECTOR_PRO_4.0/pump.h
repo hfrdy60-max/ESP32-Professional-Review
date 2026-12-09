@@ -18,6 +18,7 @@ uint32_t tempSampleAt = 0;
 uint32_t ntcFaultAt = 0;
 bool ntcFaultShutdown = false;
 bool voltageLowLatch = false;
+bool voltageSensorFault = false;
 uint32_t voltageLowAt = 0;
 float tHistT[13];
 uint32_t tHistMs[13];
@@ -376,6 +377,7 @@ bool tempStable() { return false; }
 #if ENABLE_VOLTAGE_SENSOR
 float vBuf[16]; uint8_t vN = 0, vI = 0; uint32_t vAt = 0;
 void voltSample() {
+ static uint8_t invalidSamples = 0;
  uint32_t s = 0;
  for (int i = 0; i < 4; i++) s += analogReadMilliVolts(PIN_VSENS);
  float mv = s / 4.0f, v;
@@ -386,14 +388,18 @@ void voltSample() {
 #endif
  vBuf[vI] = v; vI = (vI + 1) & 15; if (vN < 16) vN++;
  float a = 0; for (uint8_t i = 0; i < vN; i++) a += vBuf[i];
- supplyV = a / vN; voltOk = (supplyV >= V_MIN_VALID);
+ supplyV = a / vN;
+ voltOk = isfinite(supplyV) && supplyV >= V_MIN_VALID && supplyV <= V_MAX_VALID;
+ if (voltOk) invalidSamples = 0;
+ else if (invalidSamples < 3) invalidSamples++;
+ voltageSensorFault = (invalidSamples >= 3);
 }
 void voltTick() { uint32_t n = millis(); if (n - vAt < 40) return; vAt = n; voltSample(); }   
 
 #else
 // No voltage ADC is fitted: calculations use the configured nominal reference voltage.
-void voltSample() { supplyV = cset.vref; voltOk = false; }
-void voltTick() { supplyV = cset.vref; voltOk = false; }
+void voltSample() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
+void voltTick() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
 #endif
 
 // Automatic pump-map control is permitted only when BOTH fitted sensors are
@@ -414,7 +420,7 @@ bool pumpManualFallbackActive() {
 
 static bool pumpPwmReady = false;
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-#define PUMP_ATTACH() (pumpPwmReady = ledcAttach(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS))
+#define PUMP_ATTACH() (pumpPwmReady = ledcAttachChannel(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS, PUMP_CH))
 #define PUMP_WRITE(d) do { if (pumpPwmReady) ledcWrite(PIN_PUMP, (d)); } while (0)
 #else
 #define PUMP_ATTACH() do { double actualHz = ledcSetup(PUMP_CH, PUMP_PWM_HZ, PUMP_PWM_BITS); if (actualHz > 0.0) { ledcAttachPin(PIN_PUMP, PUMP_CH); pumpPwmReady = true; } } while (0)
@@ -441,24 +447,26 @@ float pumpCompute() {
  if (pumpMode == PM_OFF) return 0.0f;
  // Explicit manual calibration screens and the mandatory rail-prime mode retain
  // their own commanded value; normal operation follows the settings switch.
+ if (pumpMode == PM_LEAK5) {
+  // The 5-bar mechanical-gauge calibration is independent of the optional V/T sensors
+  // and must take priority over pumpCtl=false and the generic 50% fallback.
+  bool validLeakDuty = leak5BarCalibrated && isfinite(leak5BarDuty) &&
+                       leak5BarDuty >= 0.0f && leak5BarDuty <= cset.pctMax;
+  pumpBase = validLeakDuty ? leak5BarDuty : 0.0f;
+  pumpHaveTbl = validLeakDuty;
+  pumpOor = !validLeakDuty;
+  return validLeakDuty ? constrain(leak5BarDuty, 0.0f, 100.0f) : 0.0f;
+ }
  if (pumpMode == PM_MANUAL || pumpMode == PM_LEAKCAL) {
   pumpBase = pumpManualPct; pumpHaveTbl = true;
   return constrain(pumpManualPct, 0.0f, 100.0f);
  }
- // With pump control disabled, command full PWM (still subject to the device ceiling
- // and all independent shutdown interlocks below).
+ // With pump control disabled, command full PWM in ordinary work modes.
  if (!pumpCtl) { pumpBase = 100.0f; pumpHaveTbl = true; return 100.0f; }
  // Missing/uncalibrated sensors OR a missing/invalid flow map select manual PWM.
  if (pumpManualFallbackActive()) {
   pumpBase = pumpFallbackPct; pumpHaveTbl = false;
   return constrain(pumpFallbackPct, 0.0f, 100.0f);
- }
- if (pumpMode == PM_LEAK5) {
-  bool validLeakDuty = leak5BarCalibrated && (leak5BarDuty <= cset.pctMax);
-  pumpBase = leak5BarDuty;
-  pumpHaveTbl = validLeakDuty;
-  pumpOor = !validLeakDuty;
-  return validLeakDuty ? constrain(leak5BarDuty, 0.0f, 100.0f) : 0.0f;
  }
  float pct = calPumpPct(pumpMode == PM_LEAK ? 0.0f : pumpQ, pumpMode == PM_LEAK, &pumpOor, &pumpHaveTbl);
  pumpBase = pct;
@@ -474,6 +482,30 @@ static void pumpFallbackWarningTick(uint32_t now) {
  }
 }
 void pumpHardOff() { pumpPrepFullDuty = false; pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; if (pumpPwmReady) PUMP_WRITE(0); else { pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); } }
+bool injRmtRecover() {
+ // Recovery is deliberately explicit and only legal after the caller has confirmed
+ // the UI is idle. Never clear a fault while a pulse engine may still be running.
+ if (g_run || injStartPending) return false;
+ g_run = false; injStartPending = false;
+ PUMP_WRITE(0);
+ digitalWrite(PIN_RAIL, RELAY_OFF);
+ for (uint8_t i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
+ if (!injRmtStopChannels()) return false;
+ for (uint8_t i = 0; i < 4; i++) {
+  if (injRmtEnabled[i]) return false;
+  injRmtTxErrors[i] = 0;
+  injNextAt[i] = 0;
+ }
+ portENTER_CRITICAL(&injRmtMux);
+ injAppliedMask = 0; injAppliedPeriodUs = 0; injAppliedPulseUs = 0;
+ injAppliedRpm = 0; injAppliedPulse = 0;
+ injRmtReconfiguring = false;
+ portEXIT_CRITICAL(&injRmtMux);
+ injRmtFault = false;
+ g_loopWatchdogTrip = false;
+ return true;
+}
+
 void pumpTick();
 void pumpPrime() {   
  pumpPrimeUntil = millis() + PUMP_PRIME_MS + 200;
@@ -504,14 +536,16 @@ void pumpTick() {
  
  if (tempOk && tempC >= cset.tmax) alarmOverLatch = true;
  else if (alarmOverLatch && tempOk && tempC < cset.tmax - 3.0f) alarmOverLatch = false;   
- bool dh = (pumpMode != PM_OFF && pumpCur > 1.0f && !injOn && now > pumpPrimeUntil);
+ bool dh = (pumpMode != PM_OFF && pumpCur > 1.0f && !injOn && (int32_t)(now - pumpPrimeUntil) > 0);
  if (!dh) deadStart = 0;
  else if (!deadStart) deadStart = now;
  else {
   
-  uint32_t hardLimitSec = (pumpMode == PM_LEAK || pumpMode == PM_LEAK5 || pumpMode == PM_LEAKCAL) ? 60UL : 30UL;
+  bool leakMode = (pumpMode == PM_LEAK || pumpMode == PM_LEAK5 || pumpMode == PM_LEAKCAL);
+  uint32_t hardLimitSec = calZeroStepDeadhead ? (CAL_SETTLE_MS / 1000UL + 30UL) : (leakMode ? 60UL : 30UL);
+  uint32_t minimumSec = calZeroStepDeadhead ? (CAL_SETTLE_MS / 1000UL + 30UL) : (leakMode ? 30UL : 1UL);
   uint32_t configuredSec = cset.deadheadSec;
-  uint32_t effectiveLimitSec = (configuredSec < hardLimitSec) ? configuredSec : hardLimitSec;
+  uint32_t effectiveLimitSec = constrain(configuredSec, minimumSec, hardLimitSec);
   if (now - deadStart >= effectiveLimitSec * 1000UL) deadTripped = true;
  }
  if (pumpMode == PM_OFF) { deadTripped = false; deadStart = 0; }
@@ -521,11 +555,14 @@ void pumpTick() {
  if (pumpCtl && pumpMode != PM_OFF && (!tempOk || !voltOk || !pumpSensorCalibrationReady())) a |= AL_SENSOR; 
  if (deadTripped) a |= AL_DEAD;
  if (supplyV < 9.0f || voltageLowLatch) a |= AL_LOWV;
+ if (voltageSensorFault) a |= AL_SENSOR;
  if (pumpMode != PM_OFF && pumpOor) a |= AL_OOR;
  if (pumpMode != PM_OFF && pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL && pumpCtl && !pumpHaveTbl) a |= AL_NOCAL;
  if (phoneLostFlag) a |= AL_PHONE;
  alarmFlags = a;
- if (alarmOverLatch || deadTripped || voltageLowLatch || ntcFaultShutdown) { target = 0.0f; pumpCur = 0.0f; }
+ if (alarmOverLatch || deadTripped || voltageLowLatch || ntcFaultShutdown || voltageSensorFault) {
+  target = 0.0f; pumpCur = 0.0f;
+ }
  else if (pumpPrepFullDuty) { target = 100.0f; pumpCur = 100.0f; } // no ramp during the specified rail-prime window
  if (target > 0.5f && pumpCur < 0.5f) pumpCur = min(cset.pctMinStart, target);   
  if (target > pumpCur) { pumpCur += PUMP_RAMP_UP * dt; if (pumpCur > target) pumpCur = target; }
@@ -549,7 +586,9 @@ bool alarmAckOver() { return !alarmOverLatch; }
 bool startBlocked() {
  if (!injRmtCoreReady || injRmtFault) { beep(600, 300); return true; }
  if (!pumpPwmReady) { beep(600, 300); return true; }
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown) { beep(600, 300); return true; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || voltageSensorFault) {
+  beep(600, 300); return true;
+ }
  if (!calSettingsValid) { Serial.println("START BLOCKED: invalid pump safety settings"); beep(600, 300); return true; }
  // Missing sensors/calibration map are handled by the warned 50% manual fallback.
  return false;

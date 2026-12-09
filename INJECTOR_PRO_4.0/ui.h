@@ -25,10 +25,9 @@ static uint8_t beepHead = 0, beepTail = 0;
 static bool beepActive = false;
 static uint32_t beepStartedAt = 0;
 static uint16_t beepDurationMs = 0;
-static const uint8_t BUZ_CH = 1; 
 void beepInit() {
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
- ledcAttach(PIN_BUZ, 2000, 8);
+ ledcAttachChannel(PIN_BUZ, 2000, 8, BUZ_CH);
  ledcWriteTone(PIN_BUZ, 0);
 #else
  ledcSetup(BUZ_CH, 2000, 8);
@@ -250,29 +249,6 @@ void drawCardIcon(uint8_t act, int f) {
   } break;
  }
 }
-void drawMiniIcon(int8_t kind, int f) {
- if (kind == 0) drawGear(32, 8, 3, 6, f * 15);
- else if (kind == 5) {
-  for (int i = 0; i < 4; i++) {
-   int h = 2 + (f + i * 3) % 12;
-   display.fillRect(25 + i * 4, 14 - h, 3, h, WHITE);
-  }
- }
-}
-uint8_t drawListFrame(const FaImg &title, uint8_t n, uint8_t sel, int8_t icon) {
- display.clearDisplay();
- drawFa(title, 124, 0);
- display.drawFastHLine(0, 15, 128, WHITE);
- uint8_t pages = (n + 2) / 3, page = sel / 3;
- if (pages > 1) {
-  drawNum(2, 0, page + 1);
-  drawSmall(10, 0, "/");
-  drawNum(17, 0, pages);
- }
- if (icon >= 0) drawMiniIcon(icon, (int)(animF % 100000));
- return page * 3;
-}
-void rowBg(uint8_t row, bool sel) { if (sel) display.fillRect(3, 16 * (row + 1), 125, 16, WHITE); }
 static uint8_t bufOld[1024], bufNew[1024];
 static bool flipAnimActive = false;
 static int8_t flipAnimDir = 1;
@@ -405,9 +381,7 @@ static uint32_t resSampleSumMv = 0;
 const FaImg *mainItems[ACT_COUNT] = {
  &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_FULL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_COIL, &FA_M_SETTINGS
 };
-const uint8_t cardNum[ACT_COUNT] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, TST_LEAK, TST_FULL, -1, -1, -1, -1 };
-const FaImg *setItems[6] = { &FA_S_CYL, &FA_S_TIME, &UM_C_TITLE, &NB_PUMPCTL, &NB_FACTORY, &FA_S_BACK };
 const FaImg *rsText[4]   = { &FA_R_OK, &FA_R_BAD, &FA_R_OPEN, &FA_R_SHORT };
 void gotoScreen(uint8_t s, int8_t dir) { screen = s; flipDir = dir; dirty = true; }
 void moveCard(uint8_t &idx, uint8_t n, int d) {
@@ -476,7 +450,7 @@ bool washDrainStart(uint8_t owner, bool result) {
  if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
      washDrainActive || testPrepActive || resBusy ||
      !injRmtCoreReady || injRmtFault ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) return false;
  uint8_t safeMask = 0;
  uint8_t requested = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask & 0x0F); // rail bleed uses every resistance-approved injector, including after a single-injector test
  for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
@@ -484,7 +458,7 @@ bool washDrainStart(uint8_t owner, bool result) {
   if ((requested & bit) && resStatus[i] == RS_OK && resTenths[i] >= 90 && resTenths[i] <= 170) safeMask |= bit;
  }
  if (!safeMask || !injRmtCoreReady || injRmtFault ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) return false;
  pumpHardOff(); pumpMode = PM_OFF; pumpOfsLock = false;
  injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
  g_mask = safeMask; injOn = true; injStart();
@@ -494,6 +468,7 @@ bool washDrainStart(uint8_t owner, bool result) {
 }
 void washDrainFinish(bool ok) {
  washDrainActive = false; washDrainTimingStarted = false; washDrainDrawAt = 0;
+ bleCycleRemoteOwned = false;
  pumpHardOff(); injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
  doneOk = ok;
  if (washDrainOwner == PREP_OWNER_UMAX) { bleSendf("UM_END,%u", ok ? 1 : 0); umNeedsDrain = false; }
@@ -506,7 +481,7 @@ void drawWashMotion(bool drain);
 void washDrainTick(bool back) {
  if (!washDrainActive) return;
  if (back || bleStopPending || !injRmtCoreReady || injRmtFault || !injOn ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) {
   washDrainFinish(false); return;
  }
  if (!washDrainTimingStarted) {
@@ -520,7 +495,7 @@ bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
  if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
      testPrepActive || washDrainActive || resBusy ||
      !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) return false;
  uint8_t runMask = (uint8_t)(g_mask & injEnMask & 0x0F);
  mask &= (uint8_t)(injEnMask & 0x0F);
  if (!mask || !runMask) return false;
@@ -538,7 +513,7 @@ bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
 
 static bool heldRepeat(Btn &b, uint32_t &tNext) {
  if (btnPressed(b)) { tNext = millis() + 450; return true; }
- if (b.state && millis() > tNext) { tNext = millis() + 120; return true; }
+ if (b.state && (int32_t)(millis() - tNext) > 0) { tNext = millis() + 120; return true; }
  return false;
 }
 
@@ -688,9 +663,9 @@ static void drawCoilProgress() {
 }
 static bool coilPulseTick() {
  if (!coilPulseActive) return true;
- bool back = btnPressed(btnBack) || blePressBack; blePressBack = false;
+ bool back = btnPressed(btnBack) || blePressBack.exchange(false, std::memory_order_acq_rel);
  if (coilCancelRequested || bleStopPending || back || injRmtFault || (!g_run && !injStartPending) || !injOn ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) {
   coilPulseAborted = true; coilPulseActive = false;
   injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
   return true;
@@ -753,7 +728,7 @@ static void coilResistanceComplete(bool ok) {
 }
 void coilHealthRun() {
  const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || !injRmtCoreReady || injRmtFault || coilTaskActive || resBusy) { beep(600, 300); return; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault || !injRmtCoreReady || injRmtFault || coilTaskActive || resBusy) { beep(600, 300); return; }
  resFromWash = false; coilCancelRequested = false;
  coilTaskStage = 0; coilTaskActive = true; coilTaskMask = configuredMask;
  screen = SCR_COIL; flipDir = 0; dirty = true;
@@ -762,7 +737,7 @@ void coilHealthRun() {
 void coilHealthTick() {
  if (!coilTaskActive) return;
  if (coilCancelRequested || bleStopPending || injRmtFault || alarmOverLatch ||
-     voltageLowLatch || ntcFaultShutdown || deadTripped) {
+     voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) {
   if (resBusy && resCurrentOwner() == RES_OWNER_COIL) { resAbort = true; return; }
   coilTaskFail();
   return;
@@ -780,13 +755,12 @@ void coilHealthTick() {
  }
 }
 
-void launchTest() {
+bool launchTest() {
  washStopBeepActive = false;
  pumpFallbackPct = PUMP_DEF_WORK; 
- if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return; }
- if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return; }
- if (curTest == TST_LEAK && pumpCtl && pumpAutoCalibrationReady() &&
-     (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return; }
+ if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return false; }
+ if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return false; }
+ if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return false; }
  if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
  else if (curTest == TST_LEAK)   testTotal = LEAK_TOTAL_MS;
  else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
@@ -795,7 +769,7 @@ void launchTest() {
  else                            testTotal = (uint32_t)cfg.timeSec * 1000UL;
  g_mask = (curTest == TST_SINGLE) ? sg.mask : (uint8_t)((1 << cfg.cyl) - 1);
  g_mask = (uint8_t)(g_mask & injEnMask);   
- if (g_mask == 0) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
+ if (g_mask == 0) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return false; }
  injOn = false;
  beep(1800, 80);
  pumpOfs = 0; pumpOfsLock = true;
@@ -810,7 +784,7 @@ void launchTest() {
  bool needsPurge = (curTest == TST_CLEAN || curTest == TST_LEAK);
  if (needsPurge) {
   uint8_t purgeMask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
-  if (!testPrepStart(purgeMask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return; }
+  if (!testPrepStart(purgeMask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return false; }
   testStart = 0;
  } else {
   pumpMode = (curTest == TST_ULTRA) ? (uint8_t)PM_OFF : returnMode;
@@ -819,24 +793,28 @@ void launchTest() {
  }
  lastSig = 0xFFFFFFFF;
  screen = SCR_RUN; flipDir = 0; dirty = true;
+ return true;
 }
-void beginTest() {
+bool beginTest(bool remote = false) {
+ bleCycleRemoteOwned = remote;
  
  if (curTest == TST_LEAK) {
   uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
-  if ((pumpCtl && pumpAutoCalibrationReady() && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) ||
+  if ((curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) ||
        !resMeasured || !(injEnMask & expected)) {
-   beep(600, 400); resFromWash = false; gotoScreen(SCR_MAIN, -1); return;
+   beep(600, 400); resFromWash = false; bleCycleRemoteOwned = false; gotoScreen(SCR_MAIN, -1); return false;
   }
   resFromWash = false;
-  launchTest();
-  return;
+  bool accepted = launchTest();
+  if (!accepted) bleCycleRemoteOwned = false;
+  return accepted;
  }
  
  resFromWash = false;
  if (!resStart((uint8_t)((1U << cfg.cyl) - 1U), RES_OWNER_TEST)) {
-  gotoScreen(SCR_MAIN, -1);
+  bleCycleRemoteOwned = false; gotoScreen(SCR_MAIN, -1); return false;
  }
+ return true;
 }
 void pauseRun(uint32_t el) {
  testNeedsDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f;
@@ -873,6 +851,7 @@ void finishTest(bool ok, uint32_t elMs) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
  }
  testNeedsDrain = false;
+ bleCycleRemoteOwned = false;
  doneOk = ok;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
@@ -887,10 +866,6 @@ void drawMain() {
   drawFaCenter(UM_TITLE, 48);
  } else if (mainIdx == ACT_ULTRA) {
   drawSmall(28, 53, "ULTRASONIC");
- } else if (cardNum[mainIdx]) {
-  int xr = 64 + (t.w + 8) / 2 - 1;
-  drawFa(t, xr, 48);
-  drawNum(xr - t.w - 6, 48, cardNum[mainIdx]);
  } else drawFaCenter(t, 48);
  int x0 = 64 - (ACT_COUNT - 1) * 4;
  for (uint8_t i = 0; i < ACT_COUNT; i++) {
@@ -1227,6 +1202,7 @@ static void calTryRecord() {
  if (rc != RC_OK) { calMsgRc = rc; calMsgAt = now; beep(rc == RC_SETTLE ? 1000 : 600, 120); dirty = true; }
 }
 void calRunLoop(int d, bool okBtn, bool back) {
+ if (calCheckpointPending) { if (back || bleStopPending) calSessStop(); dirty = true; return; }
  static uint32_t cu = 0, cd = 0, bothT = 0, backT = 0, okT = 0;
  static bool okLong = false;
  static bool repDone = false;
@@ -1420,7 +1396,9 @@ void umProfile(uint8_t ph, uint32_t el, uint32_t &rpm, uint32_t &pulse) {
 }
 void umaxEnd(bool ok);
 void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
- umPhase = ph; umDur = dur; g_mask = mask & injEnMask;
+ mask &= (uint8_t)(injEnMask & ((1U << cfg.cyl) - 1U));
+ if (!mask) { umaxEnd(false); return; }
+ umPhase = ph; umDur = dur; g_mask = mask;
  injOn = false;
  if (ph == UP_FLOW1 || ph == UP_FLOW2 || ph == UP_FLOW3) { beep(1200, 180); beep(1200, 180); }
  umPump(true);
@@ -1435,7 +1413,7 @@ void umaxEnd(bool ok) {
  injOn = false;
  stopAll();
  umPumpOn = false;
- if (!needDrain) umNeedsDrain = false;
+ if (!needDrain) { umNeedsDrain = false; bleCycleRemoteOwned = false; }
  umPhase = UP_OFF;
  if (needDrain && washDrainStart(PREP_OWNER_UMAX, ok)) {
   screen = SCR_UMAX; flipDir = 0; dirty = true; return;
@@ -1502,7 +1480,9 @@ void umGoto(uint8_t ph) {
   case UP_DELAY: umPump(false); umDur = 1000U; umStart = millis(); break;
   case UP_LEAK: {
    umDur = UM_LEAK_MS;
-   if (!testPrepStart(umMask, PM_LEAK5, PREP_OWNER_UMAX)) { umaxEnd(false); return; }
+   g_mask = (uint8_t)(umMask & injEnMask);
+   if (!g_mask || !leak5BarCalibrated || leak5BarDuty > cset.pctMax) { umaxEnd(false); return; }
+   if (!testPrepStart(g_mask, PM_LEAK5, PREP_OWNER_UMAX)) { umaxEnd(false); return; }
    umPumpOn = true;
    break;
   }
@@ -1555,19 +1535,21 @@ void umTimedTick() {
  g_rpm = rpm; g_pulseUs = pulse;
  if (!injOn) { injOn = true; injStart(); }
 }
-void umaxBegin() {
- if (startBlocked() || resBusy) return;
+bool umaxBegin(bool remote = false) {
+ bleCycleRemoteOwned = remote;
+ if (startBlocked() || resBusy) { bleCycleRemoteOwned = false; return false; }
  washStopBeepActive = false;
  umNeedsDrain = false;
  umResPending = false;
- if (pumpCtl && pumpAutoCalibrationReady() && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); return; }
+ if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); bleCycleRemoteOwned = false; return false; }
  if (ENABLE_BLE && !bleConnected) {
   display.clearDisplay();
   drawFaCenter(UM_M_CONN, 24);
   displayFlushMeasured();
   beep(600, 200);
   dirty = true;
-  return;
+  bleCycleRemoteOwned = false;
+  return false;
  }
  beep(1800, 80);
  pumpFallbackPct = PUMP_DEF_WORK; 
@@ -1579,6 +1561,7 @@ void umaxBegin() {
  screen = SCR_UMAX; flipDir = 1; dirty = true;
  bleSendf("UM_START,%u,%u,%lu,%lu", cfg.cyl, UM_FLOW_RPM, (unsigned long)UM_FLOW_PULSE_US, (unsigned long)(UM_FLOW_MS / 1000));
  umGoto(UP_R1);
+ return (screen == SCR_UMAX && umPhase == UP_R1);
 }
 static void umaxResistanceComplete(bool ok) {
  if (!umResPending) return;
@@ -1588,10 +1571,10 @@ static void umaxResistanceComplete(bool ok) {
  umPumpOn = false;
  if (!ok) { umaxEnd(false); return; }
  sendRes(ph == UP_R1 ? 1 : ph == UP_R2 ? 2 : 3, m);
- if (ph == UP_R1) {
-  umMask &= injEnMask;
-  if (umMask == 0) { umaxEnd(false); return; }
- }
+ bool checkingDirtySubset = (ph == UP_R3 && umDirty != 0);
+ umMask &= injEnMask;
+ umDirty &= injEnMask;
+ if (!umMask || (checkingDirtySubset && !umDirty)) { umaxEnd(false); return; }
  umGoto(ph == UP_R1 ? UP_DELAY : ph == UP_R2 ? UP_WASH_B : UP_VALVE3);
 }
 void umaxLoop(bool back, bool ok) {
@@ -1802,7 +1785,7 @@ void drawLeakCal() {
  drawSmall(4, 58, "OK SAVE / BACK EXIT");
 }
 void leakCalBegin() {
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { beep(600, 300); return; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) { beep(600, 300); return; }
  stopAll();
  injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
  pumpManualPct = leak5BarCalibrated ? leak5BarDuty : max(15.0f, cset.pctMinStart);
@@ -1818,13 +1801,13 @@ void leakCalCancel() {
 void leakCalLoop(int d, bool okBtn, bool back) {
  static uint32_t upAt = 0, downAt = 0;
  if (back) { beep(1500, 20); leakCalCancel(); return; }
- if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) { leakCalCancel(); beep(600, 300); return; }
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) { leakCalCancel(); beep(600, 300); return; }
  float next = pumpManualPct + (float)d * PCT_FINE;
  if (heldRepeat(btnPUp, upAt)) next += PCT_COARSE;
  if (heldRepeat(btnPDn, downAt)) next -= PCT_COARSE;
  next = roundf(next * 2.0f) / 2.0f;
  next = constrain(next, 0.0f, min(100.0f, cset.pctMax));
- if (next != pumpManualPct) { pumpManualPct = next; dirty = true; }
+ if (next != pumpManualPct) { pumpManualPct = next; deadStart = 0; dirty = true; }
  if (okBtn) {
   if (!saveLeak5BarCalibration(pumpManualPct)) {
    beep(600, 350);

@@ -43,7 +43,7 @@ need("RES_SESSION_TIMEOUT_MS" in res_tick and "RES_CHANNEL_TIMEOUT_MS" in res_ti
      "Resistance engine must retain bounded session and per-channel timeouts.")
 
 # Leak test is deliberately not allowed to run a new resistance measurement.
-begin_test = ui.split("void beginTest()", 1)[1].split("void pauseRun(", 1)[0]
+begin_test = ui.split("bool beginTest(bool remote = false)", 1)[1].split("void pauseRun(", 1)[0]
 leak_branch = begin_test.split("if (!resStart(", 1)[0]
 need("curTest == TST_LEAK" in leak_branch and "resStart(" not in leak_branch,
      "Leak-test entry must use previous resistance approval, not resStart().")
@@ -122,14 +122,14 @@ need("digitalWrite(INJ_PINS[k], LOW)" in pump,
      "RMT failure path must drive injector outputs LOW.")
 
 # Board-specific pin and leak-test contract.
-need("#define ENABLE_VOLTAGE_SENSOR 0" in config and
+need("#define ENABLE_VOLTAGE_SENSOR 1" in config and
      "#define ENABLE_LIQUID_TEMP_SENSOR 0" in config and "#define CAL_STRICT 1" in config,
-     "Optional sensor modules must remain disabled for this hardware revision and strict calibration must retain its 30-second settle requirement.")
+     "Rev4 must enable the fitted voltage divider, keep the unfitted NTC disabled, and retain the 30-second settle requirement.")
 need("!ENABLE_VOLTAGE_SENSOR && !ENABLE_LIQUID_TEMP_SENSOR" in cal and
      "return (CAL_STRICT ||" in cal and "CAL_SETTLE_MS" in cal,
      "Calibration must retain the required 30-second settling period when optional sensors are disabled.")
-need("No voltage ADC is fitted" in pump and "No temperature protection is available" in pump,
-     "Sensor-free firmware must disclose nominal reference mode and the missing thermal cutoff.")
+need("No temperature protection is available" in pump and "V_MAX_VALID" in pump + config,
+     "Firmware must disclose the missing thermal cutoff and enforce a bounded voltage-sensor range.")
 need("LEAK_PUMP_ON_MS = 30000" in config and "LEAK_PUMP_OFF_MS = 60000" in config and
      "LEAK_TOTAL_MS = LEAK_PUMP_ON_MS + LEAK_PUMP_OFF_MS" in config,
      "Standalone leak test must run 30 seconds pump-on, then 60 seconds pump-off.")
@@ -167,7 +167,7 @@ need("len > BLOB_PENDING_BYTES" in storage and
      "NVS pending-blob queue bounds are missing.")
 need("blobRetryAt" in storage and "now + 2000UL" in storage,
      "Failed NVS blob writes must use delayed retry, not retry every loop.")
-need('if (!calPrefs.begin("injcal3", true)) {' in storage and
+need('if (!calPrefs.begin("injcal3", false)) {' in storage and
      "blobLastReadCorrupt = true; blobSaveFault = true; return false;" in storage,
      "NVS read path must reject namespace-open failure and latch the storage fault.")
 need("bool saveCfg()" in storage and "cfgSaveFault = !ok" in storage,
@@ -225,16 +225,17 @@ need('if (!prefs.begin("inj", false))' in load_cfg and
      "isfinite(storedLeakDuty)" in load_cfg,
      "Boot must reject unavailable NVS and invalid persisted pump/leak duties.")
 auth_load = storage.split("static void authLoadOne", 1)[1].split("void authLoad()", 1)[0]
-need('if (!secPrefs.begin("injsec", true))' in auth_load and
-     "b.set = 1" in auth_load and "storedLen != 0 && !valid" in auth_load,
-     "Corrupt PIN records must fail closed, not permit first-time PIN setup.")
+need('if (!secPrefs.begin("injsec", false))' in auth_load and
+     "b.set = 1" in auth_load and "storedLen == sizeof(AuthLegacyBlob)" in auth_load and
+     "storedLen == sizeof(AuthBlob)" in auth_load,
+     "Corrupt PIN records must fail closed while allowing legacy PIN migration.")
 need("bool authStorageFault = false" in storage and
      "authStorageFault=%u" in main,
      "PIN storage faults must be visible in device diagnostics.")
 
 
 # Finalized behavior guards (stages 2-5).
-launch_test = ui.split("void launchTest()", 1)[1].split("void beginTest()", 1)[0]
+launch_test = ui.split("bool launchTest()", 1)[1].split("bool beginTest(bool remote = false)", 1)[0]
 need("curTest == TST_LEAK" in launch_test and "testTotal = LEAK_TOTAL_MS" in launch_test and
      "curTest == TST_CLEAN || curTest == TST_LEAK" in launch_test,
      "Leak test must use its dedicated 90-second cycle and only the specified wash modes may purge.")
@@ -396,8 +397,9 @@ need("pumpMode = (curTest == TST_ULTRA) ? (uint8_t)PM_OFF : returnMode;" in ui,
      "Pump mode selection must compile without enum/non-enum conditional warnings.")
 need("(unsigned)alarmFlags, (unsigned)fl, (unsigned)screen" in ble,
      "BLE status bitfields must be passed with unsigned types matching the wire format.")
-need("if (pumpCtl && pumpMode != PM_OFF && (!tempOk || !voltOk || !pumpSensorCalibrationReady())) a |= AL_SENSOR;" in pump,
-     "Missing sensor alarm must only be asserted for active pump-control fallback.")
+need("if (pumpCtl && pumpMode != PM_OFF && (!tempOk || !voltOk || !pumpSensorCalibrationReady())) a |= AL_SENSOR;" in pump and
+     "if (voltageSensorFault) a |= AL_SENSOR;" in pump,
+     "Missing sensor alarm and invalid-voltage ADC fault must be reported.")
 alarm_beep = ui.split("void alarmBeepTick()", 1)[1].split("// ---- رمز جفت‌سازی", 1)[0]
 need("soundFlags = alarmFlags & (AL_OVER | AL_DEAD | AL_LOWV)" in alarm_beep and
      "!(pumpCtl && pumpMode != PM_OFF)" in alarm_beep,
@@ -410,3 +412,37 @@ need("sensorCal = {cset.vk, 0.0f, false, false, {0, 0}}" in factory_sensor_reset
 
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")
+
+# Rev4.1 reliability hardening: persistent PIN security, atomic BLE inputs,
+# durable calibration checkpoints, and fail-closed voltage sensing.
+need("#include <mbedtls/md.h>" in storage and "AUTH_PBKDF2_ITERATIONS = 20000UL" in storage and
+     "mbedtls_md_hmac(md" in storage and "pinHashLegacy" in storage,
+     "PIN storage must use PBKDF2-HMAC-SHA256 and migrate valid legacy credentials.")
+need("AUTH_THROTTLE_MAGIC" in storage and "authSaveThrottle(pinFails, lock)" in storage and
+     "authLoadThrottle();" in storage and "pinPersistentLocked" in storage,
+     "Failed PIN attempts and the lockout state must survive a reboot.")
+need("std::atomic_bool blePressOK" in config and "std::atomic_bool blePressBack" in config and
+     "blePressOK.exchange(false" in main and "blePressBack.exchange(false" in ui,
+     "BLE UI key edges must be consumed atomically.")
+need("calCheckpointWindow" in config and "blobHasPendingKey(\"pts\")" in cal and
+     "blobHasPendingKey(\"cur\")" in cal and "calCheckpointTick();" in main and
+     "calSavePts()" in cal and "calSaveCur()" in cal,
+     "Each calibration point must be checkpointed before the next calibration step.")
+need("voltageSensorFault" in pump and "supplyV <= V_MAX_VALID" in pump and
+     "voltageSensorFault" in main and "voltageSensorFault" in ui,
+     "An invalid fitted voltage sensor must trip a fail-closed pump stop.")
+need("PIN_VSENS = 36" in config and "VSENS_K" in config and "100.0f + 10.0f" in config,
+     "Voltage divider pin and scale must match the Rev4 100k/10k ADC network.")
+need("Adafruit_SSD1306 display(128, 64, &Wire, -1, 400000UL, 400000UL)" in config,
+     "SSD1306 I2C must use a supported 400 kHz clock.")
+need("#define CAL_DEBUG 0" in config and "#define INJ_MEM_DEBUG 0" in config,
+     "Release defaults must disable serial diagnostic flood.")
+need("ENABLE_PRESSURE_SENSOR" not in config + pump + cal + storage + main + ui + ble and
+     "PIN_PRESSURE" not in config + pump + cal + storage + main + ui + ble,
+     "No pressure transducer or pressure ADC pin may be introduced in this revision.")
+
+# Dead-code cleanup: these helpers/constants were proven to have no call sites
+# or represented an always-zero UI branch in the audited source.
+need("drawListFrame" not in ui and "rowBg(" not in ui and "setItems[" not in ui and
+     "drawMiniIcon" not in ui and "cardNum[" not in ui and "V_ASSUMED" not in config,
+     "Verified unused UI helpers, always-zero card-number path and assumed-voltage constant must stay removed.")

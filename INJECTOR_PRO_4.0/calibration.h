@@ -110,7 +110,9 @@ float calLookup(float q, bool *oor) {
  if (q <= tblQ0) { *oor = (q < tblQ0 - tol); return tblPct[0]; }
  if (q >= tblQ1) { *oor = (q > tblQ1 + tol); return tblPct[TBL_N - 1]; }
  float pos = (q - tblQ0) / (tblQ1 - tblQ0) * (float)(TBL_N - 1);
- uint16_t i = (uint16_t)pos; float f = pos - i;
+ uint16_t i = (uint16_t)pos;
+ if (i >= TBL_N - 1) return tblPct[TBL_N - 1];
+ float f = pos - i;
  return tblPct[i] + (tblPct[i + 1] - tblPct[i]) * f;
 }
 
@@ -235,6 +237,9 @@ struct CalSess {
 } cs = {CM_OFF, 0, 0.0f, 0, 0, 0, 12.0f, 0, false, false, 0, 0, 0, 0, 0.0f, {1, 1, 1}, 0};
 uint32_t phoneHbAt = 0;
 bool calSessActive() { return cs.mode != CM_OFF; }
+static bool calCheckpointPending = false;
+static bool calCheckpointPtsQueued = false, calCheckpointCurQueued = false;
+static uint8_t calCheckpointNextIndex = 0xFF;
 static bool calResPending = false;
 static uint8_t calPendingMode = CM_OFF, calPendingIdx = 0, calPendingGv = 0, calPendingGt = 0, calPendingSrc = 0;
 static uint8_t calPendingReturnScreen = SCR_MAIN;
@@ -277,22 +282,28 @@ static float calInitialPct() {
 bool calGoto(uint8_t idx) {
  if (cs.mode == CM_OFF || idx >= calLimit()) return false;
  cs.idx = idx;
+ const CalStepDef &s = calSteps[calMapped()];
  cs.pct = constrain(calInitialPct(), 0.0f, min(100.0f, cset.pctMax));
  calApplyStep();
  pumpMode = PM_MANUAL; pumpManualPct = cs.pct; pumpOfs = 0; pumpOfsLock = true; pumpPrime();
+ calZeroStepDeadhead = (s.rpm == 0 && s.pulse == 0); deadStart = 0;
  cs.stepT0 = cs.moveT = millis(); cs.lastDir = 1; cs.v0 = supplyV; cs.paused = false; cs.dirAsk = false; phoneLostFlag = false;
  if (cs.mode == CM_MAIN) calCur = idx;
  dirty = true; lastSig = 0xFFFFFFFF;
  return true;
 }
 void calSessStop() {
+ calCheckpointPending = false; calCheckpointPtsQueued = false;
+ calCheckpointCurQueued = false; calCheckpointNextIndex = 0xFF;
+ calCheckpointWindow = false;
  if (calResPending) {
   calResPending = false;
   resCancel(RES_OWNER_CAL);
   screen = calPendingReturnScreen;
   calStage = 0;
  }
- injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false;
+ injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false; deadStart = 0;
+ calZeroStepDeadhead = false; bleCycleRemoteOwned = false;
  cs.mode = CM_OFF; cs.paused = false; phoneLostFlag = false; calStage = 0; dirty = true;
  flipDir = -1;
 }
@@ -368,7 +379,7 @@ void calAdjust(float d, uint8_t src) {
  np = roundf(np * 2.0f) / 2.0f;                       
  if (np == cs.pct) { beep(800, 20); return; }
  cs.lastDir = (np > cs.pct) ? 1 : -1; cs.pct = np; pumpManualPct = np;
- cs.moveT = millis(); cs.dirAsk = false; cs.src = src;
+ cs.moveT = millis(); deadStart = 0; cs.dirAsk = false; cs.src = src;
  if (src == 1) phoneHbAt = millis();
  dirty = true;
 }
@@ -412,19 +423,31 @@ uint8_t calRecord(bool force) {
  uint8_t v10 = (uint8_t)constrain((int)lroundf(supplyV * 10.0f), 1, 255);
  if (cs.mode == CM_MAIN) {
   uint8_t i = cs.idx;
+  // Keep the previous point intact if the replacement cannot be inserted.
+  static CalPt calRecordBackup[CAL_MAXPTS];
+  uint8_t oldCount = calN;
+  memcpy(calRecordBackup, calPts, sizeof(CalPt) * oldCount);
   calRemoveStepPoint(i);
-  if (!calAddPoint(q, cs.pct, v10, i, (uint8_t)__builtin_popcount(calEffMask(s)))) return RC_FULL;
-  calSetDone(i, true); calRebuildTable(); calSavePts();
+  if (!calAddPoint(q, cs.pct, v10, i, (uint8_t)__builtin_popcount(calEffMask(s)))) {
+   memcpy(calPts, calRecordBackup, sizeof(CalPt) * oldCount);
+   calN = oldCount;
+   calRebuildTable();
+   return RC_FULL;
+  }
+  calSetDone(i, true); calRebuildTable();
 #if CAL_DEBUG
   { char b[80]; snprintf(b, sizeof(b), "[CAL] SAVED step %u -> q=%.1f pct=%.1f (points=%u)", (unsigned)i, q, cs.pct, (unsigned)calN); calSerialDebug(b); }
 #endif
   pumpLastDuty = cs.pct; pumpSaveLast();
   bleSendf("CALSAVED,%u,%u,%u,%u", (unsigned)i, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f), (unsigned)v10);
-  cs.savedAt = millis();
-  uint8_t nx = i + 1;
-  calCur = (nx < calNSteps) ? nx : i; calSaveCur();
-  beep(2000, 60);
-  if (nx < calNSteps) calGoto(nx); else { calDoneAt = millis(); calSessStop(); }
+  uint8_t nx = i + 1; calCur = (nx < calNSteps) ? nx : i;
+  calCheckpointPtsQueued = calSavePts();
+  calCheckpointCurQueued = calSaveCur();
+  calCheckpointNextIndex = (nx < calNSteps) ? nx : 0xFF;
+  injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+  // Keep the session paused until both snapshots have actually reached flash.
+  calCheckpointPending = true; calCheckpointWindow = true;
+  cs.savedAt = 0; beep(2000, 60);
  } else {
   bool oor; float base = calLookup(q, &oor);
   if (base < 0.5f) return RC_NOTBL;
@@ -438,6 +461,20 @@ uint8_t calRecord(bool force) {
   } else calGoto(cs.gn);
  }
  return RC_OK;
+}
+
+void calCheckpointTick() {
+ if (!calCheckpointPending) return;
+ if (!calCheckpointPtsQueued) calCheckpointPtsQueued = calSavePts();
+ if (!calCheckpointCurQueued) calCheckpointCurQueued = calSaveCur();
+ if (!calCheckpointPtsQueued || !calCheckpointCurQueued) return;
+ if (blobHasPendingKey("pts") || blobHasPendingKey("cur")) return;
+ uint8_t next = calCheckpointNextIndex;
+ calCheckpointPending = false; calCheckpointPtsQueued = false;
+ calCheckpointCurQueued = false; calCheckpointNextIndex = 0xFF;
+ calCheckpointWindow = false; cs.savedAt = millis();
+ if (next != 0xFF) calGoto(next);
+ else { calDoneAt = millis(); calSessStop(); }
 }
 
 void calSafetyTick(bool linkBle) {
