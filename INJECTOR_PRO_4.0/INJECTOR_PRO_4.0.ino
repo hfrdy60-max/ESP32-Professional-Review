@@ -71,7 +71,7 @@ static void memoryDiagTick() {
   lastAt = now;
   if (Serial.availableForWrite() < 160) return; 
   UBaseType_t stackWords = uxTaskGetStackHighWaterMark(NULL);
-  Serial.printf("[MEM] free=%u min=%u largest=%u stack_hw=%u loop_max_us=%lu oled_last_us=%lu oled_max_us=%lu txDropped=%u reset=%d cfgSaveFault=%u blobSaveFault=%u authStorageFault=%u\\n",
+  Serial.printf("[MEM] free=%u min=%u largest=%u stack_hw=%u loop_max_us=%lu oled_last_us=%lu oled_max_us=%lu txDropped=%u reset=%d cfgSaveFault=%u blobSaveFault=%u authStorageFault=%u\n",
    (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
@@ -115,7 +115,7 @@ void setup() {
  Wire.setClock(400000);
  Wire.setTimeOut(20);
  displayReady = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
- if (!displayReady) Serial.println("FATAL: OLED not found; outputs locked OFF, BLE/serial diagnostics remain available.");
+ if (!displayReady) Serial.println("OLED not found; outputs locked OFF. BLE diagnostics and STOP remain available; actuator commands are rejected.");
  if (displayReady) display.cp437(true);
  
  loadCfg();
@@ -154,13 +154,13 @@ void loop() {
  if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();  
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   
  serialPoll();
- if (displayReady) bleProcess(); 
+ bleProcess();
  if (!displayReady) {
-  pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop();
-  
+  pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop(); injOn = false;
   if (resBusy) { resAbort = true; resTick(); }
-  bleTxService(); delay(10); return;
+  bleTick(); feedLoopWDT(); delay(10); return;
  }
+
  calSafetyTick(ENABLE_BLE && bleConnected);
  lkTick();
  alarmBeepTick();
@@ -170,15 +170,27 @@ void loop() {
  bool nextStep = btnPressed(btnNext);
  bool prevStep = btnPressed(btnPrev);
  int d = (nextStep ? 1 : 0) - (prevStep ? 1 : 0);
- bool okBtn = btnPressed(btnOk) || blePressOK;
+ bool bleOkPress = blePressOK;
+ bool okBtn = btnPressed(btnOk) || bleOkPress;
  bool ok = okBtn;
  bool back     = btnPressed(btnBack) || blePressBack;
  blePressOK = false; blePressBack = false;
  if (ok || back || d) authTouch(0);
  static uint32_t lastDraw = 0, lastAnim = 0;
  switch (screen) {
-  case SCR_MAIN:
-   if (d) moveCard(mainIdx, ACT_COUNT, d);
+  case SCR_MAIN: {
+   static uint32_t rmtFaultHoldAt = 0;
+  static bool rmtFaultRecoveryDone = false;
+  if (injRmtFault && btnBack.state && !rmtFaultRecoveryDone) {
+   if (!rmtFaultHoldAt) rmtFaultHoldAt = millis();
+   else if ((uint32_t)(millis() - rmtFaultHoldAt) >= 2000U) {
+    bool safeIdle = !g_run && !injStartPending && !injOn && !resBusy && !washDrainActive && !testPrepActive && pumpMode == PM_OFF;
+    bool recovered = safeIdle && injRmtRecover();
+    rmtFaultRecoveryDone = true; rmtFaultHoldAt = 0;
+    beep(recovered ? 2200 : 600, recovered ? 100 : 350); dirty = true;
+   }
+  } else if (!btnBack.state) { rmtFaultHoldAt = 0; rmtFaultRecoveryDone = false; }
+  if (d) moveCard(mainIdx, ACT_COUNT, d);
    if (ok) {
     beep(2200, 20);
     switch (mainIdx) {
@@ -196,14 +208,15 @@ void loop() {
     }
    }
    break;
-  case SCR_PARAM: {
+  }
+ case SCR_PARAM: {
    uint8_t id = wizSeq[wizIdx];
    static uint32_t sgHoldAt = 0, manualRepeatAt = 0;
    static bool sgHoldAdvanced = false;
    uint32_t now = millis();
    if (id == P_SG_INJ) {
     if (d) { sgSelectIdx = (uint8_t)((sgSelectIdx + cfg.cyl + d) % cfg.cyl); dirty = true; }
-    if (ok) {
+    auto toggleSelectedInjector = [&]() {
      uint8_t bit = (uint8_t)(1U << sgSelectIdx);
      if (sg.mask & bit) {
       if ((sg.mask & (uint8_t)~bit) != 0) sg.mask &= (uint8_t)~bit;
@@ -211,14 +224,20 @@ void loop() {
      } else sg.mask |= bit;
      for (uint8_t i = 0; i < cfg.cyl; i++) if (sg.mask & (1U << i)) { sg.inj = i + 1; break; }
      dirty = true;
-    }
+    };
+    // BLE OK is a discrete tap. A physical press toggles on release;
+    // holding OK for 800 ms advances without also toggling the selection.
+    if (bleOkPress) toggleSelectedInjector();
     if (btnOk.state) {
      if (!sgHoldAt) sgHoldAt = now;
      else if (!sgHoldAdvanced && now - sgHoldAt >= 800U) {
       sgHoldAdvanced = true;
       if (wizIdx + 1 < wizLen) { wizIdx++; flipDir = 1; dirty = true; }
      }
-    } else { sgHoldAt = 0; sgHoldAdvanced = false; }
+    } else {
+     if (sgHoldAt && !sgHoldAdvanced && (uint32_t)(now - sgHoldAt) < 800U) toggleSelectedInjector();
+     sgHoldAt = 0; sgHoldAdvanced = false;
+    }
     if (back) {
      beep(1500, 20);
      if (wizIdx > 0) { wizIdx--; flipDir = -1; dirty = true; }
@@ -278,18 +297,24 @@ void loop() {
    }
    break;
   case SCR_RES: {
-   
    if (resBusy) {
     if (back) resAbort = true;
     break;
    }
-   
-   bool autoGo = resFromWash;
-   if (resFromWash && (uint32_t)(millis() - resShownAt) >= 1000U) {
+   const uint8_t fullMask = (uint8_t)((1U << cfg.cyl) - 1U);
+   const bool allHealthy = (injEnMask & fullMask) == fullMask;
+   const bool autoAllowed = WASH_AUTOSTART_IF_OK && allHealthy;
+   const bool resultDelayDone = (uint32_t)(millis() - resShownAt) >= 1000U;
+   if (back) {
+    resFromWash = false; bleCycleRemoteOwned = false;
+    beep(1500, 20); gotoScreen(SCR_MAIN, -1);
+   } else if (resFromWash && resultDelayDone && (autoAllowed || ok)) {
     resFromWash = false;
-    if (injEnMask) launchTest(); else { beep(600, 350); gotoScreen(SCR_MAIN, -1); }
-   } else if (back && !resFromWash) { beep(1500, 20); gotoScreen(SCR_MAIN, -1); }
-   else if (autoGo && millis() - lastDraw >= 100) { dirty = true; lastDraw = millis(); }
+    if (injEnMask) { if (!launchTest()) bleCycleRemoteOwned = false; }
+    else { bleCycleRemoteOwned = false; beep(600, 350); gotoScreen(SCR_MAIN, -1); }
+   } else if (resFromWash && resultDelayDone && (uint32_t)(millis() - lastDraw) >= 100U) {
+    dirty = true; lastDraw = millis();
+   }
   } break;
   case SCR_RUN: {
    if (washDrainActive) { washDrainTick(false); break; }
