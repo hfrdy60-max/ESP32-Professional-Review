@@ -440,3 +440,9 @@ need("#define CAL_DEBUG 0" in config and "#define INJ_MEM_DEBUG 0" in config,
 need("ENABLE_PRESSURE_SENSOR" not in config + pump + cal + storage + main + ui + ble and
      "PIN_PRESSURE" not in config + pump + cal + storage + main + ui + ble,
      "No pressure transducer or pressure ADC pin may be introduced in this revision.")
+
+# Dead-code cleanup: these helpers/constants were proven to have no call sites
+# or represented an always-zero UI branch in the audited source.
+need("drawListFrame" not in ui and "rowBg(" not in ui and "setItems[" not in ui and
+     "drawMiniIcon" not in ui and "cardNum[" not in ui and "V_ASSUMED" not in config,
+     "Verified unused UI helpers, always-zero card-number path and assumed-voltage constant must stay removed.")
