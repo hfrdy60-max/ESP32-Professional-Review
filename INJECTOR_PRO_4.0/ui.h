@@ -483,7 +483,7 @@ bool washDrainStart(uint8_t owner, bool result) {
   if ((requested & bit) && resStatus[i] == RS_OK && resTenths[i] >= 90 && resTenths[i] <= 170) safeMask |= bit;
  }
  if (!safeMask || !injRmtCoreReady || injRmtFault ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) return false;
  pumpHardOff(); pumpMode = PM_OFF; pumpOfsLock = false;
  injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
  g_mask = safeMask; injOn = true; injStart();
@@ -520,7 +520,7 @@ bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
  if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
      testPrepActive || washDrainActive || resBusy ||
      !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) return false;
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) return false;
  uint8_t runMask = (uint8_t)(g_mask & injEnMask & 0x0F);
  mask &= (uint8_t)(injEnMask & 0x0F);
  if (!mask || !runMask) return false;
@@ -690,7 +690,7 @@ static bool coilPulseTick() {
  if (!coilPulseActive) return true;
  bool back = btnPressed(btnBack) || blePressBack.exchange(false, std::memory_order_acq_rel);
  if (coilCancelRequested || bleStopPending || back || injRmtFault || (!g_run && !injStartPending) || !injOn ||
-     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped) {
+     alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) {
   coilPulseAborted = true; coilPulseActive = false;
   injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
   return true;
@@ -762,7 +762,7 @@ void coilHealthRun() {
 void coilHealthTick() {
  if (!coilTaskActive) return;
  if (coilCancelRequested || bleStopPending || injRmtFault || alarmOverLatch ||
-     voltageLowLatch || ntcFaultShutdown || deadTripped) {
+     voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) {
   if (resBusy && resCurrentOwner() == RES_OWNER_COIL) { resAbort = true; return; }
   coilTaskFail();
   return;
