@@ -119,6 +119,7 @@ void setup() {
  if (displayReady) display.cp437(true);
  // پاک‌سازی کالیبراسیون و PIN فقط پس از ریست ناشی از خطای داخلی؛ روشن‌شدن عادی اطلاعات را نگه می‌دارد.
  const bool faultReset =
+     bootResetReason == ESP_RST_SW ||
      bootResetReason == ESP_RST_PANIC ||
      bootResetReason == ESP_RST_INT_WDT ||
      bootResetReason == ESP_RST_TASK_WDT ||
