@@ -237,6 +237,9 @@ struct CalSess {
 } cs = {CM_OFF, 0, 0.0f, 0, 0, 0, 12.0f, 0, false, false, 0, 0, 0, 0, 0.0f, {1, 1, 1}, 0};
 uint32_t phoneHbAt = 0;
 bool calSessActive() { return cs.mode != CM_OFF; }
+static bool calCheckpointPending = false;
+static bool calCheckpointPtsQueued = false, calCheckpointCurQueued = false;
+static uint8_t calCheckpointNextIndex = 0xFF;
 static bool calResPending = false;
 static uint8_t calPendingMode = CM_OFF, calPendingIdx = 0, calPendingGv = 0, calPendingGt = 0, calPendingSrc = 0;
 static uint8_t calPendingReturnScreen = SCR_MAIN;
@@ -289,6 +292,9 @@ bool calGoto(uint8_t idx) {
  return true;
 }
 void calSessStop() {
+ calCheckpointPending = false; calCheckpointPtsQueued = false;
+ calCheckpointCurQueued = false; calCheckpointNextIndex = 0xFF;
+ calCheckpointWindow = false;
  if (calResPending) {
   calResPending = false;
   resCancel(RES_OWNER_CAL);
@@ -427,17 +433,20 @@ uint8_t calRecord(bool force) {
    calRebuildTable();
    return RC_FULL;
   }
-  calSetDone(i, true); calRebuildTable(); calSavePts();
+  calSetDone(i, true); calRebuildTable();
 #if CAL_DEBUG
   { char b[80]; snprintf(b, sizeof(b), "[CAL] SAVED step %u -> q=%.1f pct=%.1f (points=%u)", (unsigned)i, q, cs.pct, (unsigned)calN); calSerialDebug(b); }
 #endif
   pumpLastDuty = cs.pct; pumpSaveLast();
   bleSendf("CALSAVED,%u,%u,%u,%u", (unsigned)i, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f), (unsigned)v10);
-  cs.savedAt = millis();
-  uint8_t nx = i + 1;
-  calCur = (nx < calNSteps) ? nx : i; calSaveCur();
-  beep(2000, 60);
-  if (nx < calNSteps) calGoto(nx); else { calDoneAt = millis(); calSessStop(); }
+  uint8_t nx = i + 1; calCur = (nx < calNSteps) ? nx : i;
+  calCheckpointPtsQueued = calSavePts();
+  calCheckpointCurQueued = calSaveCur();
+  calCheckpointNextIndex = (nx < calNSteps) ? nx : 0xFF;
+  injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+  // Keep the session paused until both snapshots have actually reached flash.
+  calCheckpointPending = true; calCheckpointWindow = true;
+  cs.savedAt = 0; beep(2000, 60);
  } else {
   bool oor; float base = calLookup(q, &oor);
   if (base < 0.5f) return RC_NOTBL;
@@ -451,6 +460,20 @@ uint8_t calRecord(bool force) {
   } else calGoto(cs.gn);
  }
  return RC_OK;
+}
+
+void calCheckpointTick() {
+ if (!calCheckpointPending) return;
+ if (!calCheckpointPtsQueued) calCheckpointPtsQueued = calSavePts();
+ if (!calCheckpointCurQueued) calCheckpointCurQueued = calSaveCur();
+ if (!calCheckpointPtsQueued || !calCheckpointCurQueued) return;
+ if (blobHasPendingKey("pts") || blobHasPendingKey("cur")) return;
+ uint8_t next = calCheckpointNextIndex;
+ calCheckpointPending = false; calCheckpointPtsQueued = false;
+ calCheckpointCurQueued = false; calCheckpointNextIndex = 0xFF;
+ calCheckpointWindow = false; cs.savedAt = millis();
+ if (next != 0xFF) calGoto(next);
+ else { calDoneAt = millis(); calSessStop(); }
 }
 
 void calSafetyTick(bool linkBle) {
