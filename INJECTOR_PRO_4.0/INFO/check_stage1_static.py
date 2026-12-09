@@ -376,5 +376,13 @@ need("if (!calSettingsValid)" in pump and "if (!calibrationValid())" not in pump
 need("float vs = (pumpCtl && !pumpManualFallbackActive() && pumpSensorCalibrationReady()) ? supplyV : cset.vref;" in pump,
      "Manual fallback and pump-control-off must drive literal PWM without voltage compensation.")
 
+
+need("if (pumpCtl && pumpMode != PM_OFF && (!tempOk || !voltOk || !pumpSensorCalibrationReady())) a |= AL_SENSOR;" in pump,
+     "Missing sensor alarm must only be asserted for active pump-control fallback.")
+alarm_beep = ui.split("void alarmBeepTick()", 1)[1].split("// ---- رمز جفت‌سازی", 1)[0]
+need("soundFlags = alarmFlags & (AL_OVER | AL_DEAD | AL_LOWV)" in alarm_beep and
+     "!(pumpCtl && pumpMode != PM_OFF)" in alarm_beep,
+     "Fallback 3-second warning must not compete with the generic 4-second alarm beep.")
+
 print("STAGE1_STATIC_CHECKS: PASS")
 print("Scope: source invariants only; hardware validation remains separate.")
