@@ -605,7 +605,7 @@ void bleCmd(char *line) {
   else bleSendf("ERR,NOTRUN");
  }
  else if (!strcmp(c, "SENS")) {
-  bleSendf("SENS,%d,%u,%u,%d,%u", (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (unsigned)(pumpCur * 10.0f + 0.5f), (int)pumpOfs, (tblOk ? 3 : 0) | (pumpCtl ? 4 : 0));
+  bleSendf("SENS,%d,%u,%u,%d,%u", (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (unsigned)(pumpCur * 10.0f + 0.5f), (int)pumpOfs, (tblOk ? 3 : 0) | (pumpCtl ? 4 : 0) | (!ENABLE_VOLTAGE_SENSOR ? 8 : 0) | (!ENABLE_LIQUID_TEMP_SENSOR ? 16 : 0));
  }
  else if (!strcmp(c, "TEL") && n >= 2) { telOn = atoi(t[1]) != 0; bleSendf("OK"); }
  else if (!strcmp(c, "PUMPCTL") && n >= 2) {
