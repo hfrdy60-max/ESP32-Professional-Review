@@ -1,0 +1,47 @@
+Ref,Part / Specification,Package,Qty,Status,Notes
+J1,12V input terminal >=30A DC,screw/ring lug,1,Selected class,Use short 10-12AWG wire or copper bus
+F1,MAXI blade fuse 20A,MAXI holder,1,Preliminary,For regulated 12V supply only
+D1,1.5KE20A TVS,DO-201AD,1,Provisional,Across VIN_PROTECTED and PGND
+Q5-Q8,IRF4905 P-MOSFET,TO-220AB,4,Candidate,Pin3 Source=VIN_PROTECTED; Pin2 Drain/tab=VIN_FUSED
+R_RP1-4,47R gate resistor,axial,4,Selected,One per P-MOS gate
+R_RP_PD,10k gate pulldown,axial,1,Selected,Common P-MOS gate node to PGND
+DZ_RP,15V zener 1W,axial,1,Selected class,Cathode to Source; anode to Gate
+C_IN,470uF 35V electrolytic,radial,1,Selected,Near protected input
+K1,12V automotive relay NO 30/40A,external socket,1,Selected class,Main power bus disconnect
+K2,12V automotive relay SPDT 30/40A,external socket,1,Selected class,COM=injector common; NO=12V; NC=3.3V test
+K3,12V SPDT relay,external socket,1,Selected class,Hardware start latch/E-stop
+F_LOGIC,2A fuse,ATO/ATC,1,Selected,Protect 5V regulator branch
+U2,LM2596T-5.0 fixed buck,TO-220-5,1,Candidate,5V regulator; follow TI layout
+D2,1N5825 Schottky,axial,1,Candidate,LM2596 catch diode
+L1,33uH Isat >=4A,through-hole,1,Selected class,Final part/footprint TBD
+C_U2_IN,680uF 35V low ESR,radial,1,Selected,Regulator input
+C_U2_OUT,330uF 10V low ESR,radial,1,Selected,Regulator output
+U4-U6,TC4426EPA dual inverting driver,PDIP-8,3,Candidate,Five channels used and one channel spare
+Q1-Q4,IRL540N N-MOS logic-level,TO-220,4,Candidate,Injector low-side switches
+Q9,IRLZ44N N-MOS logic-level,TO-220,1,Candidate,Pump low-side switch; thermal test required
+Q_IF1-5,BC547B NPN interface,TO-92,5,Selected,One per GPIO control channel
+Q16,BC337-40 relay driver,TO-92,1,Selected,Drives K2 coil from GPIO23
+Q_BUZ,BC337-40 buzzer driver,TO-92,1,Selected,Low-side buzzer driver
+D3-D6,1.5KE33A TVS,DO-201AD,4,Provisional,Injector drain clamp; verify energy with scope
+D7,MBR1045 Schottky 10A/45V,TO-220AC,1,Selected,Pump freewheel diode
+D8,1.5KE27A TVS,DO-201AD,1,Provisional,Additional pump drain clamp, not replacement for D7
+Q17,BC547B detector,TO-92,1,Candidate,Detects INJ_COMMON_HI through 68k/10k divider
+Q18,2N7000 N-MOS signal switch,TO-92,1,Candidate,Isolates GPIO34 ADC when rail is at 12V
+R_DET,68k detector resistor,axial,1,Selected,Q17 base from INJ_COMMON_HI
+R_DET_PD,10k detector pulldown,axial,1,Selected,Q17 base to GND
+R_Q18_PU,10k gate pullup,axial,1,Selected,Q18 gate to +5V
+R_Q18_PD,100k gate-source resistor,axial,1,Selected,Q18 gate to source
+R_ADC_RES,4.7k ADC series resistor,axial,1,Selected,Q18 source to GPIO34
+R_MEAS,100R 0.5W,axial,1,Selected,Current limiter for 3.3V resistance measurement
+R_VTOP,100k divider resistor,axial,1,Selected,12V monitor top resistor
+R_VBOT,10k divider resistor,axial,1,Selected,12V monitor bottom resistor
+R_ADC_V,1k ADC series resistor,axial,1,Selected,Series protection to GPIO36
+C_RES,C_V,100nF ceramic,radial/ceramic,2,Selected,ADC input filtering
+D_ADC_H,1N4148 clamp diode,DO-35,1,Selected,ADC34 clamp to 3V3
+DZ_V,3V3 zener clamp,BZX55C3V3,1,Selected class,Auxiliary clamp for voltage ADC
+F_INJ,Injector fuse value TBD,ATO/ATC or MIDI,1,Not rated,Select after actual current/wire measurement
+F_PUMP,Pump fuse value TBD,ATO/ATC or MIDI,1,Not rated,Select after pump inrush/stall current measurement
+J_PUMP,Power connector >=10A DC,terminal block,1,Selected class,Final terminal and wire gauge TBD
+J_INJ1-4,Two-pin locking connectors >=3A DC each,connector,4,Selected class,Pinout and current rating to validate
+ESP32,DevKit V1 38-pin,2x19 socket,1,User selected,Measure clone geometry
+OLED,SSD1306 I2C 3.3V,module header,1,Header only,Confirm actual pin order
