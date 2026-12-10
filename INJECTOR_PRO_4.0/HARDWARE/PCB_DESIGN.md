@@ -1,3 +1,5 @@
+> **Current override — 2026-12-10:** The active PCB package is [HARDWARE/PCB_REV4_10A](./PCB_REV4_10A/README.md). The pump is a 12V brushed two-wire motor with a user-reported peak of approximately 10A only during stall; use the 10A stall design and routing baseline in that folder. Older 6A pump statements below are historical and are superseded for the pump branch only. The 10A value is not a continuous-current rating. No current-sensor module is included, and no electronic stall cutoff is claimed. Native KiCad/ ERC/DRC and fabrication approval remain outstanding.
+
 
 > **ممیزی فنی:** گزارش کامل بررسی فعلی در [HARDWARE_AUDIT.md](./HARDWARE_AUDIT.md) ثبت شده است. تا رفع موارد مسدودکننده، این سند فقط مرجع تصمیمات اولیه است و برای ساخت PCB یا اتصال بار واقعی تأیید نیست.
 
