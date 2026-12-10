@@ -1,3 +1,5 @@
+> **Current pump-current override — 2026-12-10:** The old 6A branch statement in this historical sheet is superseded by [PCB_REV4_10A/PUMP_STAGE_10A_STALL.md](../../PCB_REV4_10A/PUMP_STAGE_10A_STALL.md). Use approximately 10A only as the locked-rotor peak, not as continuous operating current. D7 is upgraded to STPS20H100CT and C15 to 470µF/35V in the current PCB package. F3 remains TBD. This sheet remains a draft and is not approved for fabrication.
+
 # SHEET 06R — درایور PWM پمپ با TC4426 و ورودی NPN ایزوله
 
 **وضعیت: DRAFT REV1 — جایگزین بخش ورودی TC4427 در Sheet 06 قبلی؛ NOT FOR FABRICATION**
