@@ -42,3 +42,11 @@
 در محیط فعلی پروژه Native KiCad، ERC و DRC تولید/اجرا نشده‌اند. SVG/Markdownهای قبلی فایل CAD قابل ویرایش نیستند. ابعاد برد و footprint سوکت DevKit تا مشاهده/اندازه‌گیری DevKit واقعی 30 یا 38 پین نهایی نمی‌شود.
 
 **ممنوعیت:** هیچ Gerber/Drill صادر نشده است. این Rev4 برای خرید عمده قطعات قدرت، ساخت PCB، اتصال پمپ یا آزمون انژکتور واقعی تأیید نیست. ابتدا باید CAD واقعی تولید شود و سپس آزمون‌های الکتریکی/حرارتی و E-STOP اجرا شوند.
+
+
+## PCB update — 2026-12-10
+
+- Active PCB design package: [PCB_REV4_10A](../PCB_REV4_10A/README.md).
+- The pump branch is now designed for an approximately 10A locked-rotor peak, not 6A. This supersedes older 6A statements for the pump path only.
+- See [pump-stage 10A stall update](../PCB_REV4_10A/PUMP_STAGE_10A_STALL.md) and [placement/routing plan](../PCB_REV4_10A/PLACEMENT_AND_ROUTING_PLAN.md).
+- Native KiCad, ERC/DRC, board outline, exact DevKit socket footprint and Gerber remain open; the package is not approved for fabrication.
