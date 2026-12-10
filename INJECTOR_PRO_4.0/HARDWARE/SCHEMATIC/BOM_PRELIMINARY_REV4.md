@@ -1,3 +1,5 @@
+> **Pump BOM override — 2026-12-10:** Use the current [PCB_REV4_10A pump-stage update](../PCB_REV4_10A/PUMP_STAGE_10A_STALL.md). Q9 remains IRLZ44NPBF as a candidate subject to SOA/thermal validation. Replace pump freewheel diode D7 MBR1045 with STMicroelectronics STPS20H100CT (dual 10A legs, 100V, TO-220AB; both anodes tied to PUMP_SW, common cathode to +12V_PUMP). Update C15 from 470µF/25V to 470µF/35V. J8 should be rated at least 15A DC, with 20A class preferred. Pump current is ~10A peak only during stall; F3 is not automatically 10A and remains TBD from measured startup/normal/stall profile and fuse time-current data. No current-sensor module is included.
+
 # BOM یکپارچه INJECTOR PRO — Rev4
 
 **شاخه:** development  
