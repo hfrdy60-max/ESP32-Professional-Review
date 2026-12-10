@@ -2,7 +2,7 @@ Ref,Part / Specification,Package,Qty,Status,Notes
 J1,12V input terminal >=30A DC,screw/ring lug,1,Selected class,Use short 10-12AWG wire or copper bus
 F1,MAXI blade fuse 20A,MAXI holder,1,Preliminary,For regulated 12V supply only
 D1,1.5KE20A TVS,DO-201AD,1,Provisional,Across VIN_PROTECTED and PGND
-Q5-Q8,IRF4905 P-MOSFET,TO-220AB,4,Candidate,Pin3 Source=VIN_PROTECTED; Pin2 Drain/tab=VIN_FUSED
+Q5-Q8,IRF4905 P-MOSFET,TO-220AB,4,Candidate,Pin3 Source=VIN_FUSED; Pin2 Drain/tab=VIN_PROTECTED
 R_RP1-4,47R gate resistor,axial,4,Selected,One per P-MOS gate
 R_RP_PD,10k gate pulldown,axial,1,Selected,Common P-MOS gate node to PGND
 DZ_RP,15V zener 1W,axial,1,Selected class,Cathode to Source; anode to Gate
