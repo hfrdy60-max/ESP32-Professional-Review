@@ -1,7 +1,7 @@
 Net,From,To,Notes
 VIN_RAW,J1+,F1.1,Regulated 12V input
-VIN_FUSED,F1.2,Q5-Q8 Drain/tab pin2,After input fuse
-VIN_PROTECTED,Q5-Q8 Source pin3,D1 cathode; K1.30,Protected output
+VIN_FUSED,F1.2,Q5-Q8 Source pin3,After input fuse; P-MOS source/input side
+VIN_PROTECTED,Q5-Q8 Drain/tab pin2,D1 cathode; K1.30,Protected output; metal tabs are VIN_PROTECTED
 PGND,J1-,D1 anode; star return,Power ground
 +12V_SYS,K1.87,F_LOGIC; F_PUMP; F_INJ; K2 coil,After E-stop main relay
 +5V_SYS,LM2596 OUT,ESP32 VIN; TC4426 VDD; Q18 gate pullup,Measure 5.0V before MCU install
