@@ -3,7 +3,7 @@
 ## ورودی و حفاظت پلاریته
 1. ورودی منبع تنظیم‌شده 12V: J1+ → F1 MAXI 20A → VIN_FUSED؛ J1− → PGND.
 2. چهار IRF4905 موازی: در هر قطعه Pin1=Gate، Pin2=Drain و Tab، Pin3=Source.
-3. Pin3 Source هر چهار قطعه به VIN_PROTECTED؛ Pin2 Drain/Tab به VIN_FUSED. هیت‌سینک/شاسی باید از تب‌ها عایق باشد.
+3. Pin3 Source هر چهار قطعه به VIN_FUSED (بعد از F1، سمت ورودی مثبت)؛ Pin2 Drain/Tab به VIN_PROTECTED (سمت بار و K1). این جهت مطابق آرایش استاندارد P-channel high-side برای حفاظت پلاریته است. هیت‌سینک/شاسی باید از تب‌ها عایق باشد.
 4. هر Gate یک مقاومت 47Ω مستقل؛ Gate مشترک با 10k به PGND؛ زنر 15V بین Gate و Source (کاتد Source).
 5. D1=1.5KE20A موازی VIN_PROTECTED به PGND؛ کاتد به مثبت. این TVS برای load-dump خودرو نیست.
 6. K1 NO: پایه 30 به VIN_PROTECTED، پایه 87 به +12V_SYS. K3 مدار خودنگهدار و E-STOP مستقل بوبین K1 را قطع می‌کند.
