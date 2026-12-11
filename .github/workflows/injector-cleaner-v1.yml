@@ -26,4 +26,4 @@ jobs:
         run: pip install platformio
       - name: Build ESP32 firmware
         working-directory: INJECTOR_CLEANER_V1_0
-        run: pio run -v
+        run: pio run
