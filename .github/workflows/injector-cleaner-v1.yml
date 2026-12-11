@@ -1,0 +1,29 @@
+name: Build Injector Cleaner V1.0
+
+on:
+  push:
+    paths:
+      - "INJECTOR_CLEANER_V1_0/**"
+      - ".github/workflows/injector-cleaner-v1.yml"
+  pull_request:
+    paths:
+      - "INJECTOR_CLEANER_V1_0/**"
+      - ".github/workflows/injector-cleaner-v1.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Build ESP32 firmware
+        working-directory: INJECTOR_CLEANER_V1_0
+        run: pio run
