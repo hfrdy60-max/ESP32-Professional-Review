@@ -30,7 +30,7 @@ constexpr uint32_t MAX_RMT_PHASE_TICKS = 32767;
 constexpr bool BUZZER_ACTIVE_HIGH = true;
 }
 
-enum class Pattern : uint8_t { IDLE, LOW, ACCEL, HIGH };
+enum class Pattern : uint8_t { IDLE, LOW_SPEED, ACCEL, HIGH_SPEED };
 struct PatternData {
   Pattern mode;
   uint16_t rpm;
@@ -38,9 +38,9 @@ struct PatternData {
 };
 
 static const PatternData PATTERN_IDLE  = {Pattern::IDLE,  900, 3000};
-static const PatternData PATTERN_LOW   = {Pattern::LOW,  1500, 4000};
+static const PatternData PATTERN_LOW   = {Pattern::LOW_SPEED,  1500, 4000};
 static const PatternData PATTERN_ACCEL = {Pattern::ACCEL,3000, 6000};
-static const PatternData PATTERN_HIGH  = {Pattern::HIGH, 4500, 2500};
+static const PatternData PATTERN_HIGH  = {Pattern::HIGH_SPEED, 4500, 2500};
 
 static rmt_channel_handle_t txChannels[4] = {nullptr, nullptr, nullptr, nullptr};
 static rmt_encoder_handle_t copyEncoder = nullptr;
@@ -245,8 +245,7 @@ static bool startRmt(uint16_t pulseUs,uint32_t periodUs) {
 
   rmt_transmit_config_t txCfg={};
   txCfg.loop_count=-1;
-  txCfg.eot_level=0;
-  for(uint8_t i=0;i<4;++i) {
+    for(uint8_t i=0;i<4;++i) {
     if(rmt_transmit(txChannels[i],copyEncoder,&txSymbols[i],sizeof(txSymbols[i]),&txCfg)!=ESP_OK) {
       stopRmt();
       return false;
