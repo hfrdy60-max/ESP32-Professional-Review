@@ -997,7 +997,8 @@ bool calFactoryReset() {
  leak5BarCalibrated = false;
  calDefaultSet(); calDefaultGrid(); calN = 0;
  sensorCal = {cset.vk, 0.0f, false, false, {0, 0}}; // Factory Reset also invalidates both sensor calibrations in RAM.
- memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0; calAutoGen(1500, 8000, 1000, 6000, 12);
+ memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
+ calAutoGen(1500, 8000, 1000, 6000, 12);
  calRebuildTable();
 
  if (!calClearOk) blobSaveFault = true;
@@ -1996,7 +1997,8 @@ static void smoothPts(float *y, uint8_t n) {
  int idx = 0;
  for (int b = 0; b < m; b++) for (int j = 0; j < w[b]; j++) y[idx++] = v[b];
  float t[CAL_MAXPTS];
- for (uint8_t i = 1; i + 1 < n; i++) t[i] = 0.25f * y[i - 1] + 0.5f * y[i] + 0.25f * y[i + 1]; for (uint8_t i = 1; i + 1 < n; i++) y[i] = t[i];
+ for (uint8_t i = 1; i + 1 < n; i++) t[i] = 0.25f * y[i - 1] + 0.5f * y[i] + 0.25f * y[i + 1];
+ for (uint8_t i = 1; i + 1 < n; i++) y[i] = t[i];
 }
 
 void calRebuildTable() {
@@ -2995,7 +2997,8 @@ void washDrainFinish(bool ok) {
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
 }
-void drawWashMotion(bool drain);void washDrainTick(bool back) {
+void drawWashMotion(bool drain);
+void washDrainTick(bool back) {
  if (!washDrainActive) return;
  // Drain completion is safety-critical: ignore navigation/STOP while the
  // fixed 2-second release window is running; a hard fault still aborts it.
@@ -3994,7 +3997,8 @@ bool testPrepTick(bool back) {
   pumpOfs = 0;
   uint8_t owner = testPrepOwner;
   g_mask = testPrepRunMask;
-  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;  if (owner == PREP_OWNER_UMAX) { umPumpOn = true; umStart = millis(); }
+  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;
+  if (owner == PREP_OWNER_UMAX) { umPumpOn = true; umStart = millis(); }
   else { testStart = millis(); lastSig = 0xFFFFFFFF; }
   dirty = true;
   return true;
@@ -4993,7 +4997,8 @@ static bool cmdNumericRangesValid(const char *c, int n, const long a[24]) {
  }
  if (!strcmp(c, "PTADD")) {
   if (!ARG_IN(1, 0, 500000) || !ARG_IN(2, 0, 10000)) return false;
-  if (n >= 4 && !ARG_IN(3, 0, 255)) return false;  return n < 5 || ARG_IN(4, 0, 1);
+  if (n >= 4 && !ARG_IN(3, 0, 255)) return false;
+  return n < 5 || ARG_IN(4, 0, 1);
  }
  if (!strcmp(c, "PTSET"))
   return ARG_IN(1, 0, CAL_MAXPTS - 1) && a[1] < (long)calN &&
@@ -5958,3 +5963,4 @@ void loop() {
  const uint32_t loopElapsedUs = micros() - loopStartUs;
  if (loopElapsedUs > g_loopMaxUs) g_loopMaxUs = loopElapsedUs;
 }
+
