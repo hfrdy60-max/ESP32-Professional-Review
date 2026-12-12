@@ -430,7 +430,7 @@ const uint32_t UM_NORMAL_MS      = 120000;
 const uint32_t UM_WASH_A_MS      = 120000;   
 const uint32_t UM_WASH_B_MS      = 120000;   
 // ---- Bluetooth
-const char *FW_VER = "5.0-dev";
+const char *FW_VER = "6.1-lite-dev";
 volatile bool bleConnected = false;
 volatile bool bleStopPending = false; 
 std::atomic_bool blePressOK{false};
@@ -5404,7 +5404,7 @@ void bleTick() {
 
 // ============================== MAIN / SETUP / LOOP =========================
 // ============================================================================
-//  INJECTOR_PRO_V5.ino : Firmware 5.0-dev
+//  INJECTOR_PRO_LITE_6_1_SINGLE.ino : Firmware 6.1-lite-dev
 
 // ============================================================================
 // A reset reason is not evidence that NVS contents are corrupt. Clearing PINs
