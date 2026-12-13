@@ -1,0 +1,2541 @@
+#ifndef INJECTOR_PRO_V5_CALIBRATION_UI_H
+#define INJECTOR_PRO_V5_CALIBRATION_UI_H
+
+// ============================== CALIBRATION ==============================
+static void calSerialDebug(const char *s) {
+ if (!s) return;
+ size_t need = strlen(s) + 2U;
+ if (Serial.availableForWrite() >= (int)need) Serial.println(s);
+}
+
+
+
+float calDeadUs(float v) {
+ static const float ax[5] = {8.0f, 10.0f, 12.0f, 14.0f, 16.0f};
+ if (v <= ax[0]) return cset.dead[0];
+ if (v >= ax[4]) return cset.dead[4];
+ for (int i = 0; i < 4; i++) if (v < ax[i + 1]) return cset.dead[i] + (float)((int)cset.dead[i + 1] - (int)cset.dead[i]) * (v - ax[i]) / (ax[i + 1] - ax[i]);
+ return cset.dead[4];
+}
+float calcQ(uint32_t rpm, uint32_t pulseUs, uint8_t nAct, float v) {
+ if (rpm < 100 || pulseUs == 0 || nAct == 0) return 0.0f;
+ float period = 120000000.0f / (float)rpm, p = (float)pulseUs;
+ if (p > period * 0.8f) p = period * 0.8f;            
+ float eff = p - calDeadUs(v);
+ if (eff < 0.0f) eff = 0.0f;
+ return (float)nAct * cset.qs * eff / period;
+}
+
+// Calibration steps store the full 4-injector mask; the effective mask follows the
+// configured cylinder count and the resistance-approved injectors.
+const uint8_t CAL_STEP_FULL_MASK = 0x0F;
+uint8_t calEffMask(const CalStepDef &s) { return (uint8_t)(s.mask & ((1U << cfg.cyl) - 1U) & injEnMask & 0x0F); }
+float calStepQ(const CalStepDef &s, float v) { return calcQ(s.rpm, s.pulse, (uint8_t)__builtin_popcount(calEffMask(s)), v); }
+
+float tblPct[TBL_N];
+float tblQ0 = 0.0f, tblQ1 = 0.0f;
+bool  tblOk = false;
+static int sgnf(float x) { return (x > 0) - (x < 0); }
+static float pchipEnd(float h0, float h1, float m0, float m1) {
+ float d = ((2.0f * h0 + h1) * m0 - h0 * m1) / (h0 + h1);
+ if (sgnf(d) != sgnf(m0)) return 0.0f;
+ if (sgnf(m0) != sgnf(m1) && fabsf(d) > 3.0f * fabsf(m0)) return 3.0f * m0;
+ return d;
+}
+static void pchipSlopes(const float *x, const float *y, uint8_t n, float *d) {
+ if (n < 2) { d[0] = 0.0f; return; }
+ float h[CAL_MAXPTS], m[CAL_MAXPTS];
+ for (uint8_t k = 0; k + 1 < n; k++) { h[k] = x[k + 1] - x[k]; m[k] = (y[k + 1] - y[k]) / h[k]; }
+ if (n == 2) { d[0] = d[1] = m[0]; return; }
+ for (uint8_t k = 1; k + 1 < n; k++) {
+  if (m[k - 1] * m[k] <= 0.0f) d[k] = 0.0f;
+  else { float w1 = 2.0f * h[k] + h[k - 1], w2 = h[k] + 2.0f * h[k - 1]; d[k] = (w1 + w2) / (w1 / m[k - 1] + w2 / m[k]); }
+ }
+ d[0] = pchipEnd(h[0], h[1], m[0], m[1]);
+ d[n - 1] = pchipEnd(h[n - 2], h[n - 3], m[n - 2], m[n - 3]);
+}
+
+static void smoothPts(float *y, uint8_t n) {
+ if (n < 3) return;
+ float v[CAL_MAXPTS]; int w[CAL_MAXPTS]; int m = 0;
+ for (uint8_t i = 0; i < n; i++) {
+  v[m] = y[i]; w[m] = 1; m++;
+  while (m > 1 && v[m - 2] > v[m - 1]) { v[m - 2] = (v[m - 2] * w[m - 2] + v[m - 1] * w[m - 1]) / (w[m - 2] + w[m - 1]); w[m - 2] += w[m - 1]; m--; }
+ }
+ int idx = 0;
+ for (int b = 0; b < m; b++) for (int j = 0; j < w[b]; j++) y[idx++] = v[b];
+ float t[CAL_MAXPTS];
+ for (uint8_t i = 1; i + 1 < n; i++) t[i] = 0.25f * y[i - 1] + 0.5f * y[i] + 0.25f * y[i + 1];
+ for (uint8_t i = 1; i + 1 < n; i++) y[i] = t[i];
+}
+
+void calRebuildTable() {
+ tblOk = false;
+ for (uint16_t i = 0; i < TBL_N; i++) tblPct[i] = 0.0f;
+ if (calN == 0 || calN > CAL_MAXPTS) return;
+ float x[CAL_MAXPTS], y[CAL_MAXPTS], d[CAL_MAXPTS];
+ for (uint8_t i = 0; i < calN; i++) {
+  x[i] = calPts[i].q; y[i] = calPts[i].pct;
+  if (!isfinite(x[i]) || !isfinite(y[i]) || y[i] < 0.0f || y[i] > 100.0f) return;
+  if (i > 0 && !(x[i] > x[i - 1])) return;
+ }
+ if (cset.smooth) smoothPts(y, calN);
+ for (uint8_t i = 0; i < calN; i++) if (!isfinite(y[i])) return;
+ tblQ0 = x[0]; tblQ1 = x[calN - 1];
+ if (calN == 1) { for (uint16_t i = 0; i < TBL_N; i++) tblPct[i] = y[0]; tblOk = true; return; }
+ pchipSlopes(x, y, calN, d);
+ for (uint8_t i = 0; i < calN; i++) if (!isfinite(d[i])) return;
+ uint8_t k = 0;
+ for (uint16_t i = 0; i < TBL_N; i++) {
+  float q = tblQ0 + (tblQ1 - tblQ0) * (float)i / (float)(TBL_N - 1);
+  while (k + 2 < calN && q > x[k + 1]) k++;
+  float h = x[k + 1] - x[k], t = (q - x[k]) / h, t2 = t * t, t3 = t2 * t;
+  float v = (2 * t3 - 3 * t2 + 1) * y[k] + (t3 - 2 * t2 + t) * h * d[k] + (-2 * t3 + 3 * t2) * y[k + 1] + (t3 - t2) * h * d[k + 1];
+  if (!isfinite(v)) { for (uint16_t j = 0; j < TBL_N; j++) tblPct[j] = 0.0f; return; }
+  tblPct[i] = constrain(v, 0.0f, 100.0f);
+ }
+ tblOk = true;
+}
+
+bool calibrationValid() {
+ if (!calSettingsValid) return false; // corrupt/non-finite NVS settings require explicit correction
+ if (!tblOk || calN < 2 || !(tblQ1 > tblQ0)) return false;
+ for (uint8_t i = 0; i < calN; i++) {
+  const float q = calPts[i].q;
+  const float p = calPts[i].pct;
+  if (!(q >= 0.0f && q <= 5000.0f && p >= 0.0f && p <= 100.0f)) return false;
+  if (i > 0 && !(calPts[i - 1].q < q)) return false;
+ }
+ return true;
+}
+
+float calLookup(float q, bool *oor) {
+ *oor = false;
+ if (!tblOk) return -1.0f;
+ float tol = max(1.0f, 0.02f * (tblQ1 - tblQ0));
+ if (q <= tblQ0) { *oor = (q < tblQ0 - tol); return tblPct[0]; }
+ if (q >= tblQ1) { *oor = (q > tblQ1 + tol); return tblPct[TBL_N - 1]; }
+ float pos = (q - tblQ0) / (tblQ1 - tblQ0) * (float)(TBL_N - 1);
+ uint16_t i = (uint16_t)pos;
+ if (i >= TBL_N - 1) return tblPct[TBL_N - 1];
+ float f = pos - i;
+ return tblPct[i] + (tblPct[i + 1] - tblPct[i]) * f;
+}
+
+float gridFactor(float v, float t) {
+ v = constrain(v, grid.vAx[0], grid.vAx[2]);
+ t = constrain(t, grid.tAx[0], grid.tAx[2]);
+ int i = (v <= grid.vAx[1]) ? 0 : 1, j = (t <= grid.tAx[1]) ? 0 : 1;
+ float dv = grid.vAx[i + 1] - grid.vAx[i], dt = grid.tAx[j + 1] - grid.tAx[j];
+ float fv = dv > 0.0f ? (v - grid.vAx[i]) / dv : 0.0f, ft = dt > 0.0f ? (t - grid.tAx[j]) / dt : 0.0f;
+ return (1 - fv) * (1 - ft) * grid.f[i][j] + fv * (1 - ft) * grid.f[i + 1][j] + (1 - fv) * ft * grid.f[i][j + 1] + fv * ft * grid.f[i + 1][j + 1];
+}
+float calCorr() {
+#if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
+ if (!tempOk || !voltOk) return 1.0f;
+ return gridFactor(supplyV, tempC);
+#else
+ return 1.0f; // No voltage/temperature correction without the optional sensors.
+#endif
+}
+
+float calPumpPct(float q, bool *oor, bool *have) {
+ float b = calLookup(q, oor);
+ if (b < 0.0f || *oor) {
+  *have = false;
+  return 0.0f; 
+ }
+ *have = true;
+ return constrain(b * calCorr(), 0.0f, 100.0f);
+}
+
+static float mergeTol(float q) { return max(0.5f, 0.005f * q); }
+void calNormalize() {
+ for (uint8_t i = 1; i < calN; i++) { CalPt t = calPts[i]; int j = i - 1; while (j >= 0 && calPts[j].q > t.q) { calPts[j + 1] = calPts[j]; j--; } calPts[j + 1] = t; }
+ uint8_t m = 0;
+ for (uint8_t i = 0; i < calN; i++) {
+  if (m > 0 && calPts[i].q - calPts[m - 1].q < mergeTol(calPts[m - 1].q)) {
+   CalPt &a = calPts[m - 1]; CalPt &b = calPts[i];
+   uint16_t wa = a.w ? a.w : 1, wb = b.w ? b.w : 1;
+   a.q = (a.q * wa + b.q * wb) / (wa + wb); a.pct = (a.pct * wa + b.pct * wb) / (wa + wb);
+   a.w = (uint8_t)min(255, (int)(wa + wb)); a.v10 = b.v10; if (a.n != b.n) a.n = 0; if (b.step < a.step) a.step = b.step;
+  } else calPts[m++] = calPts[i];
+ }
+ calN = m;
+}
+bool calNearExisting(float q) { for (uint8_t i = 0; i < calN; i++) if (fabsf(calPts[i].q - q) < mergeTol(q)) return true; return false; }
+bool calAddPoint(float q, float pct, uint8_t v10, uint8_t step, uint8_t n = 0) {
+ if (!(q >= 0.0f && q <= 5000.0f && pct >= 0.0f && pct <= 100.0f)) return false;
+ 
+ if (calN >= CAL_MAXPTS) {
+  int8_t found = -1;
+  for (uint8_t i = 0; i < calN; i++) if (fabsf(calPts[i].q - q) < mergeTol(q)) { found = (int8_t)i; break; }
+  if (found < 0) return false;
+  CalPt &a = calPts[(uint8_t)found];
+  uint16_t wa = a.w ? a.w : 1, wb = 1;
+  a.q = (a.q * wa + q * wb) / (wa + wb);
+  a.pct = (a.pct * wa + pct * wb) / (wa + wb);
+  a.w = (uint8_t)min(255, (int)(wa + wb)); a.v10 = v10;
+  if (a.n != n) a.n = 0;
+  if (step < a.step) a.step = step;
+  calNormalize();
+  return true;
+ }
+ calPts[calN].q = q; calPts[calN].pct = pct; calPts[calN].v10 = v10; calPts[calN].step = step; calPts[calN].w = 1; calPts[calN].n = n;
+ calN++;
+ calNormalize();
+ return true;
+}
+void calRemoveStepPoint(uint8_t step) {
+ uint8_t m = 0;
+ for (uint8_t i = 0; i < calN; i++) if (!(calPts[i].step == step && calPts[i].w <= 1)) calPts[m++] = calPts[i];
+ calN = m;
+}
+void calDelPoint(uint8_t i) { if (i >= calN) return; for (uint8_t j = i; j + 1 < calN; j++) calPts[j] = calPts[j + 1]; calN--; }
+void calCommitPoints() { calNormalize(); calRebuildTable(); calSavePts(); }
+
+
+void calAutoGen(uint16_t pMin, uint16_t pMax, uint16_t rMin, uint16_t rMax, uint8_t n) {
+ n = constrain((int)n, 2, (int)CAL_MAXSTEPS - 1);
+ const uint8_t mask = CAL_STEP_FULL_MASK;
+ calSteps[0].rpm = 0; calSteps[0].pulse = 0; calSteps[0].mask = mask; calSteps[0].pad = 0;
+ for (uint8_t k = 0; k < n; k++) {
+  float t = (float)k / (float)(n - 1);
+  uint32_t rpm = constrain((int)(rMin + (float)((int)rMax - (int)rMin) * t + 0.5f), 300, 6500);
+  uint32_t pulse = constrain((int)(pMin + (float)((int)pMax - (int)pMin) * t + 0.5f), 500, 20000);
+  uint32_t maxP = (120000000UL / rpm / 10) * 8;
+  if (pulse > maxP) pulse = maxP;
+  calSteps[1 + k].rpm = (uint16_t)rpm; calSteps[1 + k].pulse = (uint16_t)pulse; calSteps[1 + k].mask = mask; calSteps[1 + k].pad = 0;
+ }
+ calNSteps = 1 + n; calCur = 0;
+ memset(calDone, 0, sizeof(calDone));
+}
+bool calStepAdd(uint16_t rpm, uint16_t pulse, uint8_t mask) {
+ if (calNSteps >= CAL_MAXSTEPS) return false;
+ const uint8_t full = CAL_STEP_FULL_MASK;
+ calSteps[calNSteps].rpm = constrain((int)rpm, 300, 6500); calSteps[calNSteps].pulse = constrain((int)pulse, 500, 20000);
+ calSteps[calNSteps].mask = (mask & full) ? (mask & full) : full; calSteps[calNSteps].pad = 0;
+ calSetDone(calNSteps, false); calNSteps++;
+ return true;
+}
+bool calStepSet(uint8_t i, uint16_t rpm, uint16_t pulse, uint8_t mask) {
+ if (i == 0 || i >= calNSteps) return false;   
+ const uint8_t full = CAL_STEP_FULL_MASK;
+ calSteps[i].rpm = constrain((int)rpm, 300, 6500); calSteps[i].pulse = constrain((int)pulse, 500, 20000);
+ calSteps[i].mask = (mask & full) ? (mask & full) : full;
+ return true;
+}
+bool calStepDel(uint8_t i) {
+ if (i == 0 || i >= calNSteps) return false;
+ for (uint8_t j = i; j + 1 < calNSteps; j++) { calSteps[j] = calSteps[j + 1]; calSetDone(j, calIsDone(j + 1)); }
+ calSetDone(calNSteps - 1, false); calNSteps--;
+ for (uint8_t k = 0; k < calN; k++) { if (calPts[k].step == i) calPts[k].step = 255; else if (calPts[k].step != 255 && calPts[k].step > i) calPts[k].step--; }
+ if (calCur >= calNSteps) calCur = calNSteps - 1;
+ return true;
+}
+
+enum { CM_OFF = 0, CM_MAIN = 1, CM_GRID = 2 };
+enum { RC_OK = 0, RC_SETTLE, RC_WINDOW, RC_TUNST, RC_SENSOR, RC_VOLT, RC_HOT, RC_DOWN, RC_DEAD, RC_FULL, RC_PAUSED, RC_ZERO, RC_NOTBL, RC_IDLE };
+enum { CW_DOWN = 1, CW_VOLT = 2, CW_WIN = 4, CW_TUNS = 8 };
+struct CalSess {
+ uint8_t mode; uint8_t idx; float pct; int8_t lastDir; uint32_t stepT0, moveT; float v0; uint8_t src; bool paused;
+ bool dirAsk; uint32_t dirAskT; uint8_t gv, gt, gn; float gsum; uint8_t gsteps[3]; uint32_t savedAt;
+} cs = {CM_OFF, 0, 0.0f, 0, 0, 0, 12.0f, 0, false, false, 0, 0, 0, 0, 0.0f, {1, 1, 1}, 0};
+uint32_t phoneHbAt = 0;
+bool calSessActive() { return cs.mode != CM_OFF; }
+static bool calCheckpointPending = false;
+static bool calCheckpointPtsQueued = false, calCheckpointCurQueued = false;
+static uint8_t calCheckpointNextIndex = 0xFF;
+static bool calResPending = false;
+static uint8_t calPendingMode = CM_OFF, calPendingIdx = 0, calPendingGv = 0, calPendingGt = 0, calPendingSrc = 0;
+static uint8_t calPendingReturnScreen = SCR_MAIN;
+bool calSessPending() { return calResPending; }
+static uint8_t calMapped() { return (cs.mode == CM_GRID) ? cs.gsteps[cs.idx] : cs.idx; }
+static uint8_t calLimit() { return (cs.mode == CM_GRID) ? 3 : calNSteps; }
+uint32_t calStabSec() { uint32_t t0 = max(cs.stepT0, cs.moveT); return (millis() - t0) / 1000; }
+bool calInWindow() {
+#if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
+ float cv = (cs.mode == CM_GRID) ? grid.vAx[cs.gv] : cset.vref, ct = (cs.mode == CM_GRID) ? grid.tAx[cs.gt] : cset.tref;
+ return voltOk && tempOk && fabsf(supplyV - cv) <= CAL_V_WIN && fabsf(tempC - ct) <= CAL_T_WIN;
+#elif ENABLE_VOLTAGE_SENSOR
+ return voltOk; // Voltage-only mode: the pump duty is voltage compensated, no T window.
+#else
+ return true; // Fixed nominal reference mode; sensor-based grid calibration is disabled.
+#endif
+}
+uint8_t calWarnMask() {
+ if (cs.mode == CM_OFF) return 0;
+ uint8_t m = 0;
+ if (cs.lastDir < 0) m |= CW_DOWN;
+ if (voltOk && fabsf(supplyV - cs.v0) > CAL_V_WARN) m |= CW_VOLT;
+ if (!calInWindow()) m |= CW_WIN;
+ if (tempOk && !tempStable()) m |= CW_TUNS;
+ return m;
+}
+static bool calApplyStep() {
+ const CalStepDef &s = calSteps[calMapped()];
+ injOn = false;
+ injStop();
+ if (injRmtFault) { pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); return false; }
+ g_mask = calEffMask(s); g_rpm = s.rpm; g_pulseUs = s.pulse;
+ if (s.rpm > 0 && g_mask) {
+  injOn = true; injStart();
+  if (injRmtFault || (!g_run && !injStartPending)) {
+   injOn = false; injStop(); pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); return false;
+  }
+ } else injOn = false;
+ return true;
+}
+
+static float calInitialPct() {
+ uint8_t si = calMapped();
+ if (cs.mode == CM_MAIN) for (uint8_t i = 0; i < calN; i++) if (calPts[i].step == si && calPts[i].w <= 1) return max(0.0f, calPts[i].pct - 3.0f);
+ bool oor;
+ float b = calLookup(calStepQ(calSteps[si], supplyV), &oor);
+ if (b >= 0.0f) return max(0.0f, b - 3.0f);
+ return cs.pct > 1.0f ? cs.pct : PUMP_DEF_WORK;
+}
+bool calGoto(uint8_t idx) {
+ if (cs.mode == CM_OFF || idx >= calLimit() || startBlocked()) return false;
+ cs.idx = idx;
+ const CalStepDef &s = calSteps[calMapped()];
+ cs.pct = constrain(calInitialPct(), 0.0f, min(100.0f, cset.pctMax));
+ if (!calApplyStep()) return false;
+ pumpMode = PM_MANUAL; pumpManualPct = cs.pct; pumpOfs = 0; pumpOfsLock = true; pumpPrime();
+ calZeroStepDeadhead = (s.rpm == 0 && s.pulse == 0); deadStart = 0;
+ cs.stepT0 = cs.moveT = millis(); cs.lastDir = 1; cs.v0 = supplyV; cs.paused = false; cs.dirAsk = false; phoneLostFlag = false;
+ if (cs.mode == CM_MAIN) calCur = idx;
+ dirty = true; lastSig = 0xFFFFFFFF;
+ return true;
+}
+void calSessStop() {
+ calCheckpointPending = false; calCheckpointPtsQueued = false;
+ calCheckpointCurQueued = false; calCheckpointNextIndex = 0xFF;
+ calCheckpointWindow = false;
+ if (calResPending) {
+  calResPending = false;
+  resCancel(RES_OWNER_CAL);
+  screen = calPendingReturnScreen;
+  calStage = 0;
+ }
+ injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false; deadStart = 0;
+ calZeroStepDeadhead = false; bleCycleRemoteOwned = false;
+ cs.mode = CM_OFF; cs.paused = false; phoneLostFlag = false; calStage = 0; dirty = true;
+ flipDir = -1;
+}
+static bool calSessActivate(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
+ if (mode == CM_MAIN) {
+  if (idx >= calNSteps) idx = 0;
+ } else if (mode == CM_GRID) {
+  int nz = (int)calNSteps - 1;
+  if (!tblOk || nz < 3 || gv > 2 || gt > 2) return false;
+  cs.gsteps[0] = (uint8_t)(1 + (int)((nz - 1) * 0.20f + 0.5f));
+  cs.gsteps[1] = (uint8_t)(1 + (int)((nz - 1) * 0.50f + 0.5f));
+  cs.gsteps[2] = (uint8_t)(1 + (int)((nz - 1) * 0.85f + 0.5f));
+  cs.gv = gv; cs.gt = gt; cs.gn = 0; cs.gsum = 0.0f; idx = 0;
+ } else return false;
+ cs.mode = mode; cs.src = src; cs.pct = 0.0f;
+ screen = SCR_CAL; calStage = 1; flipDir = 1;
+ if (!calGoto(idx)) { cs.mode = CM_OFF; calStage = 0; return false; }
+ phoneHbAt = millis(); beep(1800, 40);
+ return true;
+}
+bool calSessBegin(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
+ if (startBlocked() || calSessActive() || calResPending ||
+     !pumpSensorCalibrationReady()) { beep(600, 300); return false; }
+ if (mode == CM_MAIN) { if (idx >= calNSteps) idx = 0; }
+ else if (mode == CM_GRID) {
+#if !ENABLE_LIQUID_TEMP_SENSOR
+  beep(600, 300); return false;   // temperature/voltage grid needs the NTC
+#endif
+  int nz = (int)calNSteps - 1;
+  if (!tblOk || nz < 3 || gv > 2 || gt > 2) return false;
+  idx = 0;
+ } else return false;
+
+ calPendingMode = mode; calPendingIdx = idx; calPendingGv = gv; calPendingGt = gt; calPendingSrc = src;
+ calPendingReturnScreen = screen;
+ calResPending = true;
+ uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (!resStart(full, RES_OWNER_CAL)) {
+  calResPending = false;
+  screen = calPendingReturnScreen;
+  return false;
+ }
+ return true;
+}
+bool calSessResistanceComplete(bool ok) {
+ if (!calResPending) return false;
+ calResPending = false;
+ uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (!ok || !(injEnMask & full) || startBlocked()) {
+  screen = calPendingReturnScreen;
+  calStage = 0;
+  dirty = true;
+  beep(600, 400);
+  return false;
+ }
+ if (!calSessActivate(calPendingMode, calPendingIdx, calPendingGv, calPendingGt, calPendingSrc)) {
+  screen = calPendingReturnScreen;
+  calStage = 0;
+  dirty = true;
+  beep(600, 300);
+  return false;
+ }
+ return true;
+}
+void calPause() {   
+ if (cs.mode == CM_OFF || cs.paused) return;
+ cs.paused = true; pumpManualPct = 0.0f; injStop(); injOn = false; phoneLostFlag = true; dirty = true;
+ beep(700, 150);
+}
+void calResume() {
+ if (cs.mode == CM_OFF || !cs.paused) return;
+ if (!calGoto(cs.idx)) calSessStop();
+}
+void calAdjust(float d, uint8_t src) {
+ if (cs.mode == CM_OFF) return;
+ if (cs.paused) { beep(700, 60); return; }   
+ float mx = min(100.0f, cset.pctMax);
+ float np = constrain(cs.pct + d, 0.0f, mx);
+ np = roundf(np * 2.0f) / 2.0f;                       
+ if (np == cs.pct) { beep(800, 20); return; }
+ cs.lastDir = (np > cs.pct) ? 1 : -1; cs.pct = np; pumpManualPct = np;
+ cs.moveT = millis(); deadStart = 0; cs.dirAsk = false; cs.src = src;
+ if (src == 1) phoneHbAt = millis();
+ dirty = true;
+}
+void calSetAbs(float p, uint8_t src) { calAdjust(p - cs.pct, src); }
+bool calNext(uint8_t src) { if (cs.mode != CM_MAIN) return false; cs.src = src; return calGoto(cs.idx + 1); }
+bool calPrev(uint8_t src) { if (cs.mode != CM_MAIN || cs.idx == 0) return false; cs.src = src; return calGoto(cs.idx - 1); }
+bool calRepeat(uint8_t src) { if (cs.mode == CM_OFF) return false; cs.src = src; return calGoto(cs.idx); }
+bool calJump(uint8_t i, uint8_t src) { if (cs.mode != CM_MAIN) return false; cs.src = src; return calGoto(i); }
+uint32_t calSettleMs() { return (CAL_STRICT || (!ENABLE_VOLTAGE_SENSOR && !ENABLE_LIQUID_TEMP_SENSOR)) ? CAL_SETTLE_MS : 3000UL; }
+uint8_t calRecCheck(bool force) {
+ if (cs.mode == CM_OFF) return RC_IDLE;
+ if (cs.paused) return RC_PAUSED;
+ if (alarmOverLatch) return RC_HOT;
+ if (deadTripped) return RC_DEAD;
+ if (!pumpSensorCalibrationReady()) return RC_SENSOR;
+ if (millis() - max(cs.stepT0, cs.moveT) < calSettleMs()) return RC_SETTLE;
+ if (!calInWindow()) return RC_WINDOW;
+ if (!tempStable()) return RC_TUNST;
+ if (cs.pct < 1.0f) return RC_ZERO;
+ if (cs.lastDir < 0 && !force) return RC_DOWN;
+ return RC_OK;
+}
+#if CAL_DEBUG
+static void calDbgRec(uint8_t rc) {
+ static const char *const nm[] = {"OK", "SETTLE: wait 30s since last change", "WINDOW: V/T outside +-0.3V/+-3C of reference", "TEMP_UNSTABLE", "SENSOR: missing or uncalibrated", "VOLT invalid", "HOT: pump cut", "DOWN: last move was down, press again", "DEADHEAD: pump cut", "FULL: 100 points", "PAUSED", "ZERO_PCT", "NO_TABLE", "IDLE"};
+ char b[200];
+ snprintf(b, sizeof(b), "[CAL] REC rc=%u %s | V=%.2f(ref %.2f) T=%.1f(ref %.1f) stab=%lus tStable=%d dir=%d pct=%.1f step=%u", rc, rc < 14 ? nm[rc] : "?", supplyV, cset.vref, tempC, cset.tref,
+  (unsigned long)calStabSec(), tempStable() ? 1 : 0, (int)cs.lastDir, cs.pct, (unsigned)cs.idx);
+ calSerialDebug(b);
+}
+#endif
+
+uint8_t calRecord(bool force) {
+ uint8_t rc = calRecCheck(force);
+#if CAL_DEBUG
+ calDbgRec(rc);
+#endif
+ if (rc != RC_OK) return rc;
+ const CalStepDef &s = calSteps[calMapped()];
+ float q = calStepQ(s, supplyV);
+ uint8_t v10 = (uint8_t)constrain((int)lroundf(supplyV * 10.0f), 1, 255);
+ if (cs.mode == CM_MAIN) {
+  uint8_t i = cs.idx;
+  // Keep the previous point intact if the replacement cannot be inserted.
+  static CalPt calRecordBackup[CAL_MAXPTS];
+  uint8_t oldCount = calN;
+  memcpy(calRecordBackup, calPts, sizeof(CalPt) * oldCount);
+  calRemoveStepPoint(i);
+  if (!calAddPoint(q, cs.pct, v10, i, (uint8_t)__builtin_popcount(calEffMask(s)))) {
+   memcpy(calPts, calRecordBackup, sizeof(CalPt) * oldCount);
+   calN = oldCount;
+   calRebuildTable();
+   return RC_FULL;
+  }
+  calSetDone(i, true); calRebuildTable();
+#if CAL_DEBUG
+  { char b[80]; snprintf(b, sizeof(b), "[CAL] SAVED step %u -> q=%.1f pct=%.1f (points=%u)", (unsigned)i, q, cs.pct, (unsigned)calN); calSerialDebug(b); }
+#endif
+  pumpLastDuty = cs.pct; pumpSaveLast();
+  bleSendf("CALSAVED,%u,%u,%u,%u", (unsigned)i, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f), (unsigned)v10);
+  uint8_t nx = i + 1; calCur = (nx < calNSteps) ? nx : i;
+  calCheckpointPtsQueued = calSavePts();
+  calCheckpointCurQueued = calSaveCur();
+  calCheckpointNextIndex = (nx < calNSteps) ? nx : 0xFF;
+  injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+  // Keep the session paused until both snapshots have actually reached flash.
+  calCheckpointPending = true; calCheckpointWindow = true;
+  cs.savedAt = 0; beep(2000, 60);
+ } else {
+  bool oor; float base = calLookup(q, &oor);
+  if (base < 0.5f) return RC_NOTBL;
+  cs.gsum += cs.pct / base; cs.gn++;
+  cs.savedAt = millis(); beep(2000, 60);
+  if (cs.gn >= 3) {
+   grid.f[cs.gv][cs.gt] = constrain(cs.gsum / 3.0f, 0.5f, 1.5f); grid.filled |= (uint16_t)(1 << (cs.gv * 3 + cs.gt));
+   calSaveGrid();
+   bleSendf("GRIDSAVED,%u,%u,%u", (unsigned)cs.gv, (unsigned)cs.gt, (unsigned)(grid.f[cs.gv][cs.gt] * 1000.0f + 0.5f));
+   calSessStop();
+  } else calGoto(cs.gn);
+ }
+ return RC_OK;
+}
+
+void calCheckpointTick() {
+ if (!calCheckpointPending) return;
+ if (!calCheckpointPtsQueued) calCheckpointPtsQueued = calSavePts();
+ if (!calCheckpointCurQueued) calCheckpointCurQueued = calSaveCur();
+ if (!calCheckpointPtsQueued || !calCheckpointCurQueued) return;
+ if (blobHasPendingKey("pts") || blobHasPendingKey("cur")) return;
+ uint8_t next = calCheckpointNextIndex;
+ calCheckpointPending = false; calCheckpointPtsQueued = false;
+ calCheckpointCurQueued = false; calCheckpointNextIndex = 0xFF;
+ calCheckpointWindow = false; cs.savedAt = millis();
+ if (next != 0xFF) {
+  if (!calGoto(next)) calSessStop();
+ } else { calDoneAt = millis(); calSessStop(); }
+}
+
+void calSafetyTick(bool linkBle) {
+ if (cs.mode == CM_OFF) return;
+ uint32_t now = millis();
+#if CAL_DEBUG
+ static uint32_t dbgAt = 0;
+ if (now - dbgAt > 3000) {
+  dbgAt = now; char b[160];
+  snprintf(b, sizeof(b), "[CAL] step=%u V=%.2f T=%.1f tempOk=%d stab=%lus win=%d tStable=%d warn=%u pct=%.1f", (unsigned)cs.idx, supplyV, tempC, tempOk ? 1 : 0, (unsigned long)calStabSec(), calInWindow() ? 1 : 0, tempStable() ? 1 : 0, calWarnMask(), cs.pct);
+  Serial.println(b);
+ }
+#endif
+ if (cs.paused) return;
+ if (!pumpSensorCalibrationReady()) { beep(600, 300); calSessStop(); return; }
+ if (now - max(cs.stepT0, cs.moveT) > CAL_MAX_STEP_MS) { beep(600, 300); calSessStop(); return; }
+ if (cs.src == 1 && linkBle && now - phoneHbAt > PHONE_HB_TIMEOUT_MS) calPause();
+}
+
+enum { LK_OFF = 0, LK_TIMER = 1, LK_P2 = 2, LK_RES = 3 };
+struct LeakT { uint8_t st; uint32_t t0; int16_t p1, p2; bool pass; uint8_t lastSec; } lk = {LK_OFF, 0, 300, 300, false, 0};
+void lkBegin() {
+ injStop(); injOn = false; pumpMode = PM_OFF;
+ lk.st = LK_TIMER; lk.t0 = millis(); lk.p1 = LEAK_TARGET_X100; lk.p2 = lk.p1; lk.lastSec = 99;
+ screen = SCR_LEAKT; flipDir = 1; dirty = true; beep(1800, 80);
+}
+void lkEnd() { lk.st = LK_OFF; gotoScreen(SCR_MAIN, -1); }
+uint32_t lkRemainSec() { uint32_t el = millis() - lk.t0; return el >= LEAK_HOLD_MS ? 0 : (LEAK_HOLD_MS - el + 999) / 1000; }
+void lkTick() {
+ if (lk.st != LK_TIMER) return;
+ uint32_t el = millis() - lk.t0;
+ uint8_t sec = (uint8_t)lkRemainSec();
+ if (sec != lk.lastSec) { lk.lastSec = sec; if (sec <= 3 && sec > 0) beep(1500, 40); dirty = true; }
+ if (el >= LEAK_HOLD_MS) { beep(2200, 600); lk.st = LK_P2; lk.p2 = lk.p1; dirty = true; }
+}
+void lkSetP1(int v) { lk.p1 = constrain(v, 0, 1000); dirty = true; }
+void lkSetP2(int v) { lk.p2 = constrain(v, 0, 1000); dirty = true; }
+void lkOk() {
+ if (lk.st == LK_P2) { int drop = lk.p1 - lk.p2; if (drop < 0) drop = 0; lk.pass = (drop <= (int)cset.leakLimit); lk.st = LK_RES; beep(lk.pass ? 2200 : 600, lk.pass ? 120 : 350); dirty = true;
+  bleSendf("LKRES,%d,%d,%d,%d", (int)lk.p1, (int)lk.p2, drop, lk.pass ? 1 : 0); }
+ else if (lk.st == LK_RES) lkEnd();
+}
+
+enum { QC_OFF = 0, QC_RUN = 1, QC_ENTER = 2, QC_RES = 3 };
+struct QuickC { uint8_t st; int16_t reading; int16_t diff; bool bad; uint8_t step; uint32_t t0; } qc = {QC_OFF, 300, 0, false, 1, 0};
+bool qcBegin() {
+ if (startBlocked() || !pumpSensorCalibrationReady() || !calibrationValid() || !tblOk || calNSteps < 2) { beep(600, 300); return false; }
+ qc.step = constrain((int)cset.qcStep, 1, (int)calNSteps - 1);
+ const CalStepDef &s = calSteps[qc.step];
+ const uint8_t qcMask = calEffMask(s);
+ if (qcMask == 0) { beep(600, 300); return false; }
+ injOn = false; injStop();
+ g_mask = qcMask;
+ if (injRmtFault) { pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); beep(600, 300); return false; }
+ g_rpm = s.rpm; g_pulseUs = s.pulse; injOn = true; injStart();
+ if (injRmtFault || (!g_run && !injStartPending)) {
+  injOn = false; injStop(); pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); beep(600, 300); return false;
+ }
+ pumpMode = PM_WORK; pumpOfs = 0; pumpOfsLock = true; pumpPrime();
+ qc.st = QC_RUN; qc.reading = cset.pTarget; qc.diff = 0; qc.bad = false; qc.t0 = millis();
+ screen = SCR_QC; flipDir = 1; dirty = true; beep(1800, 60);
+ return true;
+}
+void qcEnd() { stopAll(); injOn = false; pumpOfsLock = false; qc.st = QC_OFF; calStage = 0; gotoScreen(SCR_CAL, -1); }
+void qcSetReading(int v) { qc.reading = constrain(v, 0, 1000); dirty = true; }
+void qcOk() {
+ if (qc.st == QC_RUN) { qc.st = QC_ENTER; beep(2200, 20); dirty = true; }
+ else if (qc.st == QC_ENTER) {
+  qc.diff = qc.reading - (int)cset.pTarget; qc.bad = abs(qc.diff) > (int)cset.qcTol;
+  stopAll(); injOn = false; qc.st = QC_RES; beep(qc.bad ? 600 : 2200, qc.bad ? 350 : 120); dirty = true;
+  bleSendf("QCRES,%d,%d,%d,%d", (int)qc.reading, (int)cset.pTarget, (int)qc.diff, qc.bad ? 1 : 0);
+ } else if (qc.st == QC_RES) qcEnd();
+}
+
+
+// ============================== USER INTERFACE ==============================
+// calIdle() is implemented in ble.h, which is included after this UI header.
+static bool calIdle();
+
+Btn btnNext = {PIN_NEXT, false, 0};
+Btn btnPrev = {PIN_PREV, false, 0};
+Btn btnBack = {PIN_BACK, false, 0};
+Btn btnOk   = {PIN_OK,     false, 0};
+Btn btnPUp  = {PIN_P_UP,   false, 0};
+Btn btnPDn  = {PIN_P_DN,   false, 0};
+bool btnPressed(Btn &b) {
+ bool raw = (digitalRead(b.pin) == LOW);
+ uint32_t now = millis();
+ if (raw != b.state && now - b.t > 30) {
+  b.t = now; b.state = raw;
+  if (raw) return true;
+ }
+ return false;
+}
+
+struct BeepItem { uint16_t freq, ms; };
+static BeepItem beepQueue[8];
+static uint8_t beepHead = 0, beepTail = 0;
+static bool beepActive = false;
+static uint32_t beepStartedAt = 0;
+static uint16_t beepDurationMs = 0;
+void beepInit() {
+ ledcAttachChannel(PIN_BUZ, 2000, 8, BUZ_CH);
+ ledcWriteTone(PIN_BUZ, 0);
+}
+static void beepTone(uint16_t freq) {
+ ledcWriteTone(PIN_BUZ, freq);
+}
+void beep(uint16_t freq, uint16_t ms) {
+ if (!freq || !ms) return;
+ uint8_t next = (uint8_t)((beepHead + 1U) & 7U);
+ if (next == beepTail) return;
+ beepQueue[beepHead] = {freq, ms}; beepHead = next;
+}
+void beepTick() {
+ uint32_t now = millis();
+ if (beepActive && (uint32_t)(now - beepStartedAt) >= beepDurationMs) {
+  beepTone(0); beepActive = false;
+ }
+ if (!beepActive && beepTail != beepHead) {
+  BeepItem item = beepQueue[beepTail]; beepTail = (uint8_t)((beepTail + 1U) & 7U);
+  beepDurationMs = item.ms; beepStartedAt = now; beepActive = true;
+  beepTone(item.freq);
+ }
+}
+void drawFa(const FaImg &im, int16_t xRight, int16_t y, uint16_t col = WHITE) {
+ display.drawBitmap(xRight - im.w + 1, y, im.data, im.w, im.h, col);
+}
+void drawFaCenter(const FaImg &im, int16_t y, uint16_t col = WHITE) {
+ display.drawBitmap((128 - im.w) / 2, y, im.data, im.w, im.h, col);
+}
+int numWidth(long v) { char b[12]; snprintf(b, sizeof(b), "%ld", v); return strlen(b) * FA_DIGIT_W; }
+void drawNum(int16_t x, int16_t y, long v, uint16_t col = WHITE) {
+ char b[12]; snprintf(b, sizeof(b), "%ld", v);
+ for (char *p = b; *p; p++) {
+  if (*p >= '0' && *p <= '9') display.drawBitmap(x, y, FA_DIGITS[*p - '0'], FA_DIGIT_W, 16, col);
+  x += FA_DIGIT_W;
+ }
+}
+static inline void drawPixel2xFast(uint8_t *fb, int16_t x, int16_t y, uint16_t col) {
+ for (int8_t dy = 0; dy < 2; dy++) for (int8_t dx = 0; dx < 2; dx++) {
+  int16_t px = x + dx, py = y + dy;
+  if (px < 0 || px >= 128 || py < 0 || py >= 64) continue;
+  uint16_t index = (uint16_t)(py >> 3) * 128U + (uint16_t)px;
+  uint8_t bit = (uint8_t)(1U << (py & 7));
+  if (col == WHITE) fb[index] |= bit; else fb[index] &= (uint8_t)~bit;
+ }
+}
+void drawNumBig(int16_t x, int16_t y, long v, uint16_t col = WHITE) {
+ char b[12]; snprintf(b, sizeof(b), "%ld", v);
+ uint8_t *fb = display.getBuffer();
+ if (!fb) return;
+ for (char *p = b; *p; p++) {
+  if (*p >= '0' && *p <= '9') {
+   for (int j = 0; j < 16; j++) {
+    uint8_t row = FA_DIGITS[*p - '0'][j];
+    for (int i = 0; i < FA_DIGIT_W; i++)
+     if (row & (0x80 >> i)) drawPixel2xFast(fb, x + i * 2, y + j * 2, col);
+   }
+  }
+  x += FA_DIGIT_W * 2;
+ }
+}
+int big1Width(uint16_t t) { return numWidth(t / 10) * 2 + 6 + FA_DIGIT_W * 2; }
+void drawNum1Big(int16_t x, int16_t y, uint16_t t, uint16_t col = WHITE) {
+ drawNumBig(x, y, t / 10, col);
+ x += numWidth(t / 10) * 2;
+ display.fillRect(x + 2, y + 18, 4, 4, col);
+ drawNumBig(x + 6, y, t % 10, col);
+}
+int num1Width(uint16_t t) { return numWidth(t / 10) + 3 + FA_DIGIT_W; }
+void drawNum1(int16_t x, int16_t y, uint16_t t, uint16_t col = WHITE) {
+ drawNum(x, y, t / 10, col);
+ x += numWidth(t / 10);
+ display.fillRect(x + 1, y + 9, 2, 2, col);
+ drawNum(x + 3, y, t % 10, col);
+}
+void drawSmall(int16_t x, int16_t y, const char *s, uint16_t col = WHITE) {
+ display.setTextSize(1); display.setTextColor(col); display.setCursor(x, y + 4); display.print(s);
+}
+uint32_t animF = 0;
+const float DEG = 0.0174533f;
+void drawGear(int cx, int cy, int r, int teeth, int angDeg) {
+ display.drawCircle(cx, cy, r, WHITE);
+ display.drawCircle(cx, cy, r / 3, WHITE);
+ int len = r / 3 + 2;
+ for (int t = 0; t < teeth; t++) {
+  float a = (angDeg + t * 360.0f / teeth) * DEG;
+  float c = cosf(a), s = sinf(a);
+  int x1 = cx + (int)lroundf(c * r),         y1 = cy + (int)lroundf(s * r);
+  int x2 = cx + (int)lroundf(c * (r + len)), y2 = cy + (int)lroundf(s * (r + len));
+  int px = (int)lroundf(-s), py = (int)lroundf(c);
+  display.drawLine(x1, y1, x2, y2, WHITE);
+  display.drawLine(x1 + px, y1 + py, x2 + px, y2 + py, WHITE);
+ }
+}
+void drawInjV(int cx, int f) {
+ display.fillRect(cx - 5, 0, 3, 3, WHITE); display.fillRect(cx + 2, 0, 3, 3, WHITE);
+ display.drawRect(cx - 8, 3, 16, 7, WHITE);
+ display.drawRoundRect(cx - 10, 10, 20, 26, 3, WHITE);
+ for (int y = 14; y <= 32; y += 4) display.drawFastHLine(cx - 7, y, 14, WHITE);
+ display.drawFastHLine(cx - 9, 38, 18, WHITE); display.drawFastHLine(cx - 9, 40, 18, WHITE);
+ display.drawRect(cx - 5, 42, 10, 5, WHITE);
+ display.drawLine(cx - 5, 47, cx - 2, 51, WHITE); display.drawLine(cx + 5, 47, cx + 2, 51, WHITE);
+ display.drawFastHLine(cx - 2, 51, 5, WHITE);
+ int ln = 2 + (f % 6) * 2;
+ const int8_t dxs[5] = {-9, -4, 0, 4, 9};
+ for (int k = 0; k < 5; k++)
+  for (int t = 2; t <= ln; t += 2)
+   display.drawPixel(cx + dxs[k] * t / 12, 53 + t, WHITE);
+}
+void drawCardIcon(uint8_t act, int f);
+void drawDropShape(int x, int y) {
+ display.fillCircle(x, y, 3, WHITE);
+ display.fillTriangle(x, y - 7, x - 3, y - 1, x + 3, y - 1, WHITE);
+}
+
+enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_RES, ACT_LEAK, ACT_FULL, ACT_UMAX, ACT_SINGLE, ACT_COIL, ACT_SETTINGS, ACT_COUNT };
+void drawCardIcon(uint8_t act, int f) {
+ switch (act) {
+  case ACT_COIL:
+   for (int i = 0; i < 4; i++) { int x = 29 + i * 23; display.drawRoundRect(x, 12, 14, 25, 3, WHITE); display.drawFastHLine(x + 3, 18, 8, WHITE); display.drawFastHLine(x + 3, 24, 8, WHITE); display.drawFastHLine(x + 3, 30, 8, WHITE); display.drawFastVLine(x + 7, 37, 8, WHITE); }
+   break;
+  case ACT_SETTINGS:
+   drawGear(50, 29, 11, 8, f * 9);
+   drawGear(80, 21, 7, 6, 18 - f * 12);
+   break;
+  case ACT_CLEAN:
+   display.fillCircle(64, 31, 6, WHITE);
+   display.fillTriangle(64, 17, 58, 29, 70, 29, WHITE);
+   for (int k = 0; k < 8; k++) {
+    float a = (f * 14 + k * 45) * DEG;
+    int x = 64 + (int)(18 * cosf(a)), y = 27 + (int)(17 * sinf(a));
+    if (k < 3) display.fillCircle(x, y, 2, WHITE); else display.drawPixel(x, y, WHITE);
+   }
+   break;
+  case ACT_RES: {
+   static const int8_t zx[10] = {18, 34, 40, 50, 60, 70, 80, 90, 94, 110};
+   static const int8_t zy[10] = {32, 32, 24, 40, 24, 40, 24, 40, 32, 32};
+   for (int i = 0; i < 9; i++) display.drawLine(zx[i], zy[i], zx[i + 1], zy[i + 1], WHITE);
+   float u = (f % 24) / 24.0f * 9.0f;
+   int sg2 = (int)u; float fr = u - sg2;
+   int px = zx[sg2] + (int)((zx[sg2 + 1] - zx[sg2]) * fr), py = zy[sg2] + (int)((zy[sg2 + 1] - zy[sg2]) * fr);
+   display.fillCircle(px, py, 2, WHITE);
+   display.setTextSize(2); display.setTextColor(WHITE); display.setCursor(58, 6); display.write(0xEA);
+   display.setTextSize(1);
+  } break;
+  case ACT_LEAK: {
+   display.fillRect(58, 6, 12, 6, WHITE);
+   display.drawFastHLine(54, 12, 20, WHITE);
+   display.drawFastHLine(30, 44, 68, WHITE);
+   int p = f % 16;
+   if (p < 4)       display.fillCircle(64, 14 + p / 2, p / 2 + 1, WHITE);
+   else if (p < 12) drawDropShape(64, 14 + (p - 4) * 3);
+   else { int r = (p - 11) * 7; display.drawFastHLine(64 - r, 42, 2 * r, WHITE); }
+  } break;
+  case ACT_MANUAL: {
+   display.drawCircle(64, 27, 15, WHITE);
+   for (int a = -120; a <= 120; a += 40) {
+    float r = (a - 90) * DEG;
+    display.drawLine(64 + (int)(15 * cosf(r)), 27 + (int)(15 * sinf(r)), 64 + (int)(19 * cosf(r)), 27 + (int)(19 * sinf(r)), WHITE);
+   }
+   int ph = f % 24; float t = (ph < 12) ? ph / 12.0f : (24 - ph) / 12.0f;
+   float ang = (-120 + 240 * t - 90) * DEG;
+   display.drawLine(64, 27, 64 + (int)(11 * cosf(ang)), 27 + (int)(11 * sinf(ang)), WHITE);
+   display.fillCircle(64, 27, 2, WHITE);
+  } break;
+  case ACT_SINGLE: {
+   display.fillRect(60, 5, 3, 4, WHITE); display.fillRect(66, 5, 3, 4, WHITE);
+   display.drawRect(56, 9, 16, 15, WHITE);
+   display.drawRect(60, 24, 8, 4, WHITE);
+   display.drawLine(60, 28, 63, 31, WHITE); display.drawLine(68, 28, 65, 31, WHITE);
+   int ln = 2 + (f % 6) * 2;
+   const int8_t dxs[5] = {-6, -3, 0, 3, 6};
+   for (int k = 0; k < 5; k++)
+    for (int t = 2; t <= ln; t += 2) display.drawPixel(64 + dxs[k] * t / 12, 33 + t, WHITE);
+   int o = (f % 4 < 2) ? 0 : 2;
+   int x1 = 42 + o, x2 = 86 - o, y1 = 6 + o, y2 = 44 - o;
+   display.drawFastHLine(x1, y1, 6, WHITE);     display.drawFastVLine(x1, y1, 6, WHITE);
+   display.drawFastHLine(x2 - 5, y1, 6, WHITE); display.drawFastVLine(x2, y1, 6, WHITE);
+   display.drawFastHLine(x1, y2, 6, WHITE);     display.drawFastVLine(x1, y2 - 5, 6, WHITE);
+   display.drawFastHLine(x2 - 5, y2, 6, WHITE); display.drawFastVLine(x2, y2 - 5, 6, WHITE);
+  } break;
+  case ACT_ULTRA:
+   display.fillRect(54, 43, 20, 4, WHITE);
+   for (int k = 0; k < 3; k++) {
+    int r = (f * 2 + k * 11) % 33;
+    if (r > 5) display.drawCircle(64, 46, r, WHITE);
+   }
+   break;
+  case ACT_UMAX: {
+   for (int c = 0; c < 3; c++) {
+    int x0 = 14 + c * 34;
+    display.drawLine(x0, 44, x0 + 22, 12, WHITE);
+    display.drawLine(x0 + 22, 12, x0 + 22, 44, WHITE);
+    display.drawFastHLine(x0 + 22, 44, 12, WHITE);
+   }
+   int u = (f * 3) % 102, l = u % 34;
+   int y = (l < 22) ? 44 - l * 32 / 22 : 44;
+   display.fillCircle(14 + u, y, 3, WHITE);
+  } break;
+  case ACT_FULL: {
+   for (int d = 180; d >= 0; d -= 3) display.drawPixel(64 + (int)(20 * cosf(d * DEG)), 40 - (int)(20 * sinf(d * DEG)), WHITE);
+   for (int d = 180; d >= 0; d -= 15) {
+    int r1 = (d < 45) ? 13 : 16;
+    display.drawLine(64 + (int)(r1 * cosf(d * DEG)), 40 - (int)(r1 * sinf(d * DEG)), 64 + (int)(20 * cosf(d * DEG)), 40 - (int)(20 * sinf(d * DEG)), WHITE);
+   }
+   int ang = 20 + (int)(7 * sinf(f * 1.9f));
+   display.drawLine(64, 40, 64 + (int)(17 * cosf(ang * DEG)), 40 - (int)(17 * sinf(ang * DEG)), WHITE);
+   display.fillCircle(64, 40, 3, WHITE);
+  } break;
+ }
+}
+static uint8_t bufOld[1024], bufNew[1024];
+static bool flipAnimActive = false;
+static int8_t flipAnimDir = 1;
+static uint8_t flipAnimFrame = 0;
+static uint32_t flipAnimLastAt = 0;
+
+void flipAnimate(int8_t dir) {
+ flipAnimDir = dir; flipAnimFrame = 0; flipAnimLastAt = 0; flipAnimActive = true;
+}
+void flipAnimateTick() {
+ if (!flipAnimActive || (uint32_t)(millis() - flipAnimLastAt) < 18U) return;
+ flipAnimLastAt = millis();
+ uint8_t *b = display.getBuffer();
+ if (flipAnimFrame >= 3) {
+  memcpy(b, bufNew, 1024); displayFlushMeasured(); flipAnimActive = false; return;
+ }
+ int s = 40 * (flipAnimFrame + 1);
+ for (int pg = 0; pg < 8; pg++) {
+  const uint8_t *o = bufOld + pg * 128, *n = bufNew + pg * 128;
+  uint8_t *dst = b + pg * 128;
+  for (int x = 0; x < 128; x++) {
+   if (flipAnimDir > 0) { int sx = x + s; dst[x] = (sx < 128) ? o[sx] : n[sx - 128]; }
+   else { int sx = x - s; dst[x] = (sx >= 0) ? o[sx] : n[sx + 128]; }
+  }
+ }
+ int edge = (flipAnimDir > 0) ? 128 - s : s;
+ if (edge >= 0 && edge < 128) for (int pg = 0; pg < 8; pg++) b[pg * 128 + edge] = 0xFF;
+ displayFlushMeasured(); flipAnimFrame++;
+}
+enum TestId : uint8_t { TST_FULL, TST_LEAK, TST_CLEAN, TST_MANUAL, TST_ULTRA, TST_SINGLE, TST_UMAX, TST_COUNT };
+const FaImg *testNames[TST_COUNT] = {
+ &FA_T_FULL, &FA_T_LEAK, &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_C_ULTRA
+};
+void drawTestTitle(uint8_t t, int16_t xRight, int16_t y, bool withNum) {
+ (void)withNum;
+ drawFa(*testNames[t], xRight, y);
+}
+// The pulse engine limits the pulse width to 80 % of the injection period; clamp here so the
+// value shown on screen is the value actually used.
+static uint32_t clampPulseUs(uint32_t rpm, uint32_t pulse) {
+ if (rpm < 100) rpm = 100;
+ uint32_t maxP = (120000000UL / rpm / 10U) * 8U;
+ if (maxP > 32767U) maxP = 32767U;
+ return pulse > maxP ? maxP : pulse;
+}
+void profile(uint8_t t, uint32_t el, uint32_t tot, uint32_t &rpm, uint32_t &pulse, bool &inject) {
+ inject = true;
+ switch (t) {
+  case TST_FULL: {
+   uint32_t slot = UM_FLOW_MS / 5U;
+   uint8_t k = (uint8_t)min((uint32_t)4, (el % UM_FLOW_MS) / slot);
+   rpm = UM_FLOW_PROFILE[k].rpm; pulse = UM_FLOW_PROFILE[k].pulse;
+  } break;
+  case TST_LEAK:   inject = false; rpm = 0; pulse = 0; break;
+  case TST_CLEAN:
+   if (el < LEAK_PHASE_MS) { inject = false; rpm = 0; pulse = 0; }
+   else {
+    uint32_t k = (el - LEAK_PHASE_MS) / CLEAN_STEP_MS;
+    if (k >= CLEAN_STEPS) k = CLEAN_STEPS - 1;
+    rpm = CLEAN_TABLE[k].rpm;
+    pulse = CLEAN_TABLE[k].pulse;
+    if (pulse > CLEAN_MAX_PULSE_US) pulse = CLEAN_MAX_PULSE_US;
+   }
+   break;
+  case TST_MANUAL: rpm = man.rpm; pulse = clampPulseUs(rpm, man.pulse); break;
+  case TST_ULTRA:  rpm = ULTRA_RPM; pulse = ULTRA_PULSE_US; break;
+  case TST_SINGLE: rpm = sg.rpm; pulse = clampPulseUs(rpm, sg.pulse); break;
+  default: rpm = 0; pulse = 0; inject = false;
+ }
+}
+enum ParamId : uint8_t { P_MAN_RPM, P_MAN_PULSE, P_MAN_SEC, P_SG_INJ, P_SG_RPM, P_SG_PULSE, P_SG_SEC, P_UL_SEC, P_CFG_CYL, P_CFG_TIME };
+long pGet(uint8_t id) {
+ switch (id) {
+  case P_MAN_RPM: return man.rpm;   case P_MAN_PULSE: return man.pulse;   case P_MAN_SEC: return man.timeSec;
+  case P_SG_INJ: return sg.mask;    case P_SG_RPM: return sg.rpm;         case P_SG_PULSE: return sg.pulse;   case P_SG_SEC: return sg.sec;
+  case P_UL_SEC: return ultraSec;   case P_CFG_CYL: return cfg.cyl;       case P_CFG_TIME: return cfg.timeSec;
+ }
+ return 0;
+}
+void pRange(uint8_t id, long &mn, long &mx, long &st) {
+ switch (id) {
+  case P_MAN_RPM:       mn = 300; mx = 6500;  st = 100; break;
+  case P_SG_RPM:        mn = 300; mx = 6500;  st = 50;  break;
+  case P_MAN_PULSE:     mn = 500; mx = 20000; st = 500; break;
+  case P_SG_PULSE:      mn = 500; mx = 20000; st = 100; break;
+  case P_MAN_SEC: case P_SG_SEC:                     mn = 10;  mx = 900;   st = 10;  break;
+  case P_SG_INJ:   mn = 1;  mx = (1L << cfg.cyl) - 1; st = 1; break;
+  case P_UL_SEC:   mn = 10; mx = 1800;       st = 10; break;
+  case P_CFG_CYL:  mn = 1;  mx = 4;          st = 1;  break;
+  case P_CFG_TIME: mn = 10; mx = 600;        st = 10; break;
+  default:         mn = 0;  mx = 100;        st = 1;
+ }
+}
+void pSet(uint8_t id, long v) {
+ long mn, mx, st; pRange(id, mn, mx, st);
+ if (v < mn) v = mn;
+ if (v > mx) v = mx;
+ switch (id) {
+  case P_MAN_RPM: man.rpm = v; break;     case P_MAN_PULSE: man.pulse = v; break;   case P_MAN_SEC: man.timeSec = v; break;
+  case P_SG_INJ: sg.mask = (uint8_t)v & (uint8_t)((1U << cfg.cyl) - 1U); if (!sg.mask) sg.mask = 1; for (uint8_t i = 0; i < cfg.cyl; i++) if (sg.mask & (1U << i)) { sg.inj = i + 1; break; } break;
+  case P_SG_RPM: sg.rpm = v; break;         case P_SG_PULSE: sg.pulse = v; break;   case P_SG_SEC: sg.sec = v; break;
+  case P_UL_SEC: ultraSec = v; break;     case P_CFG_CYL: { uint8_t oldCyl = cfg.cyl; cfg.cyl = (uint8_t)v; if (cfg.cyl != oldCyl) cylChanged(); } break;       case P_CFG_TIME: cfg.timeSec = v; break;
+ }
+}
+
+const FaImg *pLabel(uint8_t id) {
+ switch (id) {
+  case P_MAN_RPM: case P_SG_RPM:       return &FA_L_RPM;
+  case P_MAN_PULSE: case P_SG_PULSE: return &FA_L_PULSE;
+  case P_MAN_SEC: case P_SG_SEC: case P_UL_SEC: return &FA_C_TIMES;
+  case P_SG_INJ:   return &FA_L_INJ;
+  case P_CFG_CYL:  return &FA_S_CYL;
+  case P_CFG_TIME: return &FA_S_TIME;
+  default:         return &FA_C_STEP;
+ }
+}
+bool pIsPulse(uint8_t id) { return id == P_MAN_PULSE || id == P_SG_PULSE; }
+const uint8_t SEQ_MAN[3] = { P_MAN_RPM, P_MAN_PULSE, P_MAN_SEC };
+const uint8_t SEQ_SG[4]  = { P_SG_INJ, P_SG_RPM, P_SG_PULSE, P_SG_SEC };
+const uint8_t SEQ_UL[1]  = { P_UL_SEC };
+uint8_t        oneSeq[1] = { 0 };
+const uint8_t *wizSeq = SEQ_MAN;
+uint8_t        wizLen = 3, wizIdx = 0, wizKind = 1, paramRet = SCR_MAIN;
+uint16_t resTenths[4] = {0, 0, 0, 0};
+uint8_t  resStatus[4] = {RS_OPEN, RS_OPEN, RS_OPEN, RS_OPEN};
+bool     resAllOk = false;
+bool     resFromWash = false;
+uint32_t resShownAt = 0;
+enum ResPhase : uint8_t { RES_PHASE_IDLE = 0, RES_PHASE_DWELL };
+static uint8_t resPhase = RES_PHASE_IDLE, resOwner = RES_OWNER_NONE;
+static uint8_t resRequestedMask = 0, resNewEnableMask = 0;
+static uint8_t resChannel = 0, resOrdinal = 0, resCount = 0, resSampleCount = 0;
+static uint16_t resLiveTenths = 0;
+static uint32_t resSessionAt = 0, resChannelAt = 0, resSampleAt = 0, resUiAt = 0;
+static uint32_t resSampleSumMv = 0;
+const FaImg *mainItems[ACT_COUNT] = {
+ &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_RES, &FA_T_LEAK, &FA_T_FULL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_T_COIL, &FA_M_SETTINGS
+};
+const int8_t actTest[ACT_COUNT] = { TST_CLEAN, -1, -1, -1, TST_LEAK, TST_FULL, -1, -1, -1, -1 };
+const FaImg *rsText[4]   = { &FA_R_OK, &FA_R_BAD, &FA_R_OPEN, &FA_R_SHORT };
+void gotoScreen(uint8_t s, int8_t dir) { screen = s; flipDir = dir; dirty = true; }
+void moveCard(uint8_t &idx, uint8_t n, int d) {
+ idx = (idx + n + (d % (int)n)) % n;
+ flipDir = (d > 0) ? 1 : -1;
+ dirty = true;
+}
+void moveSel(uint8_t &idx, uint8_t n, int d) {
+ uint8_t before = idx;
+ idx = (idx + n + (d % (int)n)) % n;
+ if (idx / 3 != before / 3) flipDir = (d > 0) ? 1 : -1;
+ dirty = true;
+}
+void setWizard(uint8_t kind) {
+ wizKind = kind;
+ if (kind == 1)      { wizSeq = SEQ_MAN; wizLen = 3; }
+ else if (kind == 2) { wizSeq = SEQ_SG;  wizLen = 4; sgSelectIdx = 0; if (!sg.mask) sg.mask = 1; }
+ else                { wizSeq = SEQ_UL;  wizLen = 1; }
+}
+void startWizard(uint8_t kind) { setWizard(kind); wizIdx = 0; gotoScreen(SCR_PARAM, 1); }
+void wizardResume(uint8_t kind) { setWizard(kind); wizIdx = wizLen - 1; gotoScreen(SCR_PARAM, -1); }
+void startOneParam(uint8_t id, uint8_t ret) {
+ oneSeq[0] = id; wizSeq = oneSeq; wizLen = 1; wizIdx = 0; wizKind = 0; paramRet = ret;
+ gotoScreen(SCR_PARAM, 1);
+}
+uint32_t leakPhaseMs() {
+ if (curTest == TST_CLEAN)  return LEAK_PHASE_MS;
+ return 0;
+}
+uint32_t nextBoundary(uint32_t el) {
+ if (curTest == TST_CLEAN) {
+  for (uint8_t k = 0; k <= CLEAN_STEPS; k++) {
+   uint32_t b = LEAK_PHASE_MS + (uint32_t)k * CLEAN_STEP_MS;
+   if (b > el) return b;
+  }
+  return testTotal;
+ }
+ return 0;
+}
+void stepInfo(uint32_t el) {
+ runStepTot = 0; runStepNo = 0;
+ if (curTest == TST_CLEAN) {
+  runStepTot = CLEAN_STEPS;
+  if (el >= LEAK_PHASE_MS) { uint32_t k = 1 + (el - LEAK_PHASE_MS) / CLEAN_STEP_MS; runStepNo = (k > CLEAN_STEPS) ? CLEAN_STEPS : k; }
+ }
+}
+enum PrepOwner : uint8_t { PREP_OWNER_NONE = 0, PREP_OWNER_TEST = 1, PREP_OWNER_UMAX = 2 };
+bool testPrepActive = false;
+uint8_t testPrepStage = 0, testPrepOwner = PREP_OWNER_NONE, testPrepMask = 0, testPrepRunMask = 0, testPrepReturnMode = PM_OFF;
+uint32_t testPrepAt = 0, testPrepOpenAt = 0, testPrepDrawAt = 0;
+static bool washDrainActive = false, washDrainTimingStarted = false, washDrainResult = false;
+static uint8_t washDrainOwner = PREP_OWNER_NONE;
+static uint32_t washDrainAt = 0, washDrainDrawAt = 0;
+void stopAll() {
+ testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;
+ washDrainActive = false; washDrainTimingStarted = false; washDrainOwner = PREP_OWNER_NONE;
+ 
+ pumpHardOff();
+ digitalWrite(PIN_RAIL, RELAY_OFF);
+ injStop();
+ injOn = false;
+ pumpSaveLast();   
+}
+
+bool washDrainStart(uint8_t owner, bool result) {
+ if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
+     washDrainActive || testPrepActive || resBusy ||
+     !injRmtCoreReady || injRmtFault || hardFault()) return false;
+ uint8_t safeMask = 0;
+ const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
+ uint8_t requested = (uint8_t)(configuredMask & injEnMask & 0x0F); // Use only injectors that passed the resistance check.
+ for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
+  uint8_t bit = (uint8_t)(1U << i);
+  if ((requested & bit) && resStatus[i] == RS_OK && resInRange(resTenths[i])) safeMask |= bit;
+ }
+ if (!safeMask) return false;
+
+ // Stop and delete every RMT channel before switching the injector pins to
+ // steady GPIO HIGH. RMT pulse mode cannot provide a continuous 2-second bleed.
+ pumpHardOff(); pumpMode = PM_OFF; pumpOfsLock = false;
+ injOn = false;
+ injStop();
+ if (injRmtFault || g_run || injStartPending) {
+  pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injOn = false;
+  return false;
+ }
+ for (uint8_t i = 0; i < 4; i++) {
+  if (injRmtChan[i] || injRmtEnabled[i]) {
+   injRmtFault = true;
+   digitalWrite(PIN_RAIL, RELAY_OFF);
+   return false;
+  }
+  pinMode(INJ_PINS[i], OUTPUT);
+  digitalWrite(INJ_PINS[i], LOW);
+ }
+ g_mask = safeMask;
+ digitalWrite(PIN_RAIL, RELAY_ON);
+ for (uint8_t i = 0; i < 4; i++) if (safeMask & (1U << i)) digitalWrite(INJ_PINS[i], HIGH);
+ injOn = true;
+ washDrainOwner = owner; washDrainResult = result;
+ washDrainAt = millis(); washDrainDrawAt = 0; washDrainTimingStarted = true; washDrainActive = true;
+ deadStart = 0;
+ return true;
+}
+void washDrainFinish(bool ok) {
+ washDrainActive = false; washDrainTimingStarted = false; washDrainDrawAt = 0;
+ bleCycleRemoteOwned = false;
+ pumpHardOff(); injOn = false; injStop(); injPinsForceLow(); digitalWrite(PIN_RAIL, RELAY_OFF);
+ doneOk = ok;
+ if (washDrainOwner == PREP_OWNER_UMAX) { bleSendf("UM_END,%u", ok ? 1 : 0); umNeedsDrain = false; }
+ washDrainOwner = PREP_OWNER_NONE;
+ testNeedsDrain = false;
+ if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
+ screen = SCR_DONE; flipDir = 0; dirty = true;
+}
+void drawWashMotion(bool drain);
+void washDrainTick(bool back) {
+ if (!washDrainActive) return;
+ // Drain completion is safety-critical: ignore navigation/STOP while the
+ // fixed 2-second release window is running; a hard fault still aborts it.
+ (void)back;
+ if (!washDrainTimingStarted || !injOn || !injRmtCoreReady || injRmtFault || hardFault()) {
+  washDrainFinish(false); return;
+ }
+ if (!washDrainDrawAt || (uint32_t)(millis() - washDrainDrawAt) >= 120U) {
+  washDrainDrawAt = millis(); drawWashMotion(true);
+ }
+ if ((uint32_t)(millis() - washDrainAt) >= 2000U) washDrainFinish(washDrainResult);
+}
+bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
+ if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
+     testPrepActive || washDrainActive || resBusy ||
+     !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
+     hardFault()) return false;
+ uint8_t runMask = (uint8_t)(g_mask & injEnMask & 0x0F);
+ mask &= (uint8_t)(injEnMask & 0x0F);
+ if (!mask || !runMask) return false;
+ stopAll();
+ testPrepMask = mask; testPrepRunMask = runMask; g_mask = mask;
+ for (uint8_t i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
+ 
+ digitalWrite(PIN_RAIL, RELAY_ON);
+ pumpMode = PM_MANUAL; pumpManualPct = 100.0f; pumpPrepFullDuty = true; pumpOfs = 0; pumpOfsLock = true;
+ testPrepReturnMode = returnMode; testPrepOwner = owner;
+ testPrepAt = millis();
+ // The initial one-second pump-only prime is intentional and must not be
+ // mistaken for a dry-run/deadhead condition.
+ pumpPrimeUntil = testPrepAt + TEST_PREP_PUMP_MS + 200U;
+ deadStart = 0;
+ testPrepDrawAt = 0; testPrepStage = 1; testPrepActive = true;
+ injOn = false;
+ if (owner == PREP_OWNER_UMAX) umNeedsDrain = true;
+ return true;
+}
+
+static bool heldRepeat(Btn &b, uint32_t &tNext) {
+ if (btnPressed(b)) { tNext = millis() + 450; return true; }
+ if (b.state && (int32_t)(millis() - tNext) > 0) { tNext = millis() + 120; return true; }
+ return false;
+}
+
+
+void pumpButtons() {
+ bool up = btnPressed(btnPUp), dn = btnPressed(btnPDn);
+ if (!up && !dn) return;
+ if (!pumpCtl) { beep(800, 20); return; } 
+ if (pumpManualFallbackActive() && pumpMode != PM_OFF &&
+     pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL) {
+  float next = pumpFallbackPct + (up ? PUMP_FALLBACK_STEP : 0.0f) -
+               (dn ? PUMP_FALLBACK_STEP : 0.0f);
+  next = constrain(next, 0.0f, 100.0f);
+  if (fabsf(next - pumpFallbackPct) > 0.01f) {
+   pumpFallbackPct = next; pumpOfs = 0; beep(2400, 8);
+  } else beep(800, 20);
+  lastSig = 0xFFFFFFFF; dirty = true;
+  return; 
+ }
+ if (pumpOfsLock) { beep(800, 20); return; }
+ int o = (int)pumpOfs + (up ? PUMP_OFS_STEP : 0) - (dn ? PUMP_OFS_STEP : 0);
+ o = constrain(o, -(int)PUMP_OFS_MAX, (int)PUMP_OFS_MAX);
+ if (o != pumpOfs) { pumpOfs = (int8_t)o; beep(2400, 8); } else beep(800, 20);
+ lastSig = 0xFFFFFFFF; dirty = true;
+}
+void drawMeasuring(uint8_t idx, uint8_t ord, uint8_t cnt, uint16_t tenths, uint32_t elapsed) {
+ display.clearDisplay();
+ display.cp437(true);
+ drawFaCenter(FA_M_MEAS, 0);
+ drawNum(118, 20, idx + 1);
+ drawFa(FA_L_INJ, 116, 20);
+ drawNum1(10, 20, tenths);
+ display.setTextSize(1); display.setTextColor(WHITE);
+ display.setCursor(10 + num1Width(tenths) + 2, 24); display.write(0xEA);
+ uint32_t part = (elapsed > RES_DWELL_MS) ? RES_DWELL_MS : elapsed;
+ int w = (int)(100UL * ((uint32_t)ord * RES_DWELL_MS + part) / ((uint32_t)cnt * RES_DWELL_MS));
+ display.drawRect(14, 46, 100, 10, WHITE);
+ display.fillRect(14, 46, w, 10, WHITE);
+}
+
+bool resStart(uint8_t mask, uint8_t owner) {
+ const uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
+ mask &= (uint8_t)(full & 0x0F);
+ if (!mask || resBusy || owner == RES_OWNER_NONE || owner > RES_OWNER_CAL) return false;
+ if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault || injRmtFault) return false;
+
+ stopAll();
+ if (injRmtFault) return false;
+
+ resAbort = false;
+ resBusy = true;
+ resMeasured = false;
+ resAllOk = true;
+ resOwner = owner;
+ resPhase = RES_PHASE_DWELL;
+ resRequestedMask = mask;
+ resNewEnableMask = 0;
+ resCount = (uint8_t)__builtin_popcount(mask);
+ resOrdinal = 0;
+ resSampleCount = 0;
+ resSampleSumMv = 0;
+ resSessionAt = millis();
+ resChannelAt = resSessionAt;
+ resSampleAt = 0;
+ resUiAt = 0;
+ resLiveTenths = 0;
+
+ injEnMask &= (uint8_t)~mask; 
+ for (uint8_t i = 0; i < 4; i++) {
+  if (mask & (1U << i)) { resTenths[i] = 0; resStatus[i] = RS_OPEN; }
+  pinMode(INJ_PINS[i], OUTPUT);
+  digitalWrite(INJ_PINS[i], LOW);
+ }
+ resChannel = 0;
+ while (resChannel < cfg.cyl && !(mask & (1U << resChannel))) resChannel++;
+ if (resChannel >= cfg.cyl) {
+  resBusy = false; resPhase = RES_PHASE_IDLE; resOwner = RES_OWNER_NONE;
+  return false;
+ }
+ digitalWrite(INJ_PINS[resChannel], HIGH);
+
+ if (owner == RES_OWNER_COIL) { screen = SCR_COIL; flipDir = 0; }
+ else if (owner == RES_OWNER_UMAX) { screen = SCR_UMAX; flipDir = 0; }
+ else { screen = SCR_RES; flipDir = 0; }
+ dirty = true;
+ return true;
+}
+bool resCancel(uint8_t owner) {
+ if (!resBusy || resOwner != owner) return false;
+ resAbort = true;
+ return true;
+}
+uint8_t resCurrentOwner() { return resOwner; }
+static bool resAdvanceChannel() {
+ digitalWrite(INJ_PINS[resChannel], LOW);
+ for (uint8_t i = (uint8_t)(resChannel + 1U); i < cfg.cyl; i++) {
+  if (resRequestedMask & (1U << i)) {
+   resChannel = i;
+   resOrdinal++;
+   resChannelAt = millis();
+   resSampleAt = 0;
+   resSampleCount = 0;
+   resSampleSumMv = 0;
+   resLiveTenths = 0;
+   resPhase = RES_PHASE_DWELL;
+   digitalWrite(INJ_PINS[resChannel], HIGH);
+   return true;
+  }
+ }
+ return false;
+}
+static void resComplete(bool ok);
+
+void sendRes(uint8_t phase, uint8_t mask);
+
+static const uint32_t COIL_TEST_STAGE_MS = 10000; 
+static bool coilTaskActive = false, coilPulseActive = false, coilPulseAborted = false;
+static volatile bool coilCancelRequested = false;
+static uint8_t coilTaskStage = 0, coilTaskMask = 0, coilTaskPct = 0;
+static uint32_t coilPulseAt = 0, coilPulseDrawAt = 0, coilStageOffAt = 0;
+static bool coilStageSettling = false;
+static const uint32_t COIL_SETTLE_MS = 250;
+static bool coilPulseStart(uint8_t mask, uint32_t pulseUs, uint8_t pct, uint32_t rpm) {
+ 
+ uint8_t safeMask = 0;
+ for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
+  uint8_t bit = (uint8_t)(1U << i);
+  if ((mask & injEnMask & bit) && resStatus[i] == RS_OK && resInRange(resTenths[i])) safeMask |= bit;
+ }
+ mask &= safeMask;
+ if (!mask) return false;
+ stopAll(); pumpMode = PM_OFF; pumpHardOff();
+ g_mask = mask; g_rpm = rpm; g_pulseUs = pulseUs;
+ injOn = true; injStart();
+ if (injRmtFault || (!g_run && !injStartPending)) { injOn = false; injStop(); digitalWrite(PIN_RAIL, RELAY_OFF); return false; }
+ coilTaskMask = mask; coilTaskPct = pct; coilPulseAt = millis(); coilPulseDrawAt = 0;
+ coilPulseActive = true; coilPulseAborted = false; coilStageSettling = false; dirty = true;
+ return true;
+}
+static void drawCoilProgress() {
+ display.clearDisplay(); drawFaCenter(FA_T_COIL, 0); display.drawFastHLine(0, 15, 128, WHITE);
+ drawSmall(4, 20, coilTaskPct == 40 ? "DUTY 40%" : (coilTaskPct == 60 ? "DUTY 60%" : "DUTY 80%"));
+ uint32_t elapsed = min((uint32_t)(millis() - coilPulseAt), COIL_TEST_STAGE_MS);
+ int w = (int)(100UL * elapsed / COIL_TEST_STAGE_MS);
+ display.drawRect(14, 43, 100, 9, WHITE); display.fillRect(15, 44, min(w, 98), 7, WHITE);
+ drawSmall(4, 54, "BACK = CANCEL");
+}
+static bool coilPulseTick() {
+ if (!coilPulseActive) return true;
+ bool back = btnPressed(btnBack) || blePressBack.exchange(false, std::memory_order_acq_rel);
+ if (coilCancelRequested || bleStopPending || back || injRmtFault || (!g_run && !injStartPending) || !injOn ||
+     hardFault()) {
+  coilPulseAborted = true; coilPulseActive = false;
+  injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+  return true;
+ }
+ uint32_t now = millis();
+ if ((uint32_t)(now - coilPulseAt) >= COIL_TEST_STAGE_MS) {
+  coilPulseActive = false; injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+  coilStageOffAt = millis(); coilStageSettling = true;
+  dirty = true; return true;
+ }
+ if (!coilPulseDrawAt || (uint32_t)(now - coilPulseDrawAt) >= 120U) {
+  coilPulseDrawAt = now; dirty = true;
+ }
+ return false;
+}
+static void coilTaskFail() {
+ coilPulseActive = false; coilTaskActive = false; coilCancelRequested = false; bleStopPending = false;
+ injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+ resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250);
+}
+static void coilResultFinish() {
+ resAllOk = true;
+ for (uint8_t i = 0; i < cfg.cyl; i++) if (resStatus[i] != RS_OK) resAllOk = false;
+ sendRes(0, (uint8_t)((1U << cfg.cyl) - 1U));
+ resFromWash = false;
+ coilTaskActive = false;
+ coilCancelRequested = false;
+ screen = SCR_RES; flipDir = 1; dirty = true;
+}
+static void coilResistanceComplete(bool ok) {
+ if (!coilTaskActive) return;
+ if (!ok) { coilTaskFail(); return; }
+ const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (coilTaskStage == 0) {
+  coilTaskMask = (uint8_t)(injEnMask & configuredMask);
+  if (!coilTaskMask) {
+   resAllOk = false;
+   coilResultFinish();
+   return;
+  }
+  coilTaskStage = 1;
+  if (!coilPulseStart(coilTaskMask, 16000, 40, 3000)) coilTaskFail();
+  return;
+ }
+ if (coilTaskStage == 1) {
+  coilTaskMask &= injEnMask;
+  if (!coilTaskMask) { coilTaskStage = 4; coilResultFinish(); return; }
+  coilTaskStage = 2;
+  if (!coilPulseStart(coilTaskMask, 18000, 60, 4000)) coilTaskFail();
+  return;
+ }
+ if (coilTaskStage == 2) {
+  coilTaskMask &= injEnMask;
+  if (!coilTaskMask) { coilTaskStage = 4; coilResultFinish(); return; }
+  coilTaskStage = 3;
+  if (!coilPulseStart(coilTaskMask, 19200, 80, 5000)) coilTaskFail();
+  return;
+ }
+ if (coilTaskStage == 3 || coilTaskStage == 4) coilResultFinish();
+}
+void coilHealthRun() {
+ const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (hardFault() || !injRmtCoreReady || injRmtFault || coilTaskActive || resBusy) { beep(600, 300); return; }
+ resFromWash = false; coilCancelRequested = false;
+ coilTaskStage = 0; coilTaskActive = true; coilTaskMask = configuredMask;
+ screen = SCR_COIL; flipDir = 0; dirty = true;
+ if (!resStart(configuredMask, RES_OWNER_COIL)) { coilTaskFail(); return; }
+}
+void coilHealthTick() {
+ if (!coilTaskActive) return;
+ if (coilCancelRequested || bleStopPending || injRmtFault || alarmOverLatch ||
+     voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) {
+  if (resBusy && resCurrentOwner() == RES_OWNER_COIL) { resAbort = true; return; }
+  coilTaskFail();
+  return;
+ }
+ if (resBusy && resCurrentOwner() == RES_OWNER_COIL) return;
+ if (coilPulseActive) {
+  if (!coilPulseTick()) return;
+  if (coilPulseAborted) { coilTaskFail(); return; }
+  return;
+ }
+ if (coilStageSettling) {
+  if ((uint32_t)(millis() - coilStageOffAt) < COIL_SETTLE_MS) return;
+  coilStageSettling = false;
+  if (!resStart(coilTaskMask, RES_OWNER_COIL)) coilTaskFail();
+ }
+}
+
+bool launchTest() {
+ washStopBeepActive = false;
+ pumpFallbackPct = PUMP_DEF_WORK; 
+ if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return false; }
+ if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return false; }
+ if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return false; }
+ if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
+ else if (curTest == TST_LEAK)   testTotal = LEAK_TOTAL_MS;
+ else if (curTest == TST_MANUAL) testTotal = (uint32_t)man.timeSec * 1000UL;
+ else if (curTest == TST_ULTRA)  testTotal = (uint32_t)ultraSec * 1000UL;
+ else if (curTest == TST_SINGLE) testTotal = (uint32_t)sg.sec * 1000UL;
+ else                            testTotal = (uint32_t)cfg.timeSec * 1000UL;
+ g_mask = (curTest == TST_SINGLE) ? sg.mask : (uint8_t)((1 << cfg.cyl) - 1);
+ g_mask = (uint8_t)(g_mask & injEnMask);   
+ if (g_mask == 0) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return false; }
+ injOn = false;
+ beep(1800, 80);
+ pumpOfs = 0; pumpOfsLock = true;
+ uint8_t returnMode = PM_OFF;
+ if (curTest == TST_LEAK) returnMode = PM_LEAK5;
+ else if (curTest != TST_ULTRA) {
+  uint32_t r0, p0; bool i0;
+  profile(curTest, 0, testTotal, r0, p0, i0);
+  returnMode = i0 ? PM_WORK : PM_LEAK;
+ }
+ testNeedsDrain = (curTest != TST_ULTRA);
+ bool needsPurge = (curTest == TST_CLEAN || curTest == TST_LEAK);
+ if (needsPurge) {
+  uint8_t purgeMask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
+  if (!testPrepStart(purgeMask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return false; }
+  testStart = 0;
+ } else {
+  pumpMode = (curTest == TST_ULTRA) ? (uint8_t)PM_OFF : returnMode;
+  if (curTest != TST_ULTRA) pumpPrime();
+  testStart = millis();
+ }
+ lastSig = 0xFFFFFFFF;
+ screen = SCR_RUN; flipDir = 0; dirty = true;
+ return true;
+}
+bool beginTest(bool remote = false) {
+ bleCycleRemoteOwned = remote;
+ 
+ if (curTest == TST_LEAK) {
+  uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
+  if ((curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) ||
+       !resMeasured || !(injEnMask & expected)) {
+   beep(600, 400); resFromWash = false; bleCycleRemoteOwned = false; gotoScreen(SCR_MAIN, -1); return false;
+  }
+  resFromWash = false;
+  bool accepted = launchTest();
+  if (!accepted) bleCycleRemoteOwned = false;
+  return accepted;
+ }
+ 
+ resFromWash = false;
+ if (!resStart((uint8_t)((1U << cfg.cyl) - 1U), RES_OWNER_TEST)) {
+  bleCycleRemoteOwned = false; gotoScreen(SCR_MAIN, -1); return false;
+ }
+ return true;
+}
+void pauseRun(uint32_t el) {
+ testNeedsDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f;
+ lastEl = el;
+ pausedAt = millis();
+ stopAll();
+ if (testNeedsDrain && curTest != TST_ULTRA) digitalWrite(PIN_RAIL, RELAY_ON);
+ beep(1200, 60);
+ pauseBeepAt = millis();
+ screen = SCR_PAUSE; flipDir = 0; dirty = true;
+}
+
+void resumeRun() {
+ washStopBeepActive = false;
+ if (curTest != TST_ULTRA) {
+  uint32_t r0, p0; bool i0;
+  profile(curTest, lastEl, testTotal, r0, p0, i0);
+  pumpMode = (curTest == TST_LEAK && lastEl < LEAK_PUMP_ON_MS) ? PM_LEAK5 : (i0 ? PM_WORK : PM_OFF);
+  pumpOfsLock = (curTest == TST_LEAK);
+  if (pumpMode != PM_OFF) pumpPrime();
+ }
+ testStart += millis() - pausedAt;
+ injOn = false;
+ lastSig = 0xFFFFFFFF;
+ beep(1800, 60);
+ screen = SCR_RUN; flipDir = 0; dirty = false;
+}
+void finishTest(bool ok, uint32_t elMs) {
+ (void)elMs;
+ bool needDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f || testPrepActive;
+ if (!ok && curTest != TST_ULTRA) washStopBeepActive = true;
+ stopAll();
+ if (curTest != TST_ULTRA && needDrain && washDrainStart(PREP_OWNER_TEST, ok)) {
+  screen = SCR_RUN; flipDir = 0; dirty = true; return;
+ }
+ testNeedsDrain = false;
+ bleCycleRemoteOwned = false;
+ doneOk = ok;
+ if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
+ screen = SCR_DONE; flipDir = 0; dirty = true;
+}
+void drawMain() {
+ display.clearDisplay();
+ drawCardIcon(mainIdx, (int)(animF % 100000));
+ display.fillRect(0, 47, 128, 17, BLACK);
+ display.drawFastHLine(20, 47, 88, WHITE);
+ const FaImg &t = *mainItems[mainIdx];
+ if (mainIdx == ACT_UMAX) {
+  drawFaCenter(UM_TITLE, 48);
+ } else if (mainIdx == ACT_ULTRA) {
+  drawSmall(28, 53, "ULTRASONIC");
+ } else drawFaCenter(t, 48);
+ int x0 = 64 - (ACT_COUNT - 1) * 4;
+ for (uint8_t i = 0; i < ACT_COUNT; i++) {
+  int x = x0 + i * 8;
+  if (i == mainIdx) display.fillRect(x - 2, 1, 5, 3, WHITE); else display.drawPixel(x, 2, WHITE);
+ }
+ if (bleConnected) {
+  display.setTextSize(1); display.setTextColor(WHITE);
+  display.setCursor(0, 0); display.print("B");
+ }
+ int nudge = (animF % 8 < 4) ? 0 : 1;
+ display.fillTriangle(3 + nudge, 26, 8 + nudge, 22, 8 + nudge, 30, WHITE);
+ display.fillTriangle(124 - nudge, 26, 119 - nudge, 22, 119 - nudge, 30, WHITE);
+}
+void drawParam() {
+ display.clearDisplay();
+ uint8_t id = wizSeq[wizIdx];
+ long v = pGet(id), mn, mx, st; pRange(id, mn, mx, st);
+ if (id == P_SG_INJ) {
+  drawSmall(4, 8, "SELECT CYLINDERS");
+  for (uint8_t i = 0; i < cfg.cyl; i++) {
+   int x = 12 + i * 28;
+   if (i == sgSelectIdx) display.drawCircle(x + 7, 31, 12, WHITE);
+   if (sg.mask & (1U << i)) display.fillCircle(x + 7, 31, 7, WHITE);
+   drawNum(x + 3, 48, i + 1, WHITE);
+  }
+  drawSmall(4, 56, "HOLD OK = NEXT");
+  return;
+ }
+ if (wizLen > 1) {
+  int x0 = 64 - (wizLen - 1) * 4;
+  for (uint8_t i = 0; i < wizLen; i++) {
+   int x = x0 + i * 8;
+   if (i == wizIdx) display.fillRect(x - 2, 1, 5, 3, WHITE); else display.drawPixel(x, 2, WHITE);
+  }
+ }
+ bool ms = pIsPulse(id);
+ int w = ms ? big1Width(usToTenthsMs(v)) : numWidth(v) * 2;
+ int x = (128 - w) / 2 - (ms ? 8 : 0);
+ if (ms) drawNum1Big(x, 7, usToTenthsMs(v)); else drawNumBig(x, 7, v);
+ if (ms) drawSmall(x + w + 3, 22, "ms");
+ int nudge = (animF % 8 < 4) ? 0 : 1;
+ display.fillTriangle(3 + nudge, 23, 8 + nudge, 19, 8 + nudge, 27, WHITE);
+ display.fillTriangle(124 - nudge, 23, 119 - nudge, 19, 119 - nudge, 27, WHITE);
+ display.drawFastHLine(14, 42, 100, WHITE);
+ int kx = 14 + (int)((v - mn) * 100 / ((mx > mn) ? (mx - mn) : 1));
+ display.fillRect(kx - 2, 39, 5, 7, WHITE);
+ display.drawFastHLine(20, 47, 88, WHITE);
+ drawFaCenter(*pLabel(id), 48);
+}
+
+void drawCardChrome(uint8_t idx, uint8_t n) {
+ display.fillRect(0, 47, 128, 17, BLACK);
+ display.drawFastHLine(20, 47, 88, WHITE);
+ int x0 = 64 - (n - 1) * 4;
+ for (uint8_t i = 0; i < n; i++) {
+  int x = x0 + i * 8;
+  if (i == idx) display.fillRect(x - 2, 1, 5, 3, WHITE); else display.drawPixel(x, 2, WHITE);
+ }
+ int nudge = (animF % 8 < 4) ? 0 : 1;
+ display.fillTriangle(3 + nudge, 26, 8 + nudge, 22, 8 + nudge, 30, WHITE);
+ display.fillTriangle(124 - nudge, 26, 119 - nudge, 22, 119 - nudge, 30, WHITE);
+}
+void drawCardTitle(const FaImg &t) { drawFaCenter(t, 48); }
+void drawCardTitleNum(const FaImg &t, long num) {
+ int nw = numWidth(num), total = nw + 4 + t.w, left = 64 - total / 2;
+ drawNum(left, 48, num);
+ drawFa(t, left + total - 1, 48);
+}
+void drawCardTitleNum1(const FaImg &t, uint16_t tenths) {
+ int nw = num1Width(tenths), total = nw + 4 + t.w, left = 64 - total / 2;
+ drawNum1(left, 48, tenths);
+ drawFa(t, left + total - 1, 48);
+}
+void drawSetIcon(uint8_t i, int f) {
+ switch (i) {
+  case 0: {   
+   int n = cfg.cyl, w = 14, g = 5, tot = n * w + (n - 1) * g, x0 = 64 - tot / 2;
+   for (int k = 0; k < n; k++) {
+    int x = x0 + k * (w + g);
+    display.drawRect(x, 10, w, 30, WHITE);
+    int ph = (f + k * 4) % 16, hg = (ph < 8) ? ph : 16 - ph;
+    display.fillRect(x + 2, 14 + hg, w - 4, 8, WHITE);
+    display.drawFastVLine(x + w / 2, 22 + hg, 18 - hg, WHITE);
+   }
+   display.drawFastHLine(x0 - 3, 42, tot + 6, WHITE);
+  } break;
+  case 1: {   
+   display.drawCircle(64, 25, 19, WHITE);
+   for (int a = 0; a < 12; a++) {
+    float r = a * 30 * DEG;
+    display.drawLine(64 + (int)(16 * sinf(r)), 25 - (int)(16 * cosf(r)), 64 + (int)(19 * sinf(r)), 25 - (int)(19 * cosf(r)), WHITE);
+   }
+   float am = f * 18 * DEG, ah = f * 1.5f * DEG;
+   display.drawLine(64, 25, 64 + (int)(15 * sinf(am)), 25 - (int)(15 * cosf(am)), WHITE);
+   display.drawLine(64, 25, 64 + (int)(9 * sinf(ah)), 25 - (int)(9 * cosf(ah)), WHITE);
+   display.fillCircle(64, 25, 2, WHITE);
+  } break;
+  case 4: {   
+   for (int d = 180; d >= 0; d -= 3) display.drawPixel(64 + (int)(22 * cosf(d * DEG)), 40 - (int)(22 * sinf(d * DEG)), WHITE);
+   for (int d = 180; d >= 0; d -= 30) {
+    display.drawLine(64 + (int)(17 * cosf(d * DEG)), 40 - (int)(17 * sinf(d * DEG)), 64 + (int)(22 * cosf(d * DEG)), 40 - (int)(22 * sinf(d * DEG)), WHITE);
+   }
+   int ang = 90 + (int)(65 * sinf(f * 0.25f));
+   display.drawLine(64, 40, 64 + (int)(18 * cosf(ang * DEG)), 40 - (int)(18 * sinf(ang * DEG)), WHITE);
+   display.fillCircle(64, 40, 3, WHITE);
+  } break;
+  case 6: {   
+   display.drawCircle(64, 24, 16, WHITE);
+   display.fillCircle(64, 24, 3, WHITE);
+   int ang = pumpCtl ? f * 25 : 0;
+   for (int k = 0; k < 3; k++) {
+    float a = (ang + k * 120) * DEG;
+    display.drawLine(64, 24, 64 + (int)(13 * cosf(a)), 24 + (int)(13 * sinf(a)), WHITE);
+   }
+   display.drawFastHLine(30, 24, 18, WHITE); display.drawFastHLine(80, 24, 18, WHITE);
+   if (!pumpCtl) { display.drawLine(44, 6, 84, 42, WHITE); display.drawLine(45, 6, 85, 42, WHITE); }
+  } break;
+  case 7: {   
+   int o = (f % 10 < 5) ? 0 : 3;
+   display.drawRect(50, 18, 28, 26, WHITE);
+   for (int x = 57; x <= 71; x += 7) display.drawFastVLine(x, 22, 18, WHITE);
+   display.drawFastHLine(46, 14 - o, 36, WHITE);
+   display.drawFastHLine(58, 11 - o, 12, WHITE);
+   display.drawFastVLine(58, 11 - o, 3, WHITE); display.drawFastVLine(69, 11 - o, 3, WHITE);
+  } break;
+  default: {   
+   int o = (f % 8 < 4) ? 0 : 3;
+   display.fillTriangle(40 + o, 25, 62 + o, 8, 62 + o, 42, WHITE);
+   display.fillRect(62 + o, 18, 28, 14, WHITE);
+  } break;
+ }
+}
+void drawCardTitleState(const FaImg &t, const FaImg &st) {
+ int total = t.w + 8 + st.w, left = 64 - total / 2;
+ drawFa(st, left + st.w - 1, 48);
+ drawFa(t, left + total - 1, 48);
+}
+const uint8_t SET_N = 6;   
+void drawSettings() {
+ display.clearDisplay();
+ static const uint8_t icn[SET_N] = {0, 1, 6, 4, 7, 5};
+ drawSetIcon(icn[setIdx], (int)(animF % 100000));
+ drawCardChrome(setIdx, SET_N);
+ switch (setIdx) {
+  case 0:  drawCardTitleNum(FA_S_CYL, cfg.cyl); break;
+  case 1:  drawCardTitleNum(FA_S_TIME, cfg.timeSec); break;
+  case 2:  drawCardTitleState(NB_PUMPCTL, pumpCtl ? FA_V_ON : NB_OFF); break;
+  case 3:  drawCardTitle(UM_C_TITLE); break;
+  case 4:  drawCardTitle(NB_FACTORY); break;
+  default: drawCardTitle(FA_S_BACK); break;
+ }
+}
+
+static bool facMessageActive = false;
+static bool facMessageOk = true;
+static uint32_t facMessageAt = 0;
+void drawFactory() {
+ display.clearDisplay();
+ if (facMessageActive) {
+  drawFaCenter(facMessageOk ? NB_CLRD : NB_CLRQ, 24);
+  return;
+ }
+ drawFaCenter(NB_CLRQ, 4);
+ drawFaCenter(NB_HOLD, 24);
+ display.drawRect(14, 46, 100, 10, WHITE);
+ if (facHold && facArmed) {
+  int p = (int)((millis() - facHold) * 98UL / 2000UL);
+  if (p > 98) p = 98;
+  if (p > 0) display.fillRect(15, 47, p, 8, WHITE);
+ }
+}
+
+int num2Width(int v100) { if (v100 < 0) v100 = -v100; return numWidth(v100 / 100) + 3 + 2 * FA_DIGIT_W; }
+void drawNum2(int16_t x, int16_t y, int v100, uint16_t col = WHITE) {   
+ if (v100 < 0) { display.fillRect(x, y + 8, 4, 2, col); x += 6; v100 = -v100; }
+ drawNum(x, y, v100 / 100, col); x += numWidth(v100 / 100);
+ display.fillRect(x + 1, y + 9, 2, 2, col); x += 3;
+ drawNum(x, y, (v100 % 100) / 10, col); drawNum(x + FA_DIGIT_W, y, v100 % 10, col);
+}
+
+enum { PA_NONE = 0, PA_CAL, PA_FAC, PA_PUMPCTL };
+uint8_t pinStage = 0, pinAction = PA_NONE, pinCur = 0, pinLen = 0, pinMsg = 0;
+char pinBuf[8], pinFirst[8];
+uint32_t pinMsgAt = 0;
+void runPinAction(uint8_t a) {
+ if (a == PA_CAL) { calStage = 0; calMenu = 0; gotoScreen(SCR_CAL, 1); }
+ else if (a == PA_FAC) { facHold = 0; facArmed = false; gotoScreen(SCR_FACTORY, 1); }
+ else if (a == PA_PUMPCTL) {
+  pumpCtl = !pumpCtl; pumpFallbackPct = PUMP_DEF_WORK; pumpOfs = 0;
+  saveCfg(); beep(pumpCtl ? 2600 : 1100, 40); gotoScreen(SCR_SETTINGS, 0);
+ }
+ else gotoScreen(SCR_SETTINGS, -1);
+}
+void startPinFlow(uint8_t action) {
+ if (authOk(0)) { authTouch(0); runPinAction(action); return; }
+ pinAction = action; pinStage = pinIsSet() ? 0 : 1; pinLen = 0; pinCur = 0; pinBuf[0] = 0; pinMsg = 0;
+ gotoScreen(SCR_PIN, 1);
+}
+void pinUiLoop(int d, bool ok, bool back) {
+ if (pinLockLeftSec()) { dirty = true; if (back || ok) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); } return; }
+ if (d) { pinCur = (uint8_t)((pinCur + 11 + (d % 11)) % 11); dirty = true; }
+ if (pinMsg && millis() - pinMsgAt > 1500) { pinMsg = 0; dirty = true; }
+ if (ok) {
+  if (pinCur < 10) { if (pinLen < 6) { pinBuf[pinLen++] = (char)('0' + pinCur); pinBuf[pinLen] = 0; pinCur = 0; beep(2200, 10); dirty = true; } }
+  else {
+   if (!pinValidFormat(pinBuf, pinStage == 0 ? 4 : PIN_MIN_TECH)) { pinMsg = 1; pinMsgAt = millis(); beep(600, 150); pinLen = 0; pinBuf[0] = 0; dirty = true; }
+   else if (pinStage == 0) {
+    uint8_t lv = 0, r = pinTry(pinBuf, &lv);
+    if (r == 0 && lv == AUTH_TECH) { authGrant(AUTH_DEV, AUTH_TECH); beep(2200, 60); runPinAction(pinAction); }   
+    else { pinMsg = 1; pinMsgAt = millis(); beep(600, 250); }
+    pinLen = 0; pinBuf[0] = 0; dirty = true;
+   } else if (pinStage == 1) { strcpy(pinFirst, pinBuf); pinStage = 2; pinLen = 0; pinBuf[0] = 0; dirty = true; beep(2200, 30); }
+   else {
+    if (!strcmp(pinFirst, pinBuf) && pinStore(pinBuf, AUTH_TECH)) { authGrant(AUTH_DEV, AUTH_TECH); beep(2200, 60); runPinAction(pinAction); }
+    else { pinMsg = 1; pinMsgAt = millis(); beep(600, 250); pinStage = 1; pinLen = 0; pinBuf[0] = 0; dirty = true; }
+   }
+  }
+ }
+ if (back) {
+  if (pinLen > 0) { pinBuf[--pinLen] = 0; dirty = true; beep(1500, 10); }
+  else { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
+ }
+}
+void drawPin() {
+ display.clearDisplay();
+ const FaImg &t = (pinStage == 0) ? NC_PIN : (pinStage == 1) ? NC_PIN_NEW : NC_PIN_REP;
+ drawFa(t, 124, 0);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ if (pinLockLeftSec()) { drawFaCenter(NC_PIN_LOCK, 20); drawNum(58, 40, pinLockLeftSec()); return; }
+ if (pinMsg) { drawFaCenter(NC_PIN_BAD, 20); return; }
+ int x0 = 64 - (int)pinLen * 5;
+ for (uint8_t i = 0; i < pinLen; i++) display.fillCircle(x0 + i * 10 + 3, 22, 3, WHITE);
+ if (pinLen == 0) display.drawFastHLine(54, 24, 20, WHITE);
+ if (pinCur < 10) drawNumBig(58, 30, pinCur);
+ else { display.drawLine(52, 46, 60, 56, WHITE); display.drawLine(53, 46, 61, 56, WHITE); display.drawLine(61, 56, 76, 32, WHITE); display.drawLine(62, 56, 77, 32, WHITE); }
+ int nudge = (animF % 8 < 4) ? 0 : 1;
+ display.fillTriangle(3 + nudge, 44, 8 + nudge, 40, 8 + nudge, 48, WHITE);
+ display.fillTriangle(124 - nudge, 44, 119 - nudge, 40, 119 - nudge, 48, WHITE);
+}
+
+uint8_t calMsgRc = 0; uint32_t calMsgAt = 0;
+const FaImg *rcImg(uint8_t rc) {
+ switch (rc) {
+  case RC_WINDOW: case RC_VOLT: return &NC_W_WIN;
+  case RC_TUNST: return &NC_W_TUNS;
+  case RC_SENSOR: return &NC_ALM_SENS;
+  case RC_HOT: return &NC_ALM_HOT;
+  case RC_DOWN: return &NC_W_DOWN2;
+  case RC_DEAD: return &NC_ALM_DEAD;
+  case RC_FULL: case RC_NOTBL: return &NC_W_NOCAL;
+  case RC_PAUSED: return &NC_PAUSED;
+  default: return nullptr;
+ }
+}
+void drawCalMenu(int f) {
+ if (calMenu == 3) { drawSetIcon(5, f); drawCardChrome(calMenu, 4); drawCardTitle(UM_C_EXIT); return; }
+ if (calMenu == 0) {
+  drawSetIcon(4, f);
+  uint8_t dn = 0; for (uint8_t i = 0; i < calNSteps; i++) if (calIsDone(i)) dn++;
+  int w = numWidth(dn) + 8 + numWidth(calNSteps);
+  int x = 100; drawNum(x, 2, dn); drawSmall(x + numWidth(dn) + 1, 2, "/"); drawNum(x + numWidth(dn) + 8, 2, calNSteps);
+  (void)w;
+  drawCardChrome(calMenu, 4); drawCardTitle(NC_CALMENU);
+ } else if (calMenu == 1) { drawCardIcon(ACT_FULL, f); drawCardChrome(calMenu, 4); drawCardTitle(NC_QCHK); }
+ else { drawCardIcon(ACT_LEAK, f); drawCardChrome(calMenu, 4); drawCardTitle(FA_T_LEAK); }
+ if ((calMenu == 0 || calMenu == 1) && !pumpSensorCalibrationReady())
+#if ENABLE_LIQUID_TEMP_SENSOR
+  drawSmall(2, 52, "NEED V+T CALIBRATION");
+#else
+  drawSmall(2, 52, "NEED V CALIBRATION");
+#endif
+}
+void drawCalRun() {
+ uint8_t si = calMapped();
+ const CalStepDef &st = calSteps[si];
+ display.clearDisplay();
+ bool grid = (cs.mode == CM_GRID);
+ drawFa(grid ? UM_C_TEMP : NC_STEPN, 124, 0);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ int xl = 2;
+ uint8_t cur = grid ? cs.gn + 1 : si + 1, tot = grid ? 3 : calNSteps;
+ drawNum(xl, 0, cur); xl += numWidth(cur); drawSmall(xl + 1, 0, "/"); xl += 8; drawNum(xl, 0, tot); xl += numWidth(tot);
+ if (!grid && calIsDone(si)) drawSmall(xl + 2, 0, "*");
+ char ts[8], vs[16], sb[32];
+ if (tempOk) snprintf(ts, sizeof(ts), "%d", (int)lroundf(tempC)); else strcpy(ts, "--");
+ if (voltOk) { int v10 = (int)lroundf(supplyV * 10.0f); snprintf(vs, sizeof(vs), "%d.%d", v10 / 10, v10 % 10); } else strcpy(vs, "--");
+ snprintf(sb, sizeof(sb), "%sC %sV", ts, vs);
+ drawSmall(max(xl + 12, 46), 0, sb);
+ 
+ uint16_t d10 = (uint16_t)(cs.pct * 10.0f + 0.5f);
+ drawFa(UM_C_DUTY, 124, 16); drawNum1(4, 16, d10); drawSmall(4 + num1Width(d10) + 3, 16, "%");
+ int ax = 4 + num1Width(d10) + 14;
+ if (cs.lastDir > 0) display.fillTriangle(ax, 27, ax + 8, 27, ax + 4, 19, WHITE);
+ else if (cs.lastDir < 0) display.fillTriangle(ax, 19, ax + 8, 19, ax + 4, 27, WHITE);
+ float q = calStepQ(st, supplyV);
+ uint8_t nAct = (uint8_t)__builtin_popcount(calEffMask(st));   
+ if (q < 100) snprintf(sb, sizeof(sb), "Q%d.%d n%u", (int)q, (int)(q * 10.0f) % 10, nAct); else snprintf(sb, sizeof(sb), "Q%d n%u", (int)q, nAct);
+ drawSmall(ax + 12, 16, sb);
+ 
+ if (st.rpm == 0) drawFa(FA_L_CLOSED, 124, 32);
+ else {
+  uint32_t rpm = st.rpm; uint16_t pt = usToTenthsMs(st.pulse);
+  drawFa(FA_L_RPM, 124, 32); drawNum(73 - numWidth(rpm), 32, rpm);
+  drawNum1(2, 32, pt); drawSmall(2 + num1Width(pt) + 3, 32, "ms");
+ }
+ 
+ const FaImg *w[8]; uint8_t nw = 0;
+ if (alarmFlags & AL_OVER) w[nw++] = &NC_ALM_HOT;
+ if (alarmFlags & AL_SENSOR) w[nw++] = &NC_ALM_SENS;
+ if (alarmFlags & AL_DEAD) w[nw++] = &NC_ALM_DEAD;
+ if (cs.paused) w[nw++] = &NC_PAUSED;
+ uint8_t wm = calWarnMask();
+ if (wm & CW_DOWN) w[nw++] = &NC_W_DOWN;
+ if (wm & CW_VOLT) w[nw++] = &NC_W_VOLT;
+ if (wm & CW_WIN)  w[nw++] = &NC_W_WIN;
+ if (wm & CW_TUNS) w[nw++] = &NC_W_TUNS;
+ if (cs.savedAt && millis() - cs.savedAt < 1200) { drawFaCenter(UM_C_SAVED, 48); return; }   
+ bool forceCounter = false;
+ if (calMsgRc && millis() - calMsgAt < 1500) { const FaImg *m = rcImg(calMsgRc); if (m) { drawFaCenter(*m, 48); return; } forceCounter = true; }
+ uint8_t slot = forceCounter ? nw : (uint8_t)((animF / 25) % (nw + 1));
+ if (slot < nw) { drawFaCenter(*w[slot], 48); return; }
+ uint32_t sec = calStabSec();
+ drawFa(NC_STAB, 124, 48);
+ drawNum(2, 48, min(sec, (uint32_t)99));
+ int bw = (int)min((uint32_t)(sec * 1000UL), (uint32_t)calSettleMs()) * 56 / (int)calSettleMs();
+ display.drawRect(16, 52, 58, 8, WHITE);
+ display.fillRect(17, 53, bw, 6, WHITE);
+ if (sec * 1000UL >= calSettleMs() && nw == 0 && (animF / 6) % 2 == 0) display.fillRect(76, 52, 4, 8, WHITE);
+}
+
+
+static void calTryRecord() {
+ uint32_t now = millis();
+ if (cs.paused) { calResume(); return; }
+ uint8_t rc = calRecord(cs.dirAsk && now - cs.dirAskT < 5000);
+ if (rc == RC_DOWN) { cs.dirAsk = true; cs.dirAskT = now; }
+ if (rc != RC_OK) { calMsgRc = rc; calMsgAt = now; beep(rc == RC_SETTLE ? 1000 : 600, 120); dirty = true; }
+}
+void calRunLoop(int d, bool okBtn, bool back) {
+ if (calCheckpointPending) { if (back || bleStopPending) calSessStop(); dirty = true; return; }
+ static uint32_t cu = 0, cd = 0, bothT = 0, backT = 0, okT = 0;
+ static bool okLong = false;
+ static bool repDone = false;
+ uint32_t now = millis();
+ if (d) calAdjust((float)d * PCT_FINE, 0);
+ if (heldRepeat(btnPUp, cu)) calAdjust(PCT_COARSE, 0);
+ if (heldRepeat(btnPDn, cd)) calAdjust(-PCT_COARSE, 0);
+ if (!calSessActive()) return;
+ if (btnPUp.state && btnPDn.state) {
+  if (!bothT) bothT = now;
+  else if (!repDone && now - bothT > 600) { repDone = true; beep(1200, 30); calRepeat(0); return; }
+ } else { bothT = 0; repDone = false; }
+ 
+ if (okBtn) { if (btnOk.state) { okT = now; okLong = false; } else { calTryRecord(); return; } }
+ if (okT) {
+  if (!btnOk.state) { okT = 0; if (!okLong) calTryRecord(); return; }
+  if (!okLong && now - okT > 700) { okLong = true; if (cs.paused) calResume(); else if (!calNext(0)) beep(800, 40); else beep(2200, 20); return; }
+ }
+ if (back) { if (btnBack.state) backT = now; else { if (!calPrev(0)) beep(800, 40); return; } }
+ if (backT) {
+  if (!btnBack.state) { backT = 0; if (!calPrev(0)) beep(800, 40); return; }
+  if (now - backT > 800) { backT = 0; beep(1500, 20); calSessStop(); return; }
+ }
+ dirty = true;
+}
+void leakCalBegin();
+void calMenuLoop(int d, bool ok, bool back) {
+ if (d) moveCard(calMenu, 4, d);
+ if (ok) {
+  if ((calMenu == 0 || calMenu == 1) && !pumpSensorCalibrationReady()) {
+   calMsgRc = RC_SENSOR; calMsgAt = millis(); beep(600, 350); dirty = true; return;
+  }
+  if (calMenu == 3) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
+  else if (calMenu == 2) { beep(2200, 20); leakCalBegin(); }
+  else if (calMenu == 1) { beep(2200, 20); qcBegin(); }
+  else { beep(2200, 20); calSessBegin(CM_MAIN, calCur, 0, 0, 0); }
+ }
+ if (back) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
+}
+
+void drawQC() {
+ display.clearDisplay();
+ drawFa(NC_QCHK, 124, 0);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ if (qc.st == QC_RUN) {
+  uint16_t d10 = (uint16_t)(pumpCur * 10.0f + 0.5f);
+  drawFa(UM_C_DUTY, 124, 16); drawNum1(4, 16, d10); drawSmall(4 + num1Width(d10) + 3, 16, "%");
+  const CalStepDef &s = calSteps[qc.step];
+  drawFa(FA_L_RPM, 124, 32); drawNum(73 - numWidth(s.rpm), 32, s.rpm);
+  drawNum1(2, 32, usToTenthsMs(s.pulse)); drawSmall(2 + num1Width(usToTenthsMs(s.pulse)) + 3, 32, "ms");
+  drawFa(NC_P_GAUGE, 124, 48); drawSmall(4, 48, "OK >");
+  return;
+ }
+ drawFa(NC_P_TARGET, 124, 16); drawNum2(4, 16, cset.pTarget);
+ bool ed = (qc.st == QC_ENTER);
+ if (ed) display.fillRect(0, 32, 128, 16, WHITE);
+ drawFa(NC_P_GAUGE, 124, 32, ed ? BLACK : WHITE); drawNum2(4, 32, qc.reading, ed ? BLACK : WHITE);
+ if (qc.st == QC_RES) {
+  drawSmall(2, 0, "d"); drawNum2(10, 0, qc.diff);
+  if (qc.bad) drawFaCenter(NC_RECAL, 48); else drawFaCenter(NC_PASS, 48);
+ } else drawSmall(4, 52, "OK >");
+}
+
+void drawLeakT() {
+ display.clearDisplay();
+ drawFa(FA_T_LEAK, 124, 0);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ if (lk.st == LK_TIMER) {
+  drawFa(FA_L_REMAIN, 124, 16); drawNum(4, 16, lkRemainSec());
+  display.fillRect(0, 32, 128, 16, WHITE);
+  drawFa(NC_P1, 124, 32, BLACK); drawNum2(4, 32, lk.p1, BLACK);
+  display.drawRect(14, 54, 100, 8, WHITE);
+  display.fillRect(15, 55, (int)(98UL * min((uint32_t)LEAK_HOLD_MS, (uint32_t)(millis() - lk.t0)) / LEAK_HOLD_MS), 6, WHITE);
+ } else {
+  bool ed = (lk.st == LK_P2);
+  drawFa(NC_P1, 124, 16); drawNum2(4, 16, lk.p1);
+  if (ed) display.fillRect(0, 32, 128, 16, WHITE);
+  drawFa(NC_P2, 124, 32, ed ? BLACK : WHITE); drawNum2(4, 32, lk.p2, ed ? BLACK : WHITE);
+  if (lk.st == LK_RES) {
+   int drop = max(0, lk.p1 - lk.p2);
+   drawFa(NC_DROP, 124, 48); drawNum2(4, 48, drop);
+   drawFa(lk.pass ? NC_PASS : NC_FAIL, 60, 0);
+  } else drawSmall(4, 52, "OK >");
+ }
+}
+void leakLoop(int d, bool ok, bool back) {
+ if (lk.st == LK_TIMER) { lkTick(); if (d) lkSetP1(lk.p1 + d * 5); }
+ else if (lk.st == LK_P2 && d) lkSetP2(lk.p2 + d * 5);
+ if (ok) lkOk();
+ if (back) { beep(1500, 20); lkEnd(); }
+ if (lk.st == LK_TIMER) dirty = true;
+}
+void qcLoop(int d, bool ok, bool back) {
+ if (qc.st != QC_RES && millis() - qc.t0 > QC_MAX_MS) { beep(600, 300); qcEnd(); return; }   
+ if (qc.st == QC_ENTER && d) qcSetReading(qc.reading + d * 5);
+ if (ok) qcOk();
+ if (back) { beep(1500, 20); qcEnd(); }
+ dirty = true;
+}
+
+void drawAlarmOverlay() {
+ if (!alarmFlags || (screen == SCR_CAL && calStage == 1)) return;
+ if ((animF / 12) % 2 != 0) return;
+ const FaImg *w[6]; uint8_t n = 0;
+ if (alarmFlags & AL_OVER) w[n++] = &NC_ALM_HOT;
+ if (alarmFlags & AL_SENSOR) w[n++] = &NC_ALM_SENS;
+ if (alarmFlags & AL_DEAD) w[n++] = &NC_ALM_DEAD;
+ if (alarmFlags & AL_LOWV) w[n++] = &NC_ALM_SENS;
+ if (screen == SCR_RUN || screen == SCR_UMAX) { if (alarmFlags & AL_OOR) w[n++] = &NC_W_RANGE; if (alarmFlags & AL_NOCAL) w[n++] = &NC_W_NOCAL; }
+ if (!n) return;
+ display.fillRect(0, 47, 128, 17, BLACK);
+ display.drawFastHLine(0, 47, 128, WHITE);
+ drawFaCenter(*w[(animF / 24) % n], 48);
+ if (alarmFlags & AL_LOWV) { display.setTextSize(1); display.setTextColor(WHITE); display.setCursor(2, 56); display.print("LOW V"); }
+}
+void alarmBeepTick() {
+ static uint32_t lastB = 0;
+ uint8_t soundFlags = alarmFlags & (AL_OVER | AL_DEAD | AL_LOWV);
+ // During a running manual-PWM fallback, AL_SENSOR has its own exact 3-second warning.
+ if ((alarmFlags & AL_SENSOR) && !(pumpCtl && pumpMode != PM_OFF)) soundFlags |= AL_SENSOR;
+ if (!soundFlags) { lastB = 0; return; }
+ if (millis() - lastB > 4000) { lastB = millis(); beep(900, 120); }
+}
+
+
+bool passkeyActive() { return blePassKey && millis() - blePassAt < 90000UL; }
+void drawPasskey() {
+ display.clearDisplay();
+ drawFa(NC_PASSKEY, 124, 0);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ uint32_t k = blePassKey;
+ for (int i = 5; i >= 0; i--) { drawNumBig(22 + i * 14, 24, (uint8_t)(k % 10)); k /= 10; }
+}
+// ===================== Ultra Max + Bluetooth =====================
+enum UmPhase : uint8_t {
+ UP_OFF = 0, UP_R1, UP_DELAY, UP_LEAK, UP_FLOW1, UP_NORMAL, UP_WASH_A, UP_R2, UP_WASH_B,
+ UP_VALVE, UP_FLOW2, UP_ASK, UP_RW_A, UP_RW_B, UP_R3, UP_VALVE3, UP_FLOW3, UP_END, UP_COUNT
+};
+const FaImg *const UM_IMGS[UP_COUNT] = {
+ nullptr, &UM_N_R1, &UM_N_LEAK, &UM_N_LEAK, &UM_N_FLOW1, &UM_N_NORMAL, &UM_N_WASH_A, &UM_N_R2, &UM_N_WASH_B,
+ &UM_N_VALVE, &UM_N_FLOW2, &UM_N_ASK, &UM_N_RW_A, &UM_N_RW_B, &UM_N_R3, &UM_N_VALVE, &UM_N_FLOW3, &UM_N_END
+};
+uint8_t  umPhase = UP_OFF, umMask = 0x0F, umDirty = 0;
+bool     umNext = false, umGotDirty = false;
+uint32_t umStart = 0, umDur = 0, umT0 = 0;
+static bool umResPending = false;
+static uint8_t umResPhase = UP_OFF, umResMask = 0;
+   
+// ---- Ultra Max logic
+void umPump(bool on, uint8_t mode = PM_WORK) {
+ if (on && !umPumpOn) { pumpMode = mode; pumpPrime(); }   
+ else if (on) pumpMode = mode;
+ else pumpHardOff();
+ if (on) umNeedsDrain = true;
+ umPumpOn = on;
+}
+
+bool umIsTimed(uint8_t p) {
+ return p == UP_DELAY || p == UP_LEAK || p == UP_FLOW1 || p == UP_NORMAL || p == UP_WASH_A || p == UP_WASH_B || p == UP_FLOW2 ||
+     p == UP_RW_A || p == UP_RW_B || p == UP_FLOW3;
+}
+void umProfile(uint8_t ph, uint32_t el, uint32_t &rpm, uint32_t &pulse) {
+ if (ph == UP_FLOW1 || ph == UP_FLOW2 || ph == UP_FLOW3) {
+  uint32_t slot = UM_FLOW_MS / 5U; uint8_t k = (uint8_t)min((uint32_t)4, el / slot);
+  rpm = UM_FLOW_PROFILE[k].rpm; pulse = UM_FLOW_PROFILE[k].pulse; return;
+ }
+ if (ph == UP_DELAY || ph == UP_LEAK) { rpm = 0; pulse = 0; return; }
+ if (ph == UP_NORMAL) {   
+  uint32_t k = el / (UM_NORMAL_MS / 6); if (k > 5) k = 5;
+  rpm = CLEAN_TABLE[k].rpm; pulse = CLEAN_TABLE[k].pulse;
+  if (pulse > CLEAN_MAX_PULSE_US) pulse = CLEAN_MAX_PULSE_US;
+  return;
+ }
+ if (ph == UP_WASH_A || ph == UP_RW_A) {
+  uint32_t t = el % 7500;                      
+  if (t < 1000)      { rpm = 1000; pulse = 2000; }
+  else if (t < 5000) { float q = (t - 1000) / 4000.0f; rpm = 1000 + 4000 * q; pulse = 2000 + 13000 * q; }
+  else if (t < 6000) { rpm = 5000; pulse = 500; }
+  else               { float q = (t - 6000) / 1500.0f; rpm = 5000 - 4000 * q; pulse = 500; }
+  return;
+ }
+ if (ph == UP_WASH_B || ph == UP_RW_B) {
+  uint32_t lvl = UM_WASH_B_MS / 4;       
+  uint32_t k = el / lvl; if (k > 3) k = 3;
+  uint32_t t = el - k * lvl;
+  rpm = 1000 * (k + 1);
+  pulse = 1000 + (uint32_t)(14000ULL * t / lvl);
+  return;
+ }
+ rpm = 0; pulse = 0;
+}
+void umaxEnd(bool ok);
+void umRunStart(uint8_t ph, uint32_t dur, uint8_t mask) {
+ mask &= (uint8_t)(injEnMask & ((1U << cfg.cyl) - 1U));
+ if (!mask) { umaxEnd(false); return; }
+ umPhase = ph; umDur = dur; g_mask = mask;
+ injOn = false;
+ if (ph == UP_FLOW1 || ph == UP_FLOW2 || ph == UP_FLOW3) { beep(1200, 180); beep(1200, 180); }
+ umPump(true);
+ umStart = millis();
+}
+void umaxEnd(bool ok) {
+ if (resBusy && resCurrentOwner() == RES_OWNER_UMAX) { resAbort = true; return; }
+ bool needDrain = ok || umNeedsDrain || umPumpOn || testPrepActive || pumpMode != PM_OFF || pumpCur > 0.5f;
+ if (!ok) washStopBeepActive = true;
+ umResPending = false;
+ if (ok) g_mask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
+ injOn = false;
+ stopAll();
+ umPumpOn = false;
+ if (!needDrain) { umNeedsDrain = false; bleCycleRemoteOwned = false; }
+ umPhase = UP_OFF;
+ if (needDrain && washDrainStart(PREP_OWNER_UMAX, ok)) {
+  screen = SCR_UMAX; flipDir = 0; dirty = true; return;
+ }
+ bleSendf("UM_END,%u", ok ? 1 : 0);
+ doneOk = ok;
+ if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
+ screen = SCR_DONE; flipDir = 0; dirty = true;
+}
+void drawWashMotion(bool drain) {
+ display.clearDisplay();
+ drawSmall(4, 0, drain ? "PRESSURE DRAIN" : "AIR PURGE");
+ display.drawFastHLine(4, 15, 120, WHITE);
+ drawSmall(4, 21, drain ? "PUMP OFF / RAIL BLEED" : (testPrepStage == 1 ? "PUMP FULL DUTY" : "INJECTORS OPEN"));
+ display.drawFastHLine(12, 51, 104, WHITE);
+ for (uint8_t i = 0; i < 6; i++) {
+  int x = 14 + ((animF * 3 + i * 19) % 100);
+  int y = 44 - (int)((animF + i * 3) % 18);
+  display.drawCircle(x, y, 2 + (i % 2), WHITE);
+ }
+ uint32_t elapsed = drain ? (washDrainTimingStarted ? min((uint32_t)2000U, (uint32_t)(millis() - washDrainAt)) : 0UL) : min((uint32_t)(millis() - testPrepAt), TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS);
+ uint32_t total = drain ? 2000UL : TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS;
+ display.drawRect(4, 56, 120, 6, WHITE);
+ display.fillRect(5, 57, (int)(118UL * elapsed / total), 4, WHITE);
+ displayFlushMeasured();
+}
+void drawTestPrep() { drawWashMotion(false); }
+bool testPrepTick(bool back) {
+ if (!testPrepActive) return false;
+ if (back || bleStopPending || !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
+     hardFault()) {
+  uint8_t owner = testPrepOwner;
+  if (owner == PREP_OWNER_UMAX) umaxEnd(false);
+  else finishTest(false, 0);
+  return true;
+ }
+ uint32_t elapsed = millis() - testPrepAt;
+ if (testPrepStage == 1 && elapsed >= TEST_PREP_PUMP_MS) {
+  for (uint8_t i = 0; i < 4; i++) if (testPrepMask & (1U << i)) digitalWrite(INJ_PINS[i], HIGH);
+  injOn = true; // Tell the deadhead monitor that the rail is now venting through injectors.
+  testPrepStage = 2; testPrepOpenAt = millis();
+ }
+ if (testPrepStage == 2 && (uint32_t)(millis() - testPrepOpenAt) >= TEST_PREP_OPEN_MS) {
+  for (uint8_t i = 0; i < 4; i++) digitalWrite(INJ_PINS[i], LOW);
+  injOn = false;
+  digitalWrite(PIN_RAIL, RELAY_OFF);
+  pumpHardOff(); 
+  pumpPrepFullDuty = false;
+  pumpMode = testPrepReturnMode;
+  pumpOfsLock = (testPrepReturnMode == PM_LEAK5);
+  pumpOfs = 0;
+  uint8_t owner = testPrepOwner;
+  g_mask = testPrepRunMask;
+  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE; testPrepMask = 0; testPrepRunMask = 0;
+  if (owner == PREP_OWNER_UMAX) { umPumpOn = true; umStart = millis(); }
+  else { testStart = millis(); lastSig = 0xFFFFFFFF; }
+  dirty = true;
+  return true;
+ }
+ if (!testPrepDrawAt || millis() - testPrepDrawAt >= 120) { testPrepDrawAt = millis(); drawWashMotion(false); }
+ return true;
+}
+void umGoto(uint8_t ph) {
+ umNext = false; umPhase = ph; telRemain = 0; dirty = true;
+ switch (ph) {
+  case UP_DELAY: umPump(false); umDur = 1000U; umStart = millis(); break;
+  case UP_LEAK: {
+   umDur = UM_LEAK_MS;
+   g_mask = (uint8_t)(umMask & injEnMask);
+   if (!g_mask || !leak5BarCalibrated || leak5BarDuty > cset.pctMax) { umaxEnd(false); return; }
+   if (!testPrepStart(g_mask, PM_LEAK5, PREP_OWNER_UMAX)) { umaxEnd(false); return; }
+   umPumpOn = true;
+   break;
+  }
+  case UP_FLOW1: umRunStart(ph, UM_FLOW_MS, umMask); break;
+  case UP_NORMAL: umRunStart(ph, UM_NORMAL_MS, umMask); break;
+  case UP_WASH_A: umRunStart(ph, UM_WASH_A_MS, umMask); break;
+  case UP_WASH_B: umRunStart(ph, UM_WASH_B_MS, umMask); break;
+  case UP_FLOW2: umRunStart(ph, UM_FLOW_MS, umMask); break;
+  case UP_RW_A: umRunStart(ph, UM_WASH_A_MS, umDirty); break;
+  case UP_RW_B: umRunStart(ph, UM_WASH_B_MS, umDirty); break;
+  case UP_FLOW3: umRunStart(ph, UM_FLOW_MS, umDirty ? umDirty : umMask); break;
+  case UP_END: umaxEnd(true); return;
+  case UP_ASK: umGotDirty = false; umPump(false); umDur = 0; break;
+  case UP_VALVE: case UP_VALVE3: umPump(false); umDur = 0; beep(1000, 300); break;
+  case UP_R1: case UP_R2: case UP_R3: umPump(false); umDur = 0; break;
+  default: umPump(false); umDur = 0; break;
+ }
+ bleSendf("UM,%u,%lu,%u", ph, (unsigned long)umDur, (ph >= UP_RW_A) ? umDirty : umMask);
+}
+void umEndTimed() {
+ if (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3)   
+  bleSendf("PUMPINFO,%u,%u,%d,%u,%d", umPhase, (unsigned)(pumpCur * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (int)pumpOfs);
+ injOn = false; injStop();
+ switch (umPhase) {
+  case UP_DELAY:  umGoto(UP_LEAK); break;
+  case UP_LEAK:   umPump(false); umGoto(UP_FLOW1); break;
+  case UP_FLOW1:  umGoto(UP_NORMAL); break;
+  case UP_NORMAL: umGoto(UP_WASH_A); break;
+  case UP_WASH_A: umGoto(UP_R2); break;
+  case UP_WASH_B: umGoto(UP_VALVE); break;
+  case UP_FLOW2:  umGoto(UP_ASK); break;
+  case UP_RW_A:   umGoto(UP_RW_B); break;
+  case UP_RW_B:   umGoto(UP_R3); break;
+  case UP_FLOW3:  umGoto(UP_END); break;
+  default: break;
+ }
+}
+void umTimedTick() {
+ uint32_t el = millis() - umStart;
+ if (el >= umDur) { umEndTimed(); return; }
+ telRemain = (umDur - el + 999) / 1000;
+ if (umPhase == UP_DELAY || umPhase == UP_LEAK) {
+  if (injOn) { injOn = false; injStop(); }
+  if (umPhase == UP_LEAK) digitalWrite(PIN_RAIL, RELAY_ON);
+  pumpOfsLock = true; return;
+ }
+ pumpOfsLock = (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3);   
+ uint32_t rpm, pulse;
+ umProfile(umPhase, el, rpm, pulse);
+ g_rpm = rpm; g_pulseUs = pulse;
+ if (!injOn) { injOn = true; injStart(); }
+}
+bool umaxBegin(bool remote = false) {
+ bleCycleRemoteOwned = remote;
+ if (startBlocked() || resBusy) { bleCycleRemoteOwned = false; return false; }
+ washStopBeepActive = false;
+ umNeedsDrain = false;
+ umResPending = false;
+ if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); bleCycleRemoteOwned = false; return false; }
+ if (ENABLE_BLE && !bleConnected) {
+  display.clearDisplay();
+  drawFaCenter(UM_M_CONN, 24);
+  displayFlushMeasured();
+  beep(600, 200);
+  dirty = true;
+  bleCycleRemoteOwned = false;
+  return false;
+ }
+ beep(1800, 80);
+ pumpFallbackPct = PUMP_DEF_WORK; 
+ injEnMask = 0; resMeasured = false; 
+ umMask = (uint8_t)((1 << cfg.cyl) - 1); umDirty = 0; umT0 = millis();
+ stopAll(); umPumpOn = false;
+ pumpOfs = 0; pumpOfsLock = false;
+ curTest = TST_UMAX;
+ screen = SCR_UMAX; flipDir = 1; dirty = true;
+ bleSendf("UM_START,%u,%u,%lu,%lu", cfg.cyl, UM_FLOW_RPM, (unsigned long)UM_FLOW_PULSE_US, (unsigned long)(UM_FLOW_MS / 1000));
+ umGoto(UP_R1);
+ return (screen == SCR_UMAX && umPhase == UP_R1);
+}
+static void umaxResistanceComplete(bool ok) {
+ if (!umResPending) return;
+ uint8_t ph = umResPhase;
+ uint8_t m = umResMask;
+ umResPending = false;
+ umPumpOn = false;
+ if (!ok) { umaxEnd(false); return; }
+ sendRes(ph == UP_R1 ? 1 : ph == UP_R2 ? 2 : 3, m);
+ bool checkingDirtySubset = (ph == UP_R3 && umDirty != 0);
+ umMask &= injEnMask;
+ umDirty &= injEnMask;
+ if (!umMask || (checkingDirtySubset && !umDirty)) { umaxEnd(false); return; }
+ umGoto(ph == UP_R1 ? UP_DELAY : ph == UP_R2 ? UP_WASH_B : UP_VALVE3);
+}
+void umaxLoop(bool back, bool ok) {
+ if (testPrepActive && testPrepOwner == PREP_OWNER_UMAX) { testPrepTick(back); return; }
+ if (resBusy && resCurrentOwner() == RES_OWNER_UMAX) { if (back) resAbort = true; return; }
+ if (back) { umaxEnd(false); return; }
+ if (ok) umNext = true;
+ if (umIsTimed(umPhase)) { umTimedTick(); return; }
+ switch (umPhase) {
+  case UP_R1: case UP_R2: case UP_R3: {
+   if (umResPending) break;
+   uint8_t ph = umPhase;
+   uint8_t m = (ph == UP_R3 && umDirty) ? umDirty : umMask;
+   umResPhase = ph; umResMask = m; umResPending = true;
+   if (!resStart(m, RES_OWNER_UMAX)) { umResPending = false; umaxEnd(false); }
+  } break;
+  case UP_VALVE: if (umNext) umGoto(UP_FLOW2); break;
+  case UP_ASK:
+   if (ok && !umGotDirty) { umDirty = 0; umGotDirty = true; }
+   if (umGotDirty) {
+    umDirty &= umMask;
+    if (umDirty == 0) umGoto(UP_R3); else umGoto(UP_RW_A);
+   }
+   break;
+  case UP_VALVE3: if (umNext) umGoto(UP_FLOW3); break;
+  default: break;
+ }
+}
+
+static void resComplete(bool ok) {
+ uint8_t owner = resOwner;
+ uint8_t mask = resRequestedMask;
+ if (resChannel < 4) digitalWrite(INJ_PINS[resChannel], LOW);
+ for (uint8_t i = 0; i < 4; i++) if (mask & (1U << i)) digitalWrite(INJ_PINS[i], LOW);
+ if (ok) injEnMask |= (uint8_t)(resNewEnableMask & mask);
+ resBusy = false;
+ resPhase = RES_PHASE_IDLE;
+ resOwner = RES_OWNER_NONE;
+ resAbort = false;
+ if (!ok) {
+  resMeasured = false;
+  stopAll();
+  switch (owner) {
+   case RES_OWNER_COIL: coilTaskFail(); break;
+   case RES_OWNER_UMAX: umResPending = false; umaxEnd(false); break;
+   case RES_OWNER_CAL:  calSessResistanceComplete(false); break;
+   case RES_OWNER_MENU:
+   case RES_OWNER_TEST:
+   default:
+    resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 120); break;
+  }
+  return;
+ }
+
+ resMeasured = true;
+ resShownAt = millis();
+ bleSendf("RESEN,%u", injEnMask);
+ if (resAllOk) beep(2000, 80); else beep(600, 300);
+ switch (owner) {
+  case RES_OWNER_MENU:
+   resFromWash = false;
+   sendRes(0, mask);
+   gotoScreen(SCR_RES, 0);
+   break;
+  case RES_OWNER_TEST:
+   resFromWash = true;
+   sendRes(0, mask);
+   gotoScreen(SCR_RES, 1);
+   break;
+  case RES_OWNER_COIL:
+   coilResistanceComplete(true);
+   break;
+  case RES_OWNER_UMAX:
+   umaxResistanceComplete(true);
+   break;
+  case RES_OWNER_CAL:
+   sendRes(0, mask);
+   calSessResistanceComplete(true);
+   break;
+  default:
+   resFromWash = false;
+   gotoScreen(SCR_MAIN, -1);
+   break;
+ }
+}
+void drawUmax() {
+ display.clearDisplay();
+ const FaImg *nm = UM_IMGS[umPhase < UP_COUNT ? umPhase : 0];
+ if (nm) drawFa(*nm, 124, 0);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ display.setTextSize(1); display.setTextColor(WHITE);
+ if (bleConnected) { display.setCursor(0, 4); display.print("BT"); }
+ if (umIsTimed(umPhase)) {
+  uint32_t el = millis() - umStart; if (el > umDur) el = umDur;
+  if (umDur) display.fillRect(0, 14, (int)(128UL * el / umDur), 2, WHITE);
+  if (umPhase == UP_DELAY) {
+   drawSmall(4, 22, "WAIT BEFORE AIR PURGE");
+   drawFa(FA_L_REMAIN, 124, 48); drawNum(4, 48, (umDur - el + 999) / 1000);
+  } else if (umPhase == UP_LEAK) {
+   drawSmall(4, 22, "LEAK CHECK / PUMP ON");
+   drawFa(FA_L_REMAIN, 124, 48); drawNum(4, 48, (umDur - el + 999) / 1000);
+  } else {
+   uint32_t rpmS = injOn ? (g_rpm + 5) / 10 * 10 : 0;
+   uint32_t pulseS = injOn ? usToTenthsMs(g_pulseUs) : 0;
+   drawFa(FA_L_RPM, 124, 16);   drawNum(4, 16, rpmS);
+   drawFa(FA_L_PULSE, 124, 32); drawNum1(4, 32, pulseS); drawSmall(4 + num1Width(pulseS) + 3, 32, "ms");
+   drawFa(FA_L_REMAIN, 124, 48); drawNum(4, 48, (umDur - el + 999) / 1000);
+  }
+ } else if (umPhase == UP_VALVE || umPhase == UP_VALVE3) {
+  drawSmall(4, 22, "CLOSE DRAIN VALVE");
+  drawSmall(4, 40, "PRESS OK TO CONTINUE");
+ } else if (umPhase == UP_R1 || umPhase == UP_R2 || umPhase == UP_R3) {
+  drawFa(UM_M_MEAS, 124, 24);
+ } else {
+  drawFa(UM_M_WAIT, 124, 16);
+  drawFa(UM_M_OK, 124, 32);
+  drawFa(UM_M_BACK, 124, 48);
+ }
+}
+
+void drawConfirm() {
+ display.clearDisplay();
+ drawTestTitle(curTest, 124, 0, true);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ drawFa(FA_W_CHECK, 124, 16);
+ drawFa(FA_W_VENT,  124, 32);
+ drawFa(FA_W_START, 124, 48);
+}
+void drawResults() {
+ display.clearDisplay();
+ display.cp437(true);
+ for (uint8_t i = 0; i < cfg.cyl; i++) {
+  int16_t y = 16 * i;
+  bool bad = (resStatus[i] != RS_OK);
+  uint16_t col = bad ? BLACK : WHITE;
+  if (bad) display.fillRect(0, y, 128, 16, WHITE);
+  drawNum(118, y, i + 1, col);
+  drawFa(FA_L_INJ, 116, y, col);
+  drawNum1(2, y, resTenths[i], col);
+  int16_t xo = 2 + num1Width(resTenths[i]) + 2;
+  display.setTextSize(1); display.setTextColor(col);
+  display.setCursor(xo, y + 4); display.write(0xEA);
+  drawFa(*rsText[resStatus[i]], 78, y, col);
+ }
+ if (resFromWash) {
+  uint32_t e = millis() - resShownAt;
+  int w = (e >= 1000) ? 128 : (int)(e * 128UL / 1000UL);
+  display.drawFastHLine(0, 63, w, INVERSE);
+ }
+}
+void drawRun(uint32_t el, uint32_t rpmShown, uint32_t pulseShown, uint32_t remain, bool leakPhase) {
+ display.clearDisplay();
+ drawTestTitle(curTest, 124, 0, false);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ int w = (int)(128UL * el / (testTotal ? testTotal : 1));
+ display.fillRect(0, 14, w, 2, WHITE);
+ if (runStepTot > 0) {
+  int x = 2 + numWidth(runStepNo);
+  drawNum(2, 0, runStepNo);
+  drawSmall(x, 0, "/");
+  drawNum(x + 6, 0, runStepTot);
+ }
+ { char pb[10]; snprintf(pb, sizeof(pb), "P%d%%", (int)(pumpCur + 0.5f)); drawSmall(runStepTot > 0 ? 46 : 4, 0, pb); }   
+ uint16_t c0 = WHITE, c1 = WHITE, c2 = WHITE;
+ if (curTest == TST_LEAK) {
+  drawFa(FA_L_PUMP, 124, 16);
+  drawSmall(4, 20, leakPhase ? "PUMP ON" : "PUMP OFF");
+  drawFa(FA_L_CLOSED, 124, 32);
+ } else if (leakPhase) {
+  if (curTest == TST_CLEAN) drawFa(FA_T_LEAK, 124, 16);
+  else { drawFa(FA_L_PUMP, 124, 16); drawFa(FA_V_ON, 31, 16); }
+  drawFa(FA_L_CLOSED, 124, 32);
+ } else {
+  drawFa(FA_L_RPM, 124, 16, c0);
+  drawNum(4, 16, rpmShown, c0);
+  drawFa(FA_L_PULSE, 124, 32, c1);
+  drawNum1(4, 32, pulseShown, c1);
+  drawSmall(4 + num1Width(pulseShown) + 3, 32, "ms", c1);
+ }
+ drawFa(FA_L_REMAIN, 124, 48, c2);
+ drawNum(4, 48, remain, c2);
+}
+void drawPause() {
+ display.clearDisplay();
+ drawTestTitle(curTest, 124, 0, false);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ int w = (int)(128UL * lastEl / (testTotal ? testTotal : 1));
+ display.fillRect(0, 14, w, 2, WHITE);
+ if ((animF / 5) % 2 == 0) drawFaCenter(FA_M_PAUSE, 17);
+ drawFa(FA_H_RESUME, 124, 33);
+ drawFa(FA_H_CANCEL, 124, 49);
+}
+void drawDone() {
+ display.clearDisplay();
+ drawFaCenter(doneOk ? FA_M_DONE : FA_M_STOPPED, 14);
+ drawFa(FA_M_ANYKEY, 124, 44);
+}
+void drawLeakCal() {
+ display.clearDisplay();
+ drawFa(FA_T_LEAK, 124, 0);
+ display.drawFastHLine(0, 15, 128, WHITE);
+ drawSmall(4, 16, "TARGET PRESSURE");
+ drawNum2(4, 28, LEAK_TARGET_X100);
+ drawSmall(40, 32, "BAR");
+ drawSmall(4, 46, "DUTY");
+ uint16_t set10 = (uint16_t)(pumpManualPct * 10.0f + 0.5f);
+ drawNum1(42, 46, set10); drawSmall(42 + num1Width(set10) + 3, 46, "%");
+ drawSmall(4, 58, "OK SAVE / BACK EXIT");
+}
+void leakCalBegin() {
+ if (!pumpPwmReady || !calSettingsValid || hardFault()) { beep(600, 300); return; }
+ stopAll();
+ injStop(); injOn = false; digitalWrite(PIN_RAIL, RELAY_OFF);
+ pumpManualPct = leak5BarCalibrated ? leak5BarDuty : max(15.0f, cset.pctMinStart);
+ pumpManualPct = constrain(pumpManualPct, 0.0f, min(100.0f, cset.pctMax));
+ pumpMode = PM_LEAKCAL; pumpOfs = 0; pumpOfsLock = true;
+ calStage = 2; screen = SCR_CAL; flipDir = 1; dirty = true;
+ beep(1800, 60);
+}
+void leakCalCancel() {
+ stopAll(); pumpOfsLock = false; calStage = 0; calMenu = 2;
+ gotoScreen(SCR_CAL, -1);
+}
+void leakCalLoop(int d, bool okBtn, bool back) {
+ static uint32_t upAt = 0, downAt = 0;
+ if (back) { beep(1500, 20); leakCalCancel(); return; }
+ if (hardFault()) { leakCalCancel(); beep(600, 300); return; }
+ float next = pumpManualPct + (float)d * PCT_FINE;
+ if (heldRepeat(btnPUp, upAt)) next += PCT_COARSE;
+ if (heldRepeat(btnPDn, downAt)) next -= PCT_COARSE;
+ next = roundf(next * 2.0f) / 2.0f;
+ next = constrain(next, 0.0f, min(100.0f, cset.pctMax));
+ if (next != pumpManualPct) { pumpManualPct = next; deadStart = 0; dirty = true; }
+ if (okBtn) {
+  if (!saveLeak5BarCalibration(pumpManualPct)) {
+   beep(600, 350);
+   dirty = true;
+   return; // Do not leave calibration or claim success when NVS rejected the write.
+  }
+  stopAll(); pumpOfsLock = false; calStage = 0; calMenu = 2;
+  gotoScreen(SCR_CAL, -1); beep(2200, 80); return;
+ }
+ dirty = true;
+}
+void drawCal() {
+ display.clearDisplay();
+ if (calStage == 2) { drawLeakCal(); return; }
+ if (calStage == 0 && calDoneAt && millis() - calDoneAt < 3000) {   
+  uint8_t dn = 0; for (uint8_t i = 0; i < calNSteps; i++) if (calIsDone(i)) dn++;
+  drawFaCenter(UM_C_SAVED, 10);
+  int w = numWidth(dn) + 8 + numWidth(calNSteps), x = 64 - w / 2;
+  drawNum(x, 36, dn); drawSmall(x + numWidth(dn) + 1, 36, "/"); drawNum(x + numWidth(dn) + 8, 36, calNSteps);
+  return;
+ }
+ if (calStage == 0) { drawCalMenu((int)(animF % 100000)); return; }
+ drawCalRun();
+}
+void resTick() {
+ if (!resBusy) return;
+ const uint32_t now = millis();
+ if (resAbort || bleStopPending || voltageLowLatch || ntcFaultShutdown ||
+     deadTripped || alarmOverLatch || voltageSensorFault || injRmtFault) {
+  resComplete(false);
+  return;
+ }
+ if ((uint32_t)(now - resSessionAt) > RES_SESSION_TIMEOUT_MS ||
+     (uint32_t)(now - resChannelAt) > RES_CHANNEL_TIMEOUT_MS) {
+  resComplete(false);
+  return;
+ }
+ if (resPhase != RES_PHASE_DWELL) {
+  resComplete(false);
+  return;
+ }
+
+ 
+ 
+ if (!resSampleAt || (uint32_t)(now - resSampleAt) >= RES_SAMPLE_INTERVAL_MS) {
+  const uint16_t sampleMv = readResMv();
+  resLiveTenths = adcToTenths(sampleMv);
+  resSampleSumMv += sampleMv;
+  if (resSampleCount < 255U) resSampleCount++;
+  resSampleAt = now;
+  if (resLiveTenths < 10 && (uint32_t)(now - resChannelAt) > 60U) {
+   resTenths[resChannel] = resLiveTenths;
+   resStatus[resChannel] = RS_SHORT;
+   resAllOk = false;
+   if (!resAdvanceChannel()) resComplete(true);
+   dirty = true;
+   return;
+  }
+ }
+
+ if ((uint32_t)(now - resChannelAt) >= RES_DWELL_MS) {
+  
+  digitalWrite(INJ_PINS[resChannel], LOW);
+  if (!resSampleCount) {
+   resComplete(false);
+   return;
+  }
+  const uint16_t averageMv = (uint16_t)(resSampleSumMv / resSampleCount);
+  resTenths[resChannel] = adcToTenths(averageMv);
+  resStatus[resChannel] = classify(resTenths[resChannel]);
+  if (resStatus[resChannel] == RS_OK) resNewEnableMask |= (uint8_t)(1U << resChannel);
+  else resAllOk = false;
+  if (!resAdvanceChannel()) resComplete(true);
+  dirty = true;
+  return;
+ }
+
+ if (!resUiAt || (uint32_t)(now - resUiAt) >= 100U) {
+  resUiAt = now;
+  dirty = true;
+ }
+}
+void renderCurrent() {
+ if (passkeyActive()) { drawPasskey(); return; }
+ switch (screen) {
+  case SCR_MAIN:     drawMain();       break;
+  case SCR_SETTINGS: drawSettings();   break;
+  case SCR_PARAM:    drawParam();      break;
+  case SCR_CONFIRM:  drawConfirm();    break;
+  case SCR_RES:
+   if (resBusy) drawMeasuring(resChannel, resOrdinal, resCount, resLiveTenths, millis() - resChannelAt);
+   else drawResults();
+   break;
+  case SCR_PAUSE:    drawPause();      break;
+  case SCR_DONE:     drawDone();       break;
+  case SCR_UMAX:
+   if (resBusy && resCurrentOwner() == RES_OWNER_UMAX)
+    drawMeasuring(resChannel, resOrdinal, resCount, resLiveTenths, millis() - resChannelAt);
+   else drawUmax();
+   break;
+  case SCR_CAL:      drawCal();        break;
+  case SCR_FACTORY:  drawFactory();    break;
+  case SCR_PIN:      drawPin();        break;
+  case SCR_QC:       drawQC();         break;
+  case SCR_LEAKT:    drawLeakT();      break;
+  case SCR_COIL:
+   if (resBusy && resCurrentOwner() == RES_OWNER_COIL)
+    drawMeasuring(resChannel, resOrdinal, resCount, resLiveTenths, millis() - resChannelAt);
+   else drawCoilProgress();
+   break;
+  default: break;
+ }
+ if (screen != SCR_RUN) drawAlarmOverlay();
+}
+
+ // Storage-changing BLE operations are only safe when every actuator/state-machine is idle.
+bool storageMutationAllowed() {
+ return calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
+        !testPrepActive && !washDrainActive && !umPumpOn &&
+        screen != SCR_RUN && screen != SCR_PAUSE && screen != SCR_UMAX &&
+        screen != SCR_QC && screen != SCR_LEAKT && screen != SCR_COIL &&
+        screen != SCR_RES;
+}
+bool factoryResetAllowed() {
+ return storageMutationAllowed() &&
+        (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_FACTORY);
+}
+
+
+
+#endif // INJECTOR_PRO_V5_CALIBRATION_UI_H
