@@ -323,12 +323,7 @@ const float    CAL_V_WIN = 0.3f, CAL_T_WIN = 3.0f;
 const float    CAL_V_WARN = 0.3f;                    
 const float    CAL_TSLOPE_MAX = 0.2f;                
 const float    PCT_FINE = 0.5f, PCT_COARSE = 5.0f;   
-const uint32_t PHONE_HB_TIMEOUT_MS = 6000;           
-const uint32_t AUTH_IDLE_MS = 300000;                
-const uint32_t AUTH_IDLE_OP_MS = 900000;             
 const uint32_t QC_MAX_MS = 60000;                    
-const uint8_t  PIN_MIN_TECH = 6, PIN_MIN_OP = 4;     
-const uint8_t  PROTO_VER = 2;                        
 // Leak test: 10 s pump pressurization, then 60 s pump-OFF pressure hold.
 const uint32_t LEAK_PUMP_ON_MS = 10000;              
 const uint32_t LEAK_PUMP_OFF_MS = 60000;             
@@ -422,9 +417,6 @@ const uint32_t UM_WASH_A_MS      = 120000;
 const uint32_t UM_WASH_B_MS      = 120000;   
 // ---- Firmware identity
 const char *FW_VER = "5.0-dev";
-volatile bool serialStopPending = false; 
-std::atomic_bool serialPressOK{false};
-std::atomic_bool serialPressBack{false};
 volatile bool calZeroStepDeadhead = false;
 enum { RS_OK = 0, RS_BAD = 1, RS_OPEN = 2, RS_SHORT = 3 };
 enum ResOwner : uint8_t {
@@ -489,7 +481,7 @@ struct Single {
 } sg;
 uint16_t ultraSec = 120;
 
-enum Screen : uint8_t { SCR_MAIN, SCR_SETTINGS, SCR_PARAM, SCR_CONFIRM, SCR_RES, SCR_RUN, SCR_PAUSE, SCR_DONE, SCR_UMAX, SCR_CAL, SCR_FACTORY, SCR_PIN, SCR_QC, SCR_LEAKT, SCR_COIL };
+enum Screen : uint8_t { SCR_MAIN, SCR_SETTINGS, SCR_PARAM, SCR_CONFIRM, SCR_RES, SCR_RUN, SCR_PAUSE, SCR_DONE, SCR_UMAX, SCR_CAL, SCR_FACTORY, SCR_QC, SCR_LEAKT, SCR_COIL };
 uint8_t  screen = SCR_MAIN;
 uint8_t  mainIdx = 0, setIdx = 0;
 uint8_t  curTest = 0;
@@ -509,8 +501,7 @@ bool umNeedsDrain = false;
 bool washStopBeepActive = false;
 uint32_t facHold = 0;                          
 bool     facArmed = false;
-volatile bool stOn = false;                  
-uint32_t telRemain = 0, telLastSend = 0;
+uint32_t telRemain = 0;
 uint32_t calDoneAt = 0;
 uint8_t  injEnMask = 0x00;                     
 bool     resMeasured = false;                  
@@ -518,7 +509,7 @@ bool     resBusy = false;
 volatile bool resAbort = false;
 bool     overHandled = false;
 uint32_t cfgPendingAt = 0;                        
-bool     serialLink = false, telOn = true, cfgPending = false;
+bool cfgPending = false;
 
 // Call after cfg.cyl changes: previous resistance results and the single-injector
 // selection no longer match the new cylinder count.
@@ -532,7 +523,6 @@ void cylChanged() {
  if (sgSelectIdx >= cfg.cyl) sgSelectIdx = 0;
 }
 void beep(uint16_t freq, uint16_t ms);
-void serialSendf(const char *fmt, ...);
 void gotoScreen(uint8_t s, int8_t dir);
 void stopAll();
 void injStart();
@@ -540,8 +530,6 @@ void injStop();
 void pumpHardOff();
 void pumpPrime();
 bool saveCfg();
-bool linkUp();
-void serialCmd(char *line);
 void pumpSaveLast();
 bool storageCanWriteNow();
 void emergencyStop();
@@ -550,11 +538,4 @@ void resTick();
 bool resCancel(uint8_t owner);
 bool calSessPending();
 bool calSessResistanceComplete(bool ok);
-void serialTick();
-void serialProcess();
-void serialPoll();
-
-
 // ============================== STORAGE ==============================
-#include <mbedtls/md.h>
-
