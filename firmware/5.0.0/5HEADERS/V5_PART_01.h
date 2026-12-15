@@ -41,7 +41,7 @@
 // Loop heartbeat: shared with the RMT timer task for stale-loop fail-safe.
 volatile uint32_t g_loopBeatMs = 0;
 volatile bool g_loopWatchdogTrip = false;
-#define ENABLE_BLE 1
+#define ENABLE_BLE 0 // Bluetooth disabled; USB/UART serial command interface retained.
 // Rev4: voltage divider at GPIO36 is fitted; NTC is not fitted.
 // No pressure transducer is used; leak calibration remains gauge-based.
 #ifndef ENABLE_VOLTAGE_SENSOR
