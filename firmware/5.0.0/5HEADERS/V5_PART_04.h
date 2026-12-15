@@ -283,9 +283,6 @@ void drawNum2(int16_t x, int16_t y, int v100, uint16_t col = WHITE) {
 }
 
 enum { PA_NONE = 0, PA_CAL, PA_FAC, PA_PUMPCTL };
-uint8_t pinStage = 0, pinAction = PA_NONE, pinCur = 0, pinLen = 0, pinMsg = 0;
-char pinBuf[8], pinFirst[8];
-uint32_t pinMsgAt = 0;
 void runPinAction(uint8_t a) {
  if (a == PA_CAL) { calStage = 0; calMenu = 0; gotoScreen(SCR_CAL, 1); }
  else if (a == PA_FAC) { facHold = 0; facArmed = false; gotoScreen(SCR_FACTORY, 1); }
@@ -295,53 +292,6 @@ void runPinAction(uint8_t a) {
  }
  else gotoScreen(SCR_SETTINGS, -1);
 }
-void startPinFlow(uint8_t action) {
- if (authOk(0)) { authTouch(0); runPinAction(action); return; }
- pinAction = action; pinStage = pinIsSet() ? 0 : 1; pinLen = 0; pinCur = 0; pinBuf[0] = 0; pinMsg = 0;
- gotoScreen(SCR_PIN, 1);
-}
-void pinUiLoop(int d, bool ok, bool back) {
- if (pinLockLeftSec()) { dirty = true; if (back || ok) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); } return; }
- if (d) { pinCur = (uint8_t)((pinCur + 11 + (d % 11)) % 11); dirty = true; }
- if (pinMsg && millis() - pinMsgAt > 1500) { pinMsg = 0; dirty = true; }
- if (ok) {
-  if (pinCur < 10) { if (pinLen < 6) { pinBuf[pinLen++] = (char)('0' + pinCur); pinBuf[pinLen] = 0; pinCur = 0; beep(2200, 10); dirty = true; } }
-  else {
-   if (!pinValidFormat(pinBuf, pinStage == 0 ? 4 : PIN_MIN_TECH)) { pinMsg = 1; pinMsgAt = millis(); beep(600, 150); pinLen = 0; pinBuf[0] = 0; dirty = true; }
-   else if (pinStage == 0) {
-    uint8_t lv = 0, r = pinTry(pinBuf, &lv);
-    if (r == 0 && lv == AUTH_TECH) { authGrant(AUTH_DEV, AUTH_TECH); beep(2200, 60); runPinAction(pinAction); }   
-    else { pinMsg = 1; pinMsgAt = millis(); beep(600, 250); }
-    pinLen = 0; pinBuf[0] = 0; dirty = true;
-   } else if (pinStage == 1) { strcpy(pinFirst, pinBuf); pinStage = 2; pinLen = 0; pinBuf[0] = 0; dirty = true; beep(2200, 30); }
-   else {
-    if (!strcmp(pinFirst, pinBuf) && pinStore(pinBuf, AUTH_TECH)) { authGrant(AUTH_DEV, AUTH_TECH); beep(2200, 60); runPinAction(pinAction); }
-    else { pinMsg = 1; pinMsgAt = millis(); beep(600, 250); pinStage = 1; pinLen = 0; pinBuf[0] = 0; dirty = true; }
-   }
-  }
- }
- if (back) {
-  if (pinLen > 0) { pinBuf[--pinLen] = 0; dirty = true; beep(1500, 10); }
-  else { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
- }
-}
-void drawPin() {
- display.clearDisplay();
- const FaImg &t = (pinStage == 0) ? NC_PIN : (pinStage == 1) ? NC_PIN_NEW : NC_PIN_REP;
- drawFa(t, 124, 0);
- display.drawFastHLine(0, 15, 128, WHITE);
- if (pinLockLeftSec()) { drawFaCenter(NC_PIN_LOCK, 20); drawNum(58, 40, pinLockLeftSec()); return; }
- if (pinMsg) { drawFaCenter(NC_PIN_BAD, 20); return; }
- int x0 = 64 - (int)pinLen * 5;
- for (uint8_t i = 0; i < pinLen; i++) display.fillCircle(x0 + i * 10 + 3, 22, 3, WHITE);
- if (pinLen == 0) display.drawFastHLine(54, 24, 20, WHITE);
- if (pinCur < 10) drawNumBig(58, 30, pinCur);
- else { display.drawLine(52, 46, 60, 56, WHITE); display.drawLine(53, 46, 61, 56, WHITE); display.drawLine(61, 56, 76, 32, WHITE); display.drawLine(62, 56, 77, 32, WHITE); }
- int nudge = (animF % 8 < 4) ? 0 : 1;
- display.fillTriangle(3 + nudge, 44, 8 + nudge, 40, 8 + nudge, 48, WHITE);
- display.fillTriangle(124 - nudge, 44, 119 - nudge, 40, 119 - nudge, 48, WHITE);
-}
-
 uint8_t calMsgRc = 0; uint32_t calMsgAt = 0;
 const FaImg *rcImg(uint8_t rc) {
  switch (rc) {
@@ -441,7 +391,7 @@ static void calTryRecord() {
  if (rc != RC_OK) { calMsgRc = rc; calMsgAt = now; beep(rc == RC_SETTLE ? 1000 : 600, 120); dirty = true; }
 }
 void calRunLoop(int d, bool okBtn, bool back) {
- if (calCheckpointPending) { if (back || serialStopPending) calSessStop(); dirty = true; return; }
+ if (calCheckpointPending) { if (back) calSessStop(); dirty = true; return; }
  static uint32_t cu = 0, cd = 0, bothT = 0, backT = 0, okT = 0;
  static bool okLong = false;
  static bool repDone = false;
@@ -650,7 +600,6 @@ void umaxEnd(bool ok) {
  if (needDrain && washDrainStart(PREP_OWNER_UMAX, ok)) {
   screen = SCR_UMAX; flipDir = 0; dirty = true; return;
  }
- serialSendf("UM_END,%u", ok ? 1 : 0);
  doneOk = ok;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
@@ -675,7 +624,7 @@ void drawWashMotion(bool drain) {
 void drawTestPrep() { drawWashMotion(false); }
 bool testPrepTick(bool back) {
  if (!testPrepActive) return false;
- if (back || serialStopPending || !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
+ if (back || !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
      hardFault()) {
   uint8_t owner = testPrepOwner;
   if (owner == PREP_OWNER_UMAX) umaxEnd(false);
@@ -734,12 +683,10 @@ void umGoto(uint8_t ph) {
   case UP_R1: case UP_R2: case UP_R3: umPump(false); umDur = 0; break;
   default: umPump(false); umDur = 0; break;
  }
- serialSendf("UM,%u,%lu,%u", ph, (unsigned long)umDur, (ph >= UP_RW_A) ? umDirty : umMask);
-}
+ }
 void umEndTimed() {
  if (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3)   
-  serialSendf("PUMPINFO,%u,%u,%d,%u,%d", umPhase, (unsigned)(pumpCur * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (int)pumpOfs);
- injOn = false; injStop();
+  injOn = false; injStop();
  switch (umPhase) {
   case UP_DELAY:  umGoto(UP_LEAK); break;
   case UP_LEAK:   umPump(false); umGoto(UP_FLOW1); break;
@@ -783,7 +730,6 @@ bool umaxBegin() {
  pumpOfs = 0; pumpOfsLock = false;
  curTest = TST_UMAX;
  screen = SCR_UMAX; flipDir = 1; dirty = true;
- serialSendf("UM_START,%u,%u,%lu,%lu", cfg.cyl, UM_FLOW_RPM, (unsigned long)UM_FLOW_PULSE_US, (unsigned long)(UM_FLOW_MS / 1000));
  umGoto(UP_R1);
  return (screen == SCR_UMAX && umPhase == UP_R1);
 }
@@ -855,7 +801,6 @@ static void resComplete(bool ok) {
 
  resMeasured = true;
  resShownAt = millis();
- serialSendf("RESEN,%u", injEnMask);
  if (resAllOk) beep(2000, 80); else beep(600, 300);
  switch (owner) {
   case RES_OWNER_MENU:
@@ -1058,7 +1003,7 @@ void drawCal() {
 void resTick() {
  if (!resBusy) return;
  const uint32_t now = millis();
- if (resAbort || serialStopPending || voltageLowLatch || ntcFaultShutdown ||
+ if (resAbort || voltageLowLatch || ntcFaultShutdown ||
      deadTripped || alarmOverLatch || voltageSensorFault || injRmtFault) {
   resComplete(false);
   return;
@@ -1133,7 +1078,6 @@ void renderCurrent() {
    break;
   case SCR_CAL:      drawCal();        break;
   case SCR_FACTORY:  drawFactory();    break;
-  case SCR_PIN:      drawPin();        break;
   case SCR_QC:       drawQC();         break;
   case SCR_LEAKT:    drawLeakT();      break;
   case SCR_COIL:
@@ -1159,65 +1103,4 @@ bool factoryResetAllowed() {
         (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_FACTORY);
 }
 
-
-// ============================== SERIAL COMMAND TRANSPORT ==============================
-#include <errno.h>
-#include <stdlib.h>
-#include <ctype.h>
-extern bool displayReady;
-
-
-struct LineQ { char s[96]; uint8_t src; };
-static LineQ serialQ[16];
-static volatile uint8_t serialQH = 0, serialQT = 0;
-static portMUX_TYPE serialMux = portMUX_INITIALIZER_UNLOCKED;
-struct LineBuf { char s[96]; uint8_t len; bool over; };
-static LineBuf lbuf[3];                      
-static volatile uint8_t serialErrLong = 0, serialErrFull = 0;   
-static uint8_t cmdSrc = AUTH_SER;            
-
-
-// Preserve STOP commands in the serial queue so a stop
-// received immediately before link loss is never discarded.
-static void serialFeedSrc(uint8_t src, char c) {
- LineBuf &b = lbuf[src];
- if (c == '\n' || c == '\r') {
-  if (b.over) { b.over = false; b.len = 0; if (serialErrLong < 255) serialErrLong = (uint8_t)(serialErrLong + 1U); return; }   
-  if (!b.len) return;
-  b.s[b.len] = 0;
-  bool isStop = !strcmp(b.s, "STOP");
-  if (isStop) serialStopPending = true; 
-  portENTER_CRITICAL(&serialMux);
-  if (isStop) {
-   
-   serialQT = serialQH;
-   strcpy(serialQ[serialQH].s, b.s);
-   serialQ[serialQH].src = src;
-   serialQH = (uint8_t)((serialQH + 1U) % 16U);
-  } else {
-   uint8_t nx = (uint8_t)((serialQH + 1U) % 16U);
-   if (nx != serialQT) { strcpy(serialQ[serialQH].s, b.s); serialQ[serialQH].src = src; serialQH = nx; }
-   else if (serialErrFull < 255) serialErrFull = (uint8_t)(serialErrFull + 1U);
-  }
-  portEXIT_CRITICAL(&serialMux);
-  b.len = 0;
- } else if (b.len < sizeof(b.s) - 1) b.s[b.len++] = c;
- else b.over = true;
-}
-void serialSend(const char *s) { if (s && *s) Serial.print(s); }
-bool linkUp() { return serialLink; }
-void serialSendf(const char *fmt, ...) {
- if (!linkUp()) return;
- char b[160];
- va_list ap; va_start(ap, fmt);
- vsnprintf(b, sizeof(b) - 2, fmt, ap);
- va_end(ap);
- strcat(b, "\n");
- serialSend(b);
-}
-void sendRes(uint8_t phase, uint8_t mask) {
- serialSendf("RES,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", phase, mask,
-  resTenths[0], resTenths[1], resTenths[2], resTenths[3],
-  resStatus[0], resStatus[1], resStatus[2], resStatus[3]);
-}
 
