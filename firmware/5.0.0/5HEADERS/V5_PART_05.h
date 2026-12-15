@@ -901,7 +901,7 @@ void loop() {
      for (uint8_t i = 0; i < cfg.cyl; i++) if (sg.mask & (1U << i)) { sg.inj = i + 1; break; }
      dirty = true;
     };
-    // Bluetooth OK is a discrete tap. A physical press toggles on release;
+    // Serial OK is a discrete tap. A physical press toggles on release;
     // holding OK for 800 ms advances without also toggling the selection.
     if (serialOkPress) toggleSelectedInjector();
     if (btnOk.state) {
