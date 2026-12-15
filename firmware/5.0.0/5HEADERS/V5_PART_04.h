@@ -1146,7 +1146,7 @@ void renderCurrent() {
  if (screen != SCR_RUN) drawAlarmOverlay();
 }
 
- // Storage-changing Bluetooth operations are only safe when every actuator/state-machine is idle.
+ // Storage-changing commands are only safe when every actuator/state-machine is idle.
 bool storageMutationAllowed() {
  return calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
         !testPrepActive && !washDrainActive && !umPumpOn &&
@@ -1160,7 +1160,7 @@ bool factoryResetAllowed() {
 }
 
 
-// ============================== Bluetooth ==============================
+// ============================== SERIAL COMMAND TRANSPORT ==============================
 #include <errno.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -1177,7 +1177,7 @@ static volatile uint8_t serialErrLong = 0, serialErrFull = 0;
 static uint8_t cmdSrc = AUTH_SER;            
 
 
-// Remove stale commands from a disconnected Bluetooth client. Keep STOP so a stop
+// Preserve STOP commands in the serial queue so a stop
 // received immediately before link loss is never discarded.
 static void serialFeedSrc(uint8_t src, char c) {
  LineBuf &b = lbuf[src];
