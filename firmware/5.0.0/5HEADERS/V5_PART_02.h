@@ -641,16 +641,14 @@ bool injRmtInit() {
   injPulseTimers[i] = nullptr;
   if (esp_timer_create(&ta, &injPulseTimers[i]) != ESP_OK) {
    injPulseTimers[i] = nullptr;
-   bool cleanupOk = true;
    for (uint8_t j = 0; j < i; j++) {
     if (injPulseTimers[j]) {
      if (esp_timer_delete(injPulseTimers[j]) == ESP_OK) injPulseTimers[j] = nullptr;
-     else cleanupOk = false;
-    }
+     }
    }
    bool channelsReleased = true;
    for (uint8_t j = 0; j < 4; j++) if (injRmtChan[j] || injRmtEnabled[j]) channelsReleased = false;
-   if (channelsReleased && !injRmtDeleteEncoders()) cleanupOk = false;
+   if (channelsReleased) (void)injRmtDeleteEncoders();
    injRmtFault = true;
 
    injPinsForceLow();
@@ -1136,14 +1134,6 @@ bool startBlocked() {
 
 
 // ============================== CALIBRATION ==============================
-static void calSerialDebug(const char *s) {
- if (!s) return;
- size_t need = strlen(s) + 2U;
- 
-}
-
-
-
 float calDeadUs(float v) {
  static const float ax[5] = {8.0f, 10.0f, 12.0f, 14.0f, 16.0f};
  if (v <= ax[0]) return cset.dead[0];
