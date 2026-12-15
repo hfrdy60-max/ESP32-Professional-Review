@@ -637,9 +637,11 @@ beepTone(item.freq);
 }
 }
 void drawFa(const FaImg &im, int16_t xRight, int16_t y, uint16_t col = WHITE) {
+if (!im.data || im.w == 0 || im.h == 0) return;
 display.drawBitmap(xRight - im.w + 1, y, im.data, im.w, im.h, col);
 }
 void drawFaCenter(const FaImg &im, int16_t y, uint16_t col = WHITE) {
+if (!im.data || im.w == 0 || im.h == 0) return;
 display.drawBitmap((128 - im.w) / 2, y, im.data, im.w, im.h, col);
 }
 int numWidth(long v) { char b[12]; snprintf(b, sizeof(b), "%ld", v); return strlen(b) * FA_DIGIT_W; }
@@ -734,9 +736,11 @@ void flipAnimate(int8_t dir) {
 flipAnimDir = dir; flipAnimFrame = 0; flipAnimLastAt = 0; flipAnimActive = true;
 }
 void flipAnimateTick() {
-if (!flipAnimActive || (uint32_t)(millis() - flipAnimLastAt) < 18U) return;
+if (!flipAnimActive) return;
+if ((uint32_t)(millis() - flipAnimLastAt) < 18U) return;
 flipAnimLastAt = millis();
 uint8_t *b = display.getBuffer();
+if (!b) { flipAnimActive = false; flipDir = 0; dirty = true; return; }
 if (flipAnimFrame >= 3) {
 memcpy(b, bufNew, 1024); displayFlushMeasured(); flipAnimActive = false; return;
 }
@@ -2364,7 +2368,8 @@ delay(20);
 }
 }
 screen = SCR_MAIN;
-flipDir = 1;
+flipDir = 0;
+dirty = true;
 if (!actuatorWatchdogStart()) {
 injRmtFault = true;
 pumpHardOff();
@@ -2645,7 +2650,11 @@ if ((testPrepActive || washDrainActive) && (uint32_t)(millis() - lastAnim) >= 60
 lastAnim = millis();
 animF++;
 }
-if ((d || ok || back) && flipAnimActive) flipAnimActive = false;
+if ((d || ok || back) && flipAnimActive) {
+flipAnimActive = false;
+flipDir = 0;
+dirty = true;
+}
 flipAnimateTick();
 if (dirty && screen != SCR_RUN && !flipAnimActive) {
 if (flipDir != 0) {

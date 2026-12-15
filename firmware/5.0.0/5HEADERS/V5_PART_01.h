@@ -133,10 +133,10 @@ return 0;
 }
 static void initFaBitmaps() {
 size_t pn=0;uint32_t acc=0;uint8_t bits=0;
-for(size_t i=0;;i++){uint8_t c=pgm_read_byte(FA_BITMAP_PACKED+i);if(!c||c=='=')break;acc=(acc<<6)|faB64Value(c);bits+=6;if(bits>=8){bits-=8;faPackedRaw[pn++]=(uint8_t)(acc>>bits);}}
-size_t ip=0,op=0;
+for(size_t i=0;;i++){uint8_t c=pgm_read_byte(FA_BITMAP_PACKED+i);if(!c||c=='=')break;acc=(acc<<6)|faB64Value(c);bits+=6;if(bits>=8){bits-=8;if(pn>=sizeof(faPackedRaw))return;faPackedRaw[pn++]=(uint8_t)(acc>>bits);}}
+if(pn!=sizeof(faPackedRaw))return;size_t ip=0,op=0;
 while(op<9168&&ip<pn){uint8_t flags=faPackedRaw[ip++];for(uint8_t bit=0;bit<8&&op<9168;bit++){if(flags&(1U<<bit)){if(ip>=pn)return;faBitmapStorage[op++]=faPackedRaw[ip++];}else{if(ip+1>=pn)return;uint16_t code=((uint16_t)faPackedRaw[ip]<<8)|faPackedRaw[ip+1];ip+=2;size_t dist=(code>>4)+1,len=(code&15)+3;if(dist>op)return;while(len--&&op<9168){faBitmapStorage[op]=faBitmapStorage[op-dist];op++;}}}}
-if(op!=9168)return;
+if(op!=sizeof(faBitmapStorage)||ip!=pn)return;
 FA_C_STEP.data = faBitmapStorage + 0;
 FA_C_TIMES.data = faBitmapStorage + 80;
 FA_C_ULTRA.data = faBitmapStorage + 128;
