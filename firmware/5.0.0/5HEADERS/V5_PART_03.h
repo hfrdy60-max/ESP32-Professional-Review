@@ -1,37 +1,5 @@
-#if ENABLE_VOLTAGE_SENSOR
-float vBuf[16]; uint8_t vN = 0, vI = 0; uint32_t vAt = 0;
-void voltSample() {
-static uint8_t invalidSamples = 0;
-uint32_t s = 0;
-for (int i = 0; i < 4; i++) s += analogReadMilliVolts(PIN_VSENS);
-float mv = s / 4.0f, v;
-#if SIM_ANALOG
-v = 8.0f + (mv / 3300.0f) * 8.0f;
-#else
-v = mv / 1000.0f * VSENS_K * (sensorCal.voltageCalibrated ? sensorCal.voltageScale : cset.vk);
-#endif
-vBuf[vI] = v; vI = (vI + 1) & 15; if (vN < 16) vN++;
-float a = 0; for (uint8_t i = 0; i < vN; i++) a += vBuf[i];
-supplyV = a / vN;
-voltOk = isfinite(supplyV) && supplyV >= V_MIN_VALID && supplyV <= V_MAX_VALID;
-if (voltOk) invalidSamples = 0;
-else if (invalidSamples < 3) invalidSamples++;
-voltageSensorFault = (invalidSamples >= 3);
-}
-void voltTick() { uint32_t n = millis(); if (n - vAt < 40) return; vAt = n; voltSample(); }
-#else
-void voltSample() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
-void voltTick() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
-#endif
-bool pumpSensorCalibrationReady() {
-#if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
-return voltOk && tempOk && sensorCal.voltageCalibrated && sensorCal.tempCalibrated;
-#elif ENABLE_VOLTAGE_SENSOR
-return voltOk && sensorCal.voltageCalibrated;
-#else
-return false;
-#endif
-}
+
+bool pumpSensorCalibrationReady() { return true; }
 bool pumpAutoCalibrationReady() {
 return pumpCtl && pumpSensorCalibrationReady() && calibrationValid();
 }
@@ -52,12 +20,11 @@ uint8_t alarmFlags = 0;
 bool    alarmOverLatch = false, deadTripped = false, phoneLostFlag = false;
 uint32_t deadStart = 0, pumpPrimeUntil = 0, pumpLastT = 0;
 inline bool hardFault() {
-return alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped ||
-voltageSensorFault || injRmtFault;
+return alarmOverLatch || deadTripped || injRmtFault;
 }
 float pumpQNow() {
 if (!injOn || !g_run) return 0.0f;
-return calcQ(g_rpm, g_pulseUs, (uint8_t)__builtin_popcount(g_mask & 0x0F), voltOk ? supplyV : cset.vref);
+return calcQ(g_rpm, g_pulseUs, (uint8_t)__builtin_popcount(g_mask & 0x0F), cset.vref);
 }
 float pumpCompute() {
 pumpOor = false;
@@ -139,25 +106,16 @@ void pumpInit() {
 PUMP_ATTACH();
 if (!pumpPwmReady) { pumpCtl = false; pumpOor = true; pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW);  }
 PUMP_WRITE(0);
-for (int i = 0; i < 16; i++) voltSample();
-tempInit();
+
 }
 void pumpTick() {
 uint32_t now = millis();
 float dt = pumpLastT ? (now - pumpLastT) / 1000.0f : 0.01f;
 if (dt > 0.2f) dt = 0.2f;
 pumpLastT = now;
-tempTick(); voltTick();
+
 if (!pumpPwmReady) { pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; pumpOor = true; }
-if (supplyV < 9.0f) {
-if (!voltageLowAt) voltageLowAt = now;
-if (now - voltageLowAt >= 3000UL) voltageLowLatch = true;
-} else if (!voltageLowLatch) {
-voltageLowAt = 0;
-}
-if (voltageLowLatch && supplyV > 9.5f) { voltageLowLatch = false; voltageLowAt = 0; }
-if (tempOk && tempC >= cset.tmax) alarmOverLatch = true;
-else if (alarmOverLatch && tempOk && tempC < cset.tmax - 3.0f) alarmOverLatch = false;
+
 bool dh = (pumpMode != PM_OFF && pumpCur > 1.0f && !injOn && (int32_t)(now - pumpPrimeUntil) > 0);
 if (!dh) deadStart = 0;
 else if (!deadStart) deadStart = now;
@@ -175,8 +133,8 @@ uint8_t a = 0;
 if (alarmOverLatch) a |= AL_OVER;
 if (pumpCtl && pumpMode != PM_OFF && !pumpSensorCalibrationReady()) a |= AL_SENSOR;
 if (deadTripped) a |= AL_DEAD;
-if (supplyV < 9.0f || voltageLowLatch) a |= AL_LOWV;
-if (voltageSensorFault) a |= AL_SENSOR;
+
+
 if (pumpMode != PM_OFF && pumpOor) a |= AL_OOR;
 if (pumpMode != PM_OFF && pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL && pumpCtl && !pumpHaveTbl) a |= AL_NOCAL;
 if (phoneLostFlag) a |= AL_PHONE;
@@ -314,22 +272,8 @@ if (i >= TBL_N - 1) return tblPct[TBL_N - 1];
 float f = pos - i;
 return tblPct[i] + (tblPct[i + 1] - tblPct[i]) * f;
 }
-float gridFactor(float v, float t) {
-v = constrain(v, grid.vAx[0], grid.vAx[2]);
-t = constrain(t, grid.tAx[0], grid.tAx[2]);
-int i = (v <= grid.vAx[1]) ? 0 : 1, j = (t <= grid.tAx[1]) ? 0 : 1;
-float dv = grid.vAx[i + 1] - grid.vAx[i], dt = grid.tAx[j + 1] - grid.tAx[j];
-float fv = dv > 0.0f ? (v - grid.vAx[i]) / dv : 0.0f, ft = dt > 0.0f ? (t - grid.tAx[j]) / dt : 0.0f;
-return (1 - fv) * (1 - ft) * grid.f[i][j] + fv * (1 - ft) * grid.f[i + 1][j] + (1 - fv) * ft * grid.f[i][j + 1] + fv * ft * grid.f[i + 1][j + 1];
-}
-float calCorr() {
-#if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
-if (!tempOk || !voltOk) return 1.0f;
-return gridFactor(supplyV, tempC);
-#else
-return 1.0f;
-#endif
-}
+
+float calCorr() { return 1.0f; }
 float calPumpPct(float q, bool *oor, bool *have) {
 float b = calLookup(q, oor);
 if (b < 0.0f || *oor) {
