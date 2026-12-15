@@ -430,225 +430,6 @@ bool calFactoryReset() {
 
 
 
-enum { AUTH_NONE = 0, AUTH_OP = 1, AUTH_TECH = 2 };
-enum { AUTH_DEV = 0, AUTH_SER = 2 };
-struct AuthBlob { uint8_t set; uint8_t version; uint8_t salt[16]; uint8_t hash[32]; };
-struct AuthLegacyBlob { uint8_t set; uint8_t salt[8]; uint8_t hash[8]; uint8_t pad[7]; };
-// Format 2: PBKDF2-HMAC-SHA256, 20000 iterations (slow, kept so existing PINs still verify
-// and are upgraded on the next successful login). Format 3: same, 3000 iterations, so a
-// PIN check does not stall the main loop for seconds.
-static const uint8_t AUTH_FORMAT_PBKDF2 = 2;
-static const uint8_t AUTH_FORMAT_PBKDF2_FAST = 3;
-static const uint32_t AUTH_PBKDF2_ITERATIONS = 20000UL;
-static const uint32_t AUTH_PBKDF2_ITERATIONS_FAST = 3000UL;
-static const uint32_t AUTH_THROTTLE_MAGIC = 0x50494E32UL;
-struct AuthThrottleBlob { uint32_t magic; uint8_t fails; uint8_t locked; uint8_t pad[2]; };
-AuthBlob authB, authO;
-Preferences secPrefs;
-uint8_t pinFails = 0;
-uint32_t pinLockUntil = 0;
-bool pinPersistentLocked = false;
-uint32_t authAt[3] = {0, 0, 0};
-uint8_t authLvl[3] = {0, 0, 0};
-bool authStorageFault = false;
-
-// Keep the loop heartbeat and watchdog alive while a PIN hash is computed.
-static inline void authKeepAlive() { feedLoopWDT(); g_loopBeatMs = millis(); }
-static bool pinHash(const char *pin, const uint8_t *salt, uint8_t *out, uint32_t iterations) {
- if (!pin || !salt || !out) return false;
- const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
- if (!md) return false;
- const uint8_t *password = (const uint8_t *)pin;
- const size_t passwordLen = strlen(pin);
- uint8_t block[20] = {};
- memcpy(block, salt, 16); block[19] = 1;
- uint8_t u[32], next[32], accum[32];
- if (mbedtls_md_hmac(md, password, passwordLen, block, sizeof(block), u) != 0) return false;
- memcpy(accum, u, sizeof(accum));
- for (uint32_t i = 1; i < iterations; i++) {
-  if ((i & 0x7F) == 0) authKeepAlive();
-  if (mbedtls_md_hmac(md, password, passwordLen, u, sizeof(u), next) != 0) {
-   memset(u, 0, sizeof(u)); memset(next, 0, sizeof(next)); memset(accum, 0, sizeof(accum)); return false;
-  }
-  memcpy(u, next, sizeof(u));
-  for (size_t j = 0; j < sizeof(accum); j++) accum[j] ^= u[j];
- }
- memcpy(out, accum, sizeof(accum));
- memset(block, 0, sizeof(block)); memset(u, 0, sizeof(u));
- memset(next, 0, sizeof(next)); memset(accum, 0, sizeof(accum));
- return true;
-}
-static void pinHashLegacy(const char *pin, const uint8_t *salt, uint8_t *out) {
- uint64_t h = 1469598103934665603ULL;
- for (int r = 0; r < 4000; r++) {
-  for (int i = 0; i < 8; i++) { h ^= salt[i]; h *= 1099511628211ULL; }
-  for (const char *p = pin; *p; p++) { h ^= (uint8_t)*p; h *= 1099511628211ULL; }
-  h ^= (h >> 29);
- }
- for (int i = 0; i < 8; i++) out[i] = (uint8_t)(h >> (8 * i));
-}
-static bool authDigestEqual(const uint8_t *a, const uint8_t *b, size_t n) {
- uint8_t diff = 0;
- for (size_t i = 0; i < n; i++) diff |= (uint8_t)(a[i] ^ b[i]);
- return diff == 0;
-}
-static bool authSaveThrottle(uint8_t fails, bool locked) {
- AuthThrottleBlob b = {};
- b.magic = AUTH_THROTTLE_MAGIC;
- b.fails = (uint8_t)min(fails, (uint8_t)4);
- b.locked = locked ? 1 : 0;
- if (!secPrefs.begin("injsec", false)) return false;
- size_t wrote = secPrefs.putBytes("throt", &b, sizeof(b));
- secPrefs.end();
- return wrote == sizeof(b);
-}
-static void authLoadThrottle() {
- pinFails = 0; pinPersistentLocked = false; pinLockUntil = 0;
- if (!secPrefs.begin("injsec", false)) {
-  authStorageFault = true; pinPersistentLocked = true; pinLockUntil = millis() + 120000UL; return;
- }
- size_t n = secPrefs.getBytesLength("throt");
- bool valid = (n == 0);
- AuthThrottleBlob b = {};
- if (n != 0) {
-  valid = (n == sizeof(b) && secPrefs.getBytes("throt", &b, sizeof(b)) == sizeof(b) &&
-           b.magic == AUTH_THROTTLE_MAGIC && b.fails <= 4 && b.locked <= 1);
- }
- secPrefs.end();
- if (!valid) {
-  authStorageFault = true; pinPersistentLocked = true; pinLockUntil = millis() + 120000UL; return;
- }
- if (n != 0) {
-  pinFails = b.fails; pinPersistentLocked = (b.locked != 0);
-  if (pinPersistentLocked) pinLockUntil = millis() + 120000UL;
- }
-}
-
-static void authLoadOne(const char *key, AuthBlob &b) {
- memset(&b, 0, sizeof(b));
- if (!secPrefs.begin("injsec", false)) { b.set = 1; authStorageFault = true; return; }
- size_t storedLen = secPrefs.getBytesLength(key);
- bool valid = (storedLen == 0);
- if (storedLen == sizeof(AuthBlob)) {
-  valid = (secPrefs.getBytes(key, &b, sizeof(b)) == sizeof(b) && b.set <= 1 &&
-           (!b.set || b.version == AUTH_FORMAT_PBKDF2 || b.version == AUTH_FORMAT_PBKDF2_FAST));
- } else if (storedLen == sizeof(AuthLegacyBlob)) {
-  AuthLegacyBlob legacy = {};
-  valid = (secPrefs.getBytes(key, &legacy, sizeof(legacy)) == sizeof(legacy) && legacy.set <= 1);
-  if (valid && legacy.set) {
-   b.set = 1; b.version = 1;
-   memcpy(b.salt, legacy.salt, sizeof(legacy.salt));
-   memcpy(b.hash, legacy.hash, sizeof(legacy.hash));
-  }
- }
- secPrefs.end();
- if (!valid) { memset(&b, 0, sizeof(b)); b.set = 1; authStorageFault = true; }
-}
-void authLoad() {
- authStorageFault = false;
- authLoadOne("auth", authB);
- authLoadOne("oper", authO);
- authLoadThrottle();
-}
-bool authFactoryClear() {
- if (!secPrefs.begin("injsec", false)) return false;
- bool ok = secPrefs.clear();
- secPrefs.end();
- if (!ok) return false;
- memset(&authB, 0, sizeof(authB)); memset(&authO, 0, sizeof(authO));
- memset(authAt, 0, sizeof(authAt)); memset(authLvl, 0, sizeof(authLvl));
- pinFails = 0; pinLockUntil = 0; pinPersistentLocked = false; authStorageFault = false;
- return true;
-}
-bool pinIsSet(uint8_t lvl = AUTH_TECH) { return (lvl == AUTH_TECH ? authB : authO).set == 1; }
-bool pinValidFormat(const char *p, uint8_t minLen = 4) {
- size_t n = strlen(p);
- if (n < minLen || n > 6) return false;
- for (size_t i = 0; i < n; i++) if (p[i] < '0' || p[i] > '9') return false;
- return true;
-}
-bool pinStore(const char *pin, uint8_t lvl = AUTH_TECH) {
- if (!pinValidFormat(pin, lvl == AUTH_TECH ? PIN_MIN_TECH : PIN_MIN_OP)) return false;
- AuthBlob candidate = {};
- candidate.set = 1; candidate.version = AUTH_FORMAT_PBKDF2_FAST;
- for (uint8_t i = 0; i < sizeof(candidate.salt); i++) candidate.salt[i] = (uint8_t)(esp_random() & 0xFF);
- if (!pinHash(pin, candidate.salt, candidate.hash, AUTH_PBKDF2_ITERATIONS_FAST)) return false;
- if (!secPrefs.begin("injsec", false)) return false;
- size_t wrote = secPrefs.putBytes(lvl == AUTH_TECH ? "auth" : "oper", &candidate, sizeof(candidate));
- secPrefs.end();
- if (wrote != sizeof(candidate)) return false;
- (lvl == AUTH_TECH ? authB : authO) = candidate;
- return true;
-}
-bool pinClearOp() {
- AuthBlob cleared = {};
- if (!secPrefs.begin("injsec", false)) return false;
- size_t wrote = secPrefs.putBytes("oper", &cleared, sizeof(cleared));
- secPrefs.end();
- if (wrote != sizeof(cleared)) return false;
- authO = cleared;
- return true;
-}
-uint32_t pinLockLeftSec() {
- if (!pinPersistentLocked) return 0;
- uint32_t now = millis();
- if (pinLockUntil && (int32_t)(pinLockUntil - now) > 0) return (pinLockUntil - now + 999) / 1000;
- pinPersistentLocked = false; pinLockUntil = 0; pinFails = 0;
- if (!authSaveThrottle(0, false)) { authStorageFault = true; pinPersistentLocked = true; pinLockUntil = now + 120000UL; return 120; }
- return 0;
-}
-uint8_t pinTry(const char *pin, uint8_t *lvlOut = nullptr) {
- if (authStorageFault || pinLockLeftSec()) return 2;
- auto checkOne = [&](AuthBlob &record, uint8_t level) -> bool {
-  if (!record.set) return false;
-  uint8_t digest[32] = {}; bool matched = false;
-  if (record.version == 1) {
-   uint8_t legacy[8] = {};
-   pinHashLegacy(pin, record.salt, legacy);
-   matched = authDigestEqual(legacy, record.hash, sizeof(legacy));
-   memset(legacy, 0, sizeof(legacy));
-   if (matched) (void)pinStore(pin, level);
-  } else if (record.version == AUTH_FORMAT_PBKDF2 || record.version == AUTH_FORMAT_PBKDF2_FAST) {
-   const bool slow = (record.version == AUTH_FORMAT_PBKDF2);
-   if (pinHash(pin, record.salt, digest, slow ? AUTH_PBKDF2_ITERATIONS : AUTH_PBKDF2_ITERATIONS_FAST)) {
-    matched = authDigestEqual(digest, record.hash, sizeof(digest));
-    if (matched && slow) (void)pinStore(pin, level);   // upgrade to the fast format
-   }
-  }
-  memset(digest, 0, sizeof(digest));
-  return matched;
- };
- uint8_t matchedLevel = 0;
- if (checkOne(authB, AUTH_TECH)) matchedLevel = AUTH_TECH;
- else if (checkOne(authO, AUTH_OP)) matchedLevel = AUTH_OP;
- if (matchedLevel) {
-  pinFails = 0; pinPersistentLocked = false; pinLockUntil = 0;
-  if (!authSaveThrottle(0, false)) authStorageFault = true;
-  if (lvlOut) *lvlOut = matchedLevel;
-  return 0;
- }
- if (pinFails < 5) pinFails++;
- bool lock = pinFails >= 5;
- if (lock) pinFails = 0;
- pinPersistentLocked = lock;
- pinLockUntil = lock ? millis() + 120000UL : 0;
- if (!authSaveThrottle(pinFails, lock)) {
-  authStorageFault = true; pinPersistentLocked = true; pinLockUntil = millis() + 120000UL; return 2;
- }
- return lock ? 2 : 1;
-}
-uint8_t authLevel(uint8_t who) {
- if (!authAt[who]) return 0;
- uint32_t idle = (authLvl[who] == AUTH_TECH) ? AUTH_IDLE_MS : AUTH_IDLE_OP_MS;
- if (millis() - authAt[who] > idle) { authAt[who] = 0; authLvl[who] = 0; return 0; }
- return authLvl[who];
-}
-bool authOk(uint8_t who, uint8_t need = 1) { return authLevel(who) >= need; }
-void authTouch(uint8_t who) { if (authAt[who]) authAt[who] = millis() ? millis() : 1; }
-void authGrant(uint8_t who, uint8_t lvl = AUTH_TECH) { authAt[who] = millis() ? millis() : 1; authLvl[who] = lvl; }
-void authClear(uint8_t who) { authAt[who] = 0; authLvl[who] = 0; }
-
-
 // ============================== PUMP / RMT ==============================
 #include <driver/rmt_tx.h>
 
@@ -871,7 +652,7 @@ bool injRmtInit() {
    for (uint8_t j = 0; j < 4; j++) if (injRmtChan[j] || injRmtEnabled[j]) channelsReleased = false;
    if (channelsReleased && !injRmtDeleteEncoders()) cleanupOk = false;
    injRmtFault = true;
-   if (!cleanupOk) Serial.println("RMT INIT: cleanup incomplete; reboot required");
+
    injPinsForceLow();
    return false;
   }
@@ -1272,7 +1053,7 @@ void pumpPrime() {
 }
 void pumpInit() {
  PUMP_ATTACH();
- if (!pumpPwmReady) { pumpCtl = false; pumpOor = true; pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); Serial.println("FATAL: pump LEDC attach failed; pump locked OFF"); }
+ if (!pumpPwmReady) { pumpCtl = false; pumpOor = true; pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW);  }
  PUMP_WRITE(0);
  for (int i = 0; i < 16; i++) voltSample();
  tempInit();
@@ -1348,7 +1129,7 @@ bool startBlocked() {
  if (hardFault()) {
   beep(600, 300); return true;
  }
- if (!calSettingsValid) { Serial.println("START BLOCKED: invalid pump safety settings"); beep(600, 300); return true; }
+ if (!calSettingsValid) {  beep(600, 300); return true; }
  // Missing sensors/calibration map are handled by the warned 50% manual fallback.
  return false;
 }
@@ -1358,7 +1139,7 @@ bool startBlocked() {
 static void calSerialDebug(const char *s) {
  if (!s) return;
  size_t need = strlen(s) + 2U;
- if (Serial.availableForWrite() >= (int)need) Serial.println(s);
+ 
 }
 
 
