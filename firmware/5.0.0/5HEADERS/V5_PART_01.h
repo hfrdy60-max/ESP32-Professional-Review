@@ -249,7 +249,6 @@ const uint8_t PIN_NTC = 35;
 const uint8_t  CAL_MAXPTS   = 100;
 const uint8_t  CAL_MAXSTEPS = 100;
 const uint8_t  CAL_PAGE     = 8;
-const uint16_t TBL_N        = 512;
 static uint8_t faBitmapStorage[11440];
 static size_t faBitmapUsed = 0;
 static uint8_t faB64Value(uint8_t c) {
