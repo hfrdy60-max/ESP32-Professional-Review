@@ -511,8 +511,8 @@ void qcOk() {
 
 
 // ============================== USER INTERFACE ==============================
-// calIdle() is implemented in ble.h, which is included after this UI header.
-static bool calIdle();
+static bool idleScr() { return screen == SCR_MAIN || screen == SCR_DONE || screen == SCR_CONFIRM; }
+static bool calIdle() { return !calSessPending() && (idleScr() || (screen == SCR_CAL && calStage == 0)); }
 
 Btn btnNext = {PIN_NEXT, false, 0};
 Btn btnPrev = {PIN_PREV, false, 0};
