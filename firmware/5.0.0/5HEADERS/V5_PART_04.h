@@ -1089,6 +1089,10 @@ void renderCurrent() {
  if (screen != SCR_RUN) drawAlarmOverlay();
 }
 
+
+// Resistance telemetry transport was removed; keep this internal call target inert.
+void sendRes(uint8_t phase, uint8_t mask) { (void)phase; (void)mask; }
+
  // Storage-changing commands are only safe when every actuator/state-machine is idle.
 bool storageMutationAllowed() {
  return calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
