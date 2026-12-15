@@ -521,23 +521,6 @@ void tempTick() { tempRawC = cset.tref; tempC = tempRawC + sensorCal.tempOffsetC
 bool tempStable() { return true; }   // no temperature sensor: nothing to wait for
 #endif
 
-
-bool calStepSet(uint8_t i, uint16_t rpm, uint16_t pulse, uint8_t mask) {
- if (i == 0 || i >= calNSteps) return false;   
- const uint8_t full = CAL_STEP_FULL_MASK;
- calSteps[i].rpm = constrain((int)rpm, 300, 6500); calSteps[i].pulse = constrain((int)pulse, 500, 20000);
- calSteps[i].mask = (mask & full) ? (mask & full) : full;
- return true;
-}
-bool calStepDel(uint8_t i) {
- if (i == 0 || i >= calNSteps) return false;
- for (uint8_t j = i; j + 1 < calNSteps; j++) { calSteps[j] = calSteps[j + 1]; calSetDone(j, calIsDone(j + 1)); }
- calSetDone(calNSteps - 1, false); calNSteps--;
- for (uint8_t k = 0; k < calN; k++) { if (calPts[k].step == i) calPts[k].step = 255; else if (calPts[k].step != 255 && calPts[k].step > i) calPts[k].step--; }
- if (calCur >= calNSteps) calCur = calNSteps - 1;
- return true;
-}
-
 enum { CM_OFF = 0, CM_MAIN = 1, CM_GRID = 2 };
 enum { RC_OK = 0, RC_SETTLE, RC_WINDOW, RC_TUNST, RC_SENSOR, RC_VOLT, RC_HOT, RC_DOWN, RC_DEAD, RC_FULL, RC_PAUSED, RC_ZERO, RC_NOTBL, RC_IDLE };
 enum { CW_DOWN = 1, CW_VOLT = 2, CW_WIN = 4, CW_TUNS = 8 };
@@ -686,11 +669,6 @@ bool calSessResistanceComplete(bool ok) {
  }
  return true;
 }
-void calPause() {   
- if (cs.mode == CM_OFF || cs.paused) return;
- cs.paused = true; pumpManualPct = 0.0f; injStop(); injOn = false; phoneLostFlag = true; dirty = true;
- beep(700, 150);
-}
 void calResume() {
  if (cs.mode == CM_OFF || !cs.paused) return;
  if (!calGoto(cs.idx)) calSessStop();
@@ -706,11 +684,9 @@ void calAdjust(float d, uint8_t src) {
  cs.moveT = millis(); deadStart = 0; cs.dirAsk = false; cs.src = src;
  if (src == 1) dirty = true;
 }
-void calSetAbs(float p, uint8_t src) { calAdjust(p - cs.pct, src); }
 bool calNext(uint8_t src) { if (cs.mode != CM_MAIN) return false; cs.src = src; return calGoto(cs.idx + 1); }
 bool calPrev(uint8_t src) { if (cs.mode != CM_MAIN || cs.idx == 0) return false; cs.src = src; return calGoto(cs.idx - 1); }
 bool calRepeat(uint8_t src) { if (cs.mode == CM_OFF) return false; cs.src = src; return calGoto(cs.idx); }
-bool calJump(uint8_t i, uint8_t src) { if (cs.mode != CM_MAIN) return false; cs.src = src; return calGoto(i); }
 uint32_t calSettleMs() { return (CAL_STRICT || (!ENABLE_VOLTAGE_SENSOR && !ENABLE_LIQUID_TEMP_SENSOR)) ? CAL_SETTLE_MS : 3000UL; }
 uint8_t calRecCheck(bool force) {
  if (cs.mode == CM_OFF) return RC_IDLE;
@@ -818,11 +794,6 @@ void calSafetyTick() {
 
 enum { LK_OFF = 0, LK_TIMER = 1, LK_P2 = 2, LK_RES = 3 };
 struct LeakT { uint8_t st; uint32_t t0; int16_t p1, p2; bool pass; uint8_t lastSec; } lk = {LK_OFF, 0, 300, 300, false, 0};
-void lkBegin() {
- injStop(); injOn = false; pumpMode = PM_OFF;
- lk.st = LK_TIMER; lk.t0 = millis(); lk.p1 = LEAK_TARGET_X100; lk.p2 = lk.p1; lk.lastSec = 99;
- screen = SCR_LEAKT; flipDir = 1; dirty = true; beep(1800, 80);
-}
 void lkEnd() { lk.st = LK_OFF; gotoScreen(SCR_MAIN, -1); }
 uint32_t lkRemainSec() { uint32_t el = millis() - lk.t0; return el >= LEAK_HOLD_MS ? 0 : (LEAK_HOLD_MS - el + 999) / 1000; }
 void lkTick() {
@@ -1258,12 +1229,6 @@ void gotoScreen(uint8_t s, int8_t dir) { screen = s; flipDir = dir; dirty = true
 void moveCard(uint8_t &idx, uint8_t n, int d) {
  idx = (idx + n + (d % (int)n)) % n;
  flipDir = (d > 0) ? 1 : -1;
- dirty = true;
-}
-void moveSel(uint8_t &idx, uint8_t n, int d) {
- uint8_t before = idx;
- idx = (idx + n + (d % (int)n)) % n;
- if (idx / 3 != before / 3) flipDir = (d > 0) ? 1 : -1;
  dirty = true;
 }
 void setWizard(uint8_t kind) {
@@ -1823,11 +1788,6 @@ void drawCardTitleNum(const FaImg &t, long num) {
  drawNum(left, 48, num);
  drawFa(t, left + total - 1, 48);
 }
-void drawCardTitleNum1(const FaImg &t, uint16_t tenths) {
- int nw = num1Width(tenths), total = nw + 4 + t.w, left = 64 - total / 2;
- drawNum1(left, 48, tenths);
- drawFa(t, left + total - 1, 48);
-}
 void drawSetIcon(uint8_t i, int f) {
  switch (i) {
   case 0: {   
@@ -1926,8 +1886,6 @@ void drawFactory() {
   if (p > 0) display.fillRect(15, 47, p, 8, WHITE);
  }
 }
-
-int num2Width(int v100) { if (v100 < 0) v100 = -v100; return numWidth(v100 / 100) + 3 + 2 * FA_DIGIT_W; }
 void drawNum2(int16_t x, int16_t y, int v100, uint16_t col = WHITE) {   
  if (v100 < 0) { display.fillRect(x, y + 8, 4, 2, col); x += 6; v100 = -v100; }
  drawNum(x, y, v100 / 100, col); x += numWidth(v100 / 100);
@@ -2274,7 +2232,6 @@ void drawWashMotion(bool drain) {
  display.fillRect(5, 57, (int)(118UL * elapsed / total), 4, WHITE);
  displayFlushMeasured();
 }
-void drawTestPrep() { drawWashMotion(false); }
 bool testPrepTick(bool back) {
  if (!testPrepActive) return false;
  if (back || !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
@@ -2754,10 +2711,6 @@ bool storageMutationAllowed() {
         screen != SCR_QC && screen != SCR_LEAKT && screen != SCR_COIL &&
         screen != SCR_RES;
 }
-bool factoryResetAllowed() {
- return storageMutationAllowed() &&
-        (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_FACTORY);
-}
 
 
 
@@ -2915,6 +2868,8 @@ static bool actuatorWatchdogStart() {
 }
 
 void setup() {
+ initFaBitmaps(); // Decode compact UI bitmaps before the first screen draw.
+
  // Drive every actuator pin to its safe level before anything else runs.
  for (int i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
  pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, RELAY_OFF);
