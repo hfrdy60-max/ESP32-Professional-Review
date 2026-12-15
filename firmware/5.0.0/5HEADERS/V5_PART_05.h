@@ -437,12 +437,12 @@ void serialCmd(char *line) {
  else if (!strcmp(c, "CALSTART")) {
   if (!(calIdle() || calSessActive())) { serialSendf("ERR,BUSY"); return; }
   if (calSessActive()) calSessStop();
-  bool started = calSessBegin(CM_MAIN, n >= 2 ? (uint8_t)L(1) : calCur, 0, 0, 1);  = started && (who == AUTH_SER); serialSendf(started ? "OK" : "ERR,NA");
+  bool started = (who == AUTH_SER) && calSessBegin(CM_MAIN, n >= 2 ? (uint8_t)L(1) : calCur, 0, 0, 1); serialSendf(started ? "OK" : "ERR,NA");
  }
  else if (!strcmp(c, "CALGRID") && n >= 3) {
   if (!(calIdle() || calSessActive())) { serialSendf("ERR,BUSY"); return; }
   if (calSessActive()) calSessStop();
-  bool started = calSessBegin(CM_GRID, 0, (uint8_t)L(1), (uint8_t)L(2), 1);  = started && (who == AUTH_SER); serialSendf(started ? "OK" : "ERR,NA");
+  bool started = (who == AUTH_SER) && calSessBegin(CM_GRID, 0, (uint8_t)L(1), (uint8_t)L(2), 1); serialSendf(started ? "OK" : "ERR,NA");
  }
  else if (!strcmp(c, "CALSTOP")) { if (calSessActive() || calSessPending()) calSessStop(); serialSendf("OK"); }
  else if (!strcmp(c, "CALNEXT"))   serialSendf(calNext(1) ? "OK" : "ERR,NA");
@@ -554,7 +554,7 @@ void serialCmd(char *line) {
  else if (!strcmp(c, "LEAKGO") || !strcmp(c, "LEAKP1") || !strcmp(c, "LEAKP2")) serialSendf("ERR,DISABLED");
  else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_RUN && curTest == TST_LEAK) { serialPressOK = true; serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "LEAKX")) { if (screen == SCR_RUN && curTest == TST_LEAK) { finishTest(false, millis() - testStart); serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "QCSTART")) { if (!calIdle()) serialSendf("ERR,BUSY"); else { bool started = qcBegin();  = started && (who == AUTH_SER); serialSendf(started ? "OK" : "ERR,NOCAL"); } }
+ else if (!strcmp(c, "QCSTART")) { if (!calIdle()) serialSendf("ERR,BUSY"); else { bool started = (who == AUTH_SER) && qcBegin(); serialSendf(started ? "OK" : "ERR,NOCAL"); } }
  else if (!strcmp(c, "QCP") && n >= 2) { if (screen == SCR_QC) { qcSetReading((int)L(1)); serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "OK") || !strcmp(c, "BACK")) {   
@@ -985,7 +985,7 @@ void loop() {
     resFromWash = false; beep(1500, 20); gotoScreen(SCR_MAIN, -1);
    } else if (resFromWash && resultDelayDone && (autoAllowed || ok)) {
     resFromWash = false;
-    if (injEnMask) { if (!launchTest()) }
+    if (injEnMask) { (void)launchTest(); }
     else { beep(600, 350); gotoScreen(SCR_MAIN, -1); }
    } else if (resFromWash && resultDelayDone && (uint32_t)(millis() - lastDraw) >= 100U) {
     dirty = true; lastDraw = millis();
