@@ -499,11 +499,6 @@ bool calSanitizeSet() {
  if (!valid) blobSaveFault = true;
  return valid;
 }
-void calSaveSet()  {
- calSanitizeSet();
- blobPut("cset", &cset, sizeof(cset));
- calSettingsValid = true; // Explicitly saved, range-checked values are valid in RAM; write failure remains logged.
-}
 struct PtBlob   { uint8_t n; uint8_t pad[3]; CalPt p[CAL_MAXPTS]; };
 struct StepBlob { uint8_t n; uint8_t cur; uint8_t pad[2]; CalStepDef s[CAL_MAXSTEPS]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
 struct CurBlob  { uint8_t cur; uint8_t pad[3]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
@@ -513,27 +508,11 @@ bool calSavePts() {
  b.n = calN; memcpy(b.p, calPts, sizeof(CalPt) * CAL_MAXPTS);
  return blobPut("pts", &b, sizeof(PtBlob));
 }
-void calSaveSteps() {
- static StepBlob b;
- memset(&b, 0, sizeof(b));
- b.n = calNSteps; b.cur = calCur; memcpy(b.s, calSteps, sizeof(calSteps)); memcpy(b.done, calDone, sizeof(calDone));
- blobPut("stp", &b, sizeof(StepBlob));
-}
 bool calSaveCur() {
  CurBlob b; memset(&b, 0, sizeof(b)); b.cur = calCur; memcpy(b.done, calDone, sizeof(calDone));
  return blobPut("cur", &b, sizeof(b));
 }
 void calSaveGrid() { blobPut("grid", &grid, sizeof(grid)); }
-void calSaveSensorCal() {
- if (!isfinite(sensorCal.voltageScale) || sensorCal.voltageScale < 0.5f || sensorCal.voltageScale > 2.0f ||
-     !isfinite(sensorCal.tempOffsetC) || sensorCal.tempOffsetC < -20.0f || sensorCal.tempOffsetC > 20.0f) {
-  sensorCal.voltageCalibrated = false;
-  sensorCal.tempCalibrated = false;
-  blobSaveFault = true;
-  return;
- }
- blobPut("scal", &sensorCal, sizeof(sensorCal));
-}
 bool calIsDone(uint8_t i) { return i < CAL_MAXSTEPS && (calDone[i >> 3] >> (i & 7)) & 1; }
 void calSetDone(uint8_t i, bool v) { if (i >= CAL_MAXSTEPS) return; if (v) calDone[i >> 3] |= (1 << (i & 7)); else calDone[i >> 3] &= ~(1 << (i & 7)); }
 void calRebuildTable();
