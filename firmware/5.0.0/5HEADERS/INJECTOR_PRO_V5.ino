@@ -365,8 +365,8 @@ if (stopped) { portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = false; port
 }
 
 enum { CM_OFF = 0, CM_MAIN = 1 };
-enum { RC_OK = 0, RC_SETTLE, RC_WINDOW, RC_TUNST, RC_SENSOR, RC_VOLT, RC_HOT, RC_DOWN, RC_DEAD, RC_FULL, RC_PAUSED, RC_ZERO, RC_NOTBL, RC_IDLE };
-enum { CW_DOWN = 1, CW_VOLT = 2, CW_WIN = 4, CW_TUNS = 8 };
+enum { RC_OK = 0, RC_SETTLE, RC_DOWN, RC_DEAD, RC_FULL, RC_PAUSED, RC_ZERO, RC_IDLE };
+enum { CW_DOWN = 1 };
 struct CalSess {
 uint8_t mode; uint8_t idx; float pct; int8_t lastDir; uint32_t stepT0, moveT; float v0; uint8_t src; bool paused;
 bool dirAsk; uint32_t dirAskT; uint32_t savedAt;
@@ -484,9 +484,7 @@ uint32_t calSettleMs() { return CAL_SETTLE_MS; }
 uint8_t calRecCheck(bool force) {
 if (cs.mode == CM_OFF) return RC_IDLE;
 if (cs.paused) return RC_PAUSED;
-if (alarmOverLatch) return RC_HOT;
 if (deadTripped) return RC_DEAD;
-if (!pumpSensorCalibrationReady()) return RC_SENSOR;
 if (millis() - max(cs.stepT0, cs.moveT) < calSettleMs()) return RC_SETTLE;
 if (cs.pct < 1.0f) return RC_ZERO;
 if (cs.lastDir < 0 && !force) return RC_DOWN;
@@ -544,7 +542,6 @@ if (cs.mode == CM_OFF) return;
 uint32_t now = millis();
 
 if (cs.paused) return;
-if (!pumpSensorCalibrationReady()) { beep(600, 300); calSessStop(); return; }
 if (now - max(cs.stepT0, cs.moveT) > CAL_MAX_STEP_MS) { beep(600, 300); calSessStop(); return; }
 }
 enum { LK_OFF = 0, LK_TIMER = 1, LK_P2 = 2, LK_RES = 3 };
@@ -568,7 +565,7 @@ else if (lk.st == LK_RES) lkEnd();
 enum { QC_OFF = 0, QC_RUN = 1, QC_ENTER = 2, QC_RES = 3 };
 struct QuickC { uint8_t st; int16_t reading; int16_t diff; bool bad; uint8_t step; uint32_t t0; } qc = {QC_OFF, 300, 0, false, 1, 0};
 bool qcBegin() {
-if (startBlocked() || !pumpSensorCalibrationReady() || !calibrationValid() || !tblOk || calNSteps < 2) { beep(600, 300); return false; }
+if (startBlocked() || !calibrationValid() || !tblOk || calNSteps < 2) { beep(600, 300); return false; }
 qc.step = constrain((int)cset.qcStep, 1, (int)calNSteps - 1);
 const CalStepDef &s = calSteps[qc.step];
 const uint8_t qcMask = calEffMask(s);
@@ -1046,7 +1043,7 @@ bool resStart(uint8_t mask, uint8_t owner) {
 const uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
 mask &= (uint8_t)(full & 0x0F);
 if (!mask || resBusy || owner == RES_OWNER_NONE || owner > RES_OWNER_CAL) return false;
-if (alarmOverLatch || deadTripped || injRmtFault) return false;
+if (deadTripped || injRmtFault) return false;
 stopAll();
 if (injRmtFault) return false;
 resAbort = false;
@@ -1144,7 +1141,7 @@ drawSmall(4, 54, "BACK = CANCEL");
 }
 static bool coilPulseTick() {
 if (!coilPulseActive) return true;
-bool back = btnPressed(btnBack) || false;
+bool back = btnPressed(btnBack);
 if (coilCancelRequested || back || injRmtFault || (!g_run && !injStartPending) || !injOn ||
 hardFault()) {
 coilPulseAborted = true; coilPulseActive = false;
@@ -1216,8 +1213,8 @@ if (!resStart(configuredMask, RES_OWNER_COIL)) { coilTaskFail(); return; }
 }
 void coilHealthTick() {
 if (!coilTaskActive) return;
-if (coilCancelRequested || injRmtFault || alarmOverLatch ||
-false || false || deadTripped || false) {
+if (coilCancelRequested || injRmtFault ||
+false || deadTripped || false) {
 if (resBusy && resCurrentOwner() == RES_OWNER_COIL) { resAbort = true; return; }
 coilTaskFail();
 return;
@@ -1463,17 +1460,7 @@ else gotoScreen(SCR_SETTINGS, -1);
 }
 uint8_t calMsgRc = 0; uint32_t calMsgAt = 0;
 const FaImg *rcImg(uint8_t rc) {
-switch (rc) {
-case RC_WINDOW: case RC_VOLT: return &NC_W_WIN;
-case RC_TUNST: return &NC_W_TUNS;
-case RC_SENSOR: return &NC_ALM_SENS;
-case RC_HOT: return &NC_ALM_HOT;
-case RC_DOWN: return &NC_W_DOWN2;
-case RC_DEAD: return &NC_ALM_DEAD;
-case RC_FULL: case RC_NOTBL: return &NC_W_NOCAL;
-case RC_PAUSED: return &NC_PAUSED;
-default: return nullptr;
-}
+switch(rc){case RC_DOWN:return &NC_W_DOWN2;case RC_DEAD:return &NC_ALM_DEAD;case RC_FULL:return &NC_W_NOCAL;case RC_PAUSED:return &NC_PAUSED;default:return nullptr;}
 }
 void drawCalMenu(int f) {
 if (calMenu == 3) { drawSetIcon(5, f); drawCardChrome(calMenu, 4); drawCardTitle(UM_C_EXIT); return; }
@@ -1516,15 +1503,9 @@ drawFa(FA_L_RPM, 124, 32); drawNum(73 - numWidth(rpm), 32, rpm);
 drawNum1(2, 32, pt); drawSmall(2 + num1Width(pt) + 3, 32, "ms");
 }
 const FaImg *w[8]; uint8_t nw = 0;
-if (alarmFlags & AL_OVER) w[nw++] = &NC_ALM_HOT;
-if (alarmFlags & AL_SENSOR) w[nw++] = &NC_ALM_SENS;
 if (alarmFlags & AL_DEAD) w[nw++] = &NC_ALM_DEAD;
 if (cs.paused) w[nw++] = &NC_PAUSED;
 uint8_t wm = calWarnMask();
-if (wm & CW_DOWN) w[nw++] = &NC_W_DOWN;
-if (wm & CW_VOLT) w[nw++] = &NC_W_VOLT;
-if (wm & CW_WIN)  w[nw++] = &NC_W_WIN;
-if (wm & CW_TUNS) w[nw++] = &NC_W_TUNS;
 if (cs.savedAt && millis() - cs.savedAt < 1200) { drawFaCenter(UM_C_SAVED, 48); return; }
 bool forceCounter = false;
 if (calMsgRc && millis() - calMsgAt < 1500) { const FaImg *m = rcImg(calMsgRc); if (m) { drawFaCenter(*m, 48); return; } forceCounter = true; }
@@ -1575,9 +1556,6 @@ void leakCalBegin();
 void calMenuLoop(int d, bool ok, bool back) {
 if (d) moveCard(calMenu, 4, d);
 if (ok) {
-if ((calMenu == 0 || calMenu == 1) && !pumpSensorCalibrationReady()) {
-calMsgRc = RC_SENSOR; calMsgAt = millis(); beep(600, 350); dirty = true; return;
-}
 if (calMenu == 3) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
 else if (calMenu == 2) { beep(2200, 20); leakCalBegin(); }
 else if (calMenu == 1) { beep(2200, 20); qcBegin(); }
@@ -1645,22 +1623,17 @@ dirty = true;
 }
 void drawAlarmOverlay() {
 if (!alarmFlags || (screen == SCR_CAL && calStage == 1)) return;
-const FaImg *w[6]; uint8_t n = 0;
-if (alarmFlags & AL_OVER) w[n++] = &NC_ALM_HOT;
-if (alarmFlags & AL_SENSOR) w[n++] = &NC_ALM_SENS;
+const FaImg *w[3]; uint8_t n = 0;
 if (alarmFlags & AL_DEAD) w[n++] = &NC_ALM_DEAD;
-if (alarmFlags & AL_LOWV) w[n++] = &NC_ALM_SENS;
 if (screen == SCR_RUN || screen == SCR_UMAX) { if (alarmFlags & AL_OOR) w[n++] = &NC_W_RANGE; if (alarmFlags & AL_NOCAL) w[n++] = &NC_W_NOCAL; }
 if (!n) return;
 display.fillRect(0, 47, 128, 17, BLACK);
 display.drawFastHLine(0, 47, 128, WHITE);
 drawFaCenter(*w[0], 48);
-if (alarmFlags & AL_LOWV) { display.setTextSize(1); display.setTextColor(WHITE); display.setCursor(2, 56); display.print("LOW V"); }
 }
 void alarmBeepTick() {
 static uint32_t lastB = 0;
-uint8_t soundFlags = alarmFlags & (AL_OVER | AL_DEAD | AL_LOWV);
-if ((alarmFlags & AL_SENSOR) && !(pumpCtl && pumpMode != PM_OFF)) soundFlags |= AL_SENSOR;
+uint8_t soundFlags = alarmFlags & AL_DEAD;
 if (!soundFlags) { lastB = 0; return; }
 if (millis() - lastB > 4000) { lastB = millis(); beep(900, 120); }
 }
@@ -2141,7 +2114,7 @@ drawCalRun();
 void resTick() {
 if (!resBusy) return;
 const uint32_t now = millis();
-if (resAbort || deadTripped || alarmOverLatch || injRmtFault) {
+if (resAbort || deadTripped || injRmtFault) {
 resComplete(false);
 return;
 }
@@ -2417,7 +2390,6 @@ if (!injRmtFault) injFaultHandled = false;
 if (deadTripped && !deadStopHandled) { deadStopHandled = true; emergencyStop(); }
 if (!deadTripped) deadStopHandled = false;
 if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();
-if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;
 oledHealthProbeTick();
 if (!displayReady) {
 pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop(); injOn = false;
