@@ -187,90 +187,42 @@ return (float)nAct * cset.qs * eff / period;
 const uint8_t CAL_STEP_FULL_MASK = 0x0F;
 uint8_t calEffMask(const CalStepDef &s) { return (uint8_t)(s.mask & ((1U << cfg.cyl) - 1U) & injEnMask & 0x0F); }
 float calStepQ(const CalStepDef &s, float v) { return calcQ(s.rpm, s.pulse, (uint8_t)__builtin_popcount(calEffMask(s)), v); }
-float tblPct[TBL_N];
-float tblQ0 = 0.0f, tblQ1 = 0.0f;
-bool  tblOk = false;
-static int sgnf(float x) { return (x > 0) - (x < 0); }
-static float pchipEnd(float h0, float h1, float m0, float m1) {
-float d = ((2.0f * h0 + h1) * m0 - h0 * m1) / (h0 + h1);
-if (sgnf(d) != sgnf(m0)) return 0.0f;
-if (sgnf(m0) != sgnf(m1) && fabsf(d) > 3.0f * fabsf(m0)) return 3.0f * m0;
-return d;
-}
-static void pchipSlopes(const float *x, const float *y, uint8_t n, float *d) {
-if (n < 2) { d[0] = 0.0f; return; }
-float h[CAL_MAXPTS], m[CAL_MAXPTS];
-for (uint8_t k = 0; k + 1 < n; k++) { h[k] = x[k + 1] - x[k]; m[k] = (y[k + 1] - y[k]) / h[k]; }
-if (n == 2) { d[0] = d[1] = m[0]; return; }
-for (uint8_t k = 1; k + 1 < n; k++) {
-if (m[k - 1] * m[k] <= 0.0f) d[k] = 0.0f;
-else { float w1 = 2.0f * h[k] + h[k - 1], w2 = h[k] + 2.0f * h[k - 1]; d[k] = (w1 + w2) / (w1 / m[k - 1] + w2 / m[k]); }
-}
-d[0] = pchipEnd(h[0], h[1], m[0], m[1]);
-d[n - 1] = pchipEnd(h[n - 2], h[n - 3], m[n - 2], m[n - 3]);
-}
-static void smoothPts(float *y, uint8_t n) {
-if (n < 3) return;
-float v[CAL_MAXPTS]; int w[CAL_MAXPTS]; int m = 0;
-for (uint8_t i = 0; i < n; i++) {
-v[m] = y[i]; w[m] = 1; m++;
-while (m > 1 && v[m - 2] > v[m - 1]) { v[m - 2] = (v[m - 2] * w[m - 2] + v[m - 1] * w[m - 1]) / (w[m - 2] + w[m - 1]); w[m - 2] += w[m - 1]; m--; }
-}
-int idx = 0;
-for (int b = 0; b < m; b++) for (int j = 0; j < w[b]; j++) y[idx++] = v[b];
-float t[CAL_MAXPTS];
-for (uint8_t i = 1; i + 1 < n; i++) t[i] = 0.25f * y[i - 1] + 0.5f * y[i] + 0.25f * y[i + 1];
-for (uint8_t i = 1; i + 1 < n; i++) y[i] = t[i];
-}
+bool tblOk = false;
+
+
+
+
 void calRebuildTable() {
-tblOk = false;
-for (uint16_t i = 0; i < TBL_N; i++) tblPct[i] = 0.0f;
-if (calN == 0 || calN > CAL_MAXPTS) return;
-float x[CAL_MAXPTS], y[CAL_MAXPTS], d[CAL_MAXPTS];
-for (uint8_t i = 0; i < calN; i++) {
-x[i] = calPts[i].q; y[i] = calPts[i].pct;
-if (!isfinite(x[i]) || !isfinite(y[i]) || y[i] < 0.0f || y[i] > 100.0f) return;
-if (i > 0 && !(x[i] > x[i - 1])) return;
+tblOk=false;
+if(calN==0||calN>CAL_MAXPTS)return;
+for(uint8_t i=0;i<calN;i++){
+if(!isfinite(calPts[i].q)||!isfinite(calPts[i].pct)||calPts[i].q<0.0f||calPts[i].q>5000.0f||calPts[i].pct<0.0f||calPts[i].pct>100.0f)return;
+if(i>0&&!(calPts[i].q>calPts[i-1].q))return;
 }
-if (cset.smooth) smoothPts(y, calN);
-for (uint8_t i = 0; i < calN; i++) if (!isfinite(y[i])) return;
-tblQ0 = x[0]; tblQ1 = x[calN - 1];
-if (calN == 1) { for (uint16_t i = 0; i < TBL_N; i++) tblPct[i] = y[0]; tblOk = true; return; }
-pchipSlopes(x, y, calN, d);
-for (uint8_t i = 0; i < calN; i++) if (!isfinite(d[i])) return;
-uint8_t k = 0;
-for (uint16_t i = 0; i < TBL_N; i++) {
-float q = tblQ0 + (tblQ1 - tblQ0) * (float)i / (float)(TBL_N - 1);
-while (k + 2 < calN && q > x[k + 1]) k++;
-float h = x[k + 1] - x[k], t = (q - x[k]) / h, t2 = t * t, t3 = t2 * t;
-float v = (2 * t3 - 3 * t2 + 1) * y[k] + (t3 - 2 * t2 + t) * h * d[k] + (-2 * t3 + 3 * t2) * y[k + 1] + (t3 - t2) * h * d[k + 1];
-if (!isfinite(v)) { for (uint16_t j = 0; j < TBL_N; j++) tblPct[j] = 0.0f; return; }
-tblPct[i] = constrain(v, 0.0f, 100.0f);
-}
-tblOk = true;
+tblOk=true;
 }
 bool calibrationValid() {
-if (!calSettingsValid) return false;
-if (!tblOk || calN < 2 || !(tblQ1 > tblQ0)) return false;
-for (uint8_t i = 0; i < calN; i++) {
-const float q = calPts[i].q;
-const float p = calPts[i].pct;
-if (!(q >= 0.0f && q <= 5000.0f && p >= 0.0f && p <= 100.0f)) return false;
-if (i > 0 && !(calPts[i - 1].q < q)) return false;
+if(!calSettingsValid||!tblOk||calN<2)return false;
+for(uint8_t i=0;i<calN;i++){
+const float q=calPts[i].q,p=calPts[i].pct;
+if(!(q>=0.0f&&q<=5000.0f&&p>=0.0f&&p<=100.0f))return false;
+if(i>0&&!(calPts[i-1].q<q))return false;
 }
 return true;
 }
 float calLookup(float q, bool *oor) {
-*oor = false;
-if (!tblOk) return -1.0f;
-float tol = max(1.0f, 0.02f * (tblQ1 - tblQ0));
-if (q <= tblQ0) { *oor = (q < tblQ0 - tol); return tblPct[0]; }
-if (q >= tblQ1) { *oor = (q > tblQ1 + tol); return tblPct[TBL_N - 1]; }
-float pos = (q - tblQ0) / (tblQ1 - tblQ0) * (float)(TBL_N - 1);
-uint16_t i = (uint16_t)pos;
-if (i >= TBL_N - 1) return tblPct[TBL_N - 1];
-float f = pos - i;
-return tblPct[i] + (tblPct[i + 1] - tblPct[i]) * f;
+*oor=false;
+if(!tblOk||calN==0)return -1.0f;
+const float q0=calPts[0].q, q1=calPts[calN-1].q;
+const float tol=max(1.0f,0.02f*(q1-q0));
+if(q<=q0){*oor=q<q0-tol;return calPts[0].pct;}
+if(q>=q1){*oor=q>q1+tol;return calPts[calN-1].pct;}
+for(uint8_t i=1;i<calN;i++)if(q<=calPts[i].q){
+const CalPt &a=calPts[i-1],&b=calPts[i];
+const float f=(q-a.q)/(b.q-a.q);
+return constrain(a.pct+(b.pct-a.pct)*f,0.0f,100.0f);
+}
+return calPts[calN-1].pct;
 }
 
 float calCorr() { return 1.0f; }
