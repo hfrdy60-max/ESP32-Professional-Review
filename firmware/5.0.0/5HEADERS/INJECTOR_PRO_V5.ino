@@ -883,10 +883,40 @@ for (int k = 0; k < 5; k++)
 for (int t = 2; t <= ln; t += 2)
 display.drawPixel(cx + dxs[k] * t / 12, 53 + t, WHITE);
 }
-void drawCardIcon(uint8_t act, int f);
-void drawDropShape(int x, int y) {
-display.fillCircle(x, y, 3, WHITE);
-display.fillTriangle(x, y - 7, x - 3, y - 1, x + 3, y - 1, WHITE);
+void drawCardIcon(uint8_t act, int f) {
+(void)f;
+switch (act) {
+case ACT_COIL:
+for (int i=0;i<4;i++){int x=29+i*23;display.drawRoundRect(x,12,14,25,3,WHITE);display.drawFastHLine(x+3,18,8,WHITE);display.drawFastHLine(x+3,24,8,WHITE);display.drawFastHLine(x+3,30,8,WHITE);display.drawFastVLine(x+7,37,8,WHITE);}
+break;
+case ACT_SETTINGS:
+display.drawCircle(64,27,13,WHITE);display.drawCircle(64,27,5,WHITE);for(int a=0;a<8;a++){float r=a*0.785398f;display.drawLine(64+(int)(14*cosf(r)),27+(int)(14*sinf(r)),64+(int)(19*cosf(r)),27+(int)(19*sinf(r)),WHITE);}
+break;
+case ACT_CLEAN:
+drawDropShape(64,27);display.drawCircle(46,35,2,WHITE);display.drawCircle(82,35,2,WHITE);display.drawCircle(54,44,1,WHITE);display.drawCircle(74,44,1,WHITE);
+break;
+case ACT_RES:{
+static const int8_t x[10]={18,34,40,50,60,70,80,90,94,110};static const int8_t y[10]={32,32,24,40,24,40,24,40,32,32};for(int i=0;i<9;i++)display.drawLine(x[i],y[i],x[i+1],y[i+1],WHITE);
+}break;
+case ACT_LEAK:
+display.fillRect(58,6,12,6,WHITE);display.drawFastHLine(54,12,20,WHITE);display.drawFastHLine(30,44,68,WHITE);drawDropShape(64,27);
+break;
+case ACT_MANUAL:
+display.drawCircle(64,27,17,WHITE);for(int a=-120;a<=120;a+=40){float r=(a-90)*DEG;display.drawLine(64+(int)(17*cosf(r)),27+(int)(17*sinf(r)),64+(int)(21*cosf(r)),27+(int)(21*sinf(r)),WHITE);}display.drawLine(64,27,64,13,WHITE);display.fillCircle(64,27,2,WHITE);
+break;
+case ACT_SINGLE:
+display.fillRect(60,5,3,4,WHITE);display.fillRect(66,5,3,4,WHITE);display.drawRect(56,9,16,15,WHITE);display.drawRect(60,24,8,4,WHITE);display.drawLine(60,28,63,31,WHITE);display.drawLine(68,28,65,31,WHITE);drawDropShape(64,40);
+break;
+case ACT_ULTRA:
+display.fillRect(54,43,20,4,WHITE);display.drawCircle(64,35,10,WHITE);display.drawCircle(64,35,17,WHITE);display.drawCircle(64,35,24,WHITE);
+break;
+case ACT_UMAX:
+for(int c=0;c<3;c++){int x=14+c*34;display.drawLine(x,44,x+22,12,WHITE);display.drawLine(x+22,12,x+22,44,WHITE);display.drawFastHLine(x+22,44,12,WHITE);}
+break;
+case ACT_FULL:
+display.drawCircle(64,31,19,WHITE);display.drawFastHLine(45,31,38,WHITE);display.drawLine(64,31,77,18,WHITE);display.fillCircle(64,31,3,WHITE);
+break;
+}
 }
 enum MenuAct : uint8_t { ACT_CLEAN, ACT_MANUAL, ACT_ULTRA, ACT_RES, ACT_LEAK, ACT_FULL, ACT_UMAX, ACT_SINGLE, ACT_COIL, ACT_SETTINGS, ACT_COUNT };
 void drawCardIcon(uint8_t act, int f) {
@@ -1658,62 +1688,14 @@ drawNum(left, 48, num);
 drawFa(t, left + total - 1, 48);
 }
 void drawSetIcon(uint8_t i, int f) {
-switch (i) {
-case 0: {
-int n = cfg.cyl, w = 14, g = 5, tot = n * w + (n - 1) * g, x0 = 64 - tot / 2;
-for (int k = 0; k < n; k++) {
-int x = x0 + k * (w + g);
-display.drawRect(x, 10, w, 30, WHITE);
-int ph = (f + k * 4) % 16, hg = (ph < 8) ? ph : 16 - ph;
-display.fillRect(x + 2, 14 + hg, w - 4, 8, WHITE);
-display.drawFastVLine(x + w / 2, 22 + hg, 18 - hg, WHITE);
-}
-display.drawFastHLine(x0 - 3, 42, tot + 6, WHITE);
-} break;
-case 1: {
-display.drawCircle(64, 25, 19, WHITE);
-for (int a = 0; a < 12; a++) {
-float r = a * 30 * DEG;
-display.drawLine(64 + (int)(16 * sinf(r)), 25 - (int)(16 * cosf(r)), 64 + (int)(19 * sinf(r)), 25 - (int)(19 * cosf(r)), WHITE);
-}
-float am = f * 18 * DEG, ah = f * 1.5f * DEG;
-display.drawLine(64, 25, 64 + (int)(15 * sinf(am)), 25 - (int)(15 * cosf(am)), WHITE);
-display.drawLine(64, 25, 64 + (int)(9 * sinf(ah)), 25 - (int)(9 * cosf(ah)), WHITE);
-display.fillCircle(64, 25, 2, WHITE);
-} break;
-case 4: {
-for (int d = 180; d >= 0; d -= 3) display.drawPixel(64 + (int)(22 * cosf(d * DEG)), 40 - (int)(22 * sinf(d * DEG)), WHITE);
-for (int d = 180; d >= 0; d -= 30) {
-display.drawLine(64 + (int)(17 * cosf(d * DEG)), 40 - (int)(17 * sinf(d * DEG)), 64 + (int)(22 * cosf(d * DEG)), 40 - (int)(22 * sinf(d * DEG)), WHITE);
-}
-int ang = 90 + (int)(65 * sinf(f * 0.25f));
-display.drawLine(64, 40, 64 + (int)(18 * cosf(ang * DEG)), 40 - (int)(18 * sinf(ang * DEG)), WHITE);
-display.fillCircle(64, 40, 3, WHITE);
-} break;
-case 6: {
-display.drawCircle(64, 24, 16, WHITE);
-display.fillCircle(64, 24, 3, WHITE);
-int ang = pumpCtl ? f * 25 : 0;
-for (int k = 0; k < 3; k++) {
-float a = (ang + k * 120) * DEG;
-display.drawLine(64, 24, 64 + (int)(13 * cosf(a)), 24 + (int)(13 * sinf(a)), WHITE);
-}
-display.drawFastHLine(30, 24, 18, WHITE); display.drawFastHLine(80, 24, 18, WHITE);
-if (!pumpCtl) { display.drawLine(44, 6, 84, 42, WHITE); display.drawLine(45, 6, 85, 42, WHITE); }
-} break;
-case 7: {
-int o = (f % 10 < 5) ? 0 : 3;
-display.drawRect(50, 18, 28, 26, WHITE);
-for (int x = 57; x <= 71; x += 7) display.drawFastVLine(x, 22, 18, WHITE);
-display.drawFastHLine(46, 14 - o, 36, WHITE);
-display.drawFastHLine(58, 11 - o, 12, WHITE);
-display.drawFastVLine(58, 11 - o, 3, WHITE); display.drawFastVLine(69, 11 - o, 3, WHITE);
-} break;
-default: {
-int o = (f % 8 < 4) ? 0 : 3;
-display.fillTriangle(40 + o, 25, 62 + o, 8, 62 + o, 42, WHITE);
-display.fillRect(62 + o, 18, 28, 14, WHITE);
-} break;
+(void)f;
+switch(i){
+case 0:for(int k=0;k<4;k++){int x=29+k*19;display.drawRect(x,12,14,29,WHITE);display.drawFastHLine(x+3,19,8,WHITE);display.drawFastHLine(x+3,28,8,WHITE);}break;
+case 1:display.drawCircle(64,25,19,WHITE);display.drawLine(64,25,64,11,WHITE);display.drawLine(64,25,75,31,WHITE);display.fillCircle(64,25,2,WHITE);break;
+case 4:display.drawCircle(64,31,19,WHITE);display.drawLine(64,31,78,18,WHITE);display.fillCircle(64,31,3,WHITE);break;
+case 6:display.drawCircle(64,24,16,WHITE);display.fillCircle(64,24,3,WHITE);display.drawLine(64,24,64,11,WHITE);display.drawLine(64,24,75,31,WHITE);display.drawLine(64,24,53,31,WHITE);break;
+case 7:display.drawRect(50,18,28,26,WHITE);display.drawFastHLine(46,14,36,WHITE);display.drawFastHLine(58,11,12,WHITE);break;
+default:display.fillTriangle(40,25,62,8,62,42,WHITE);display.fillRect(62,18,28,14,WHITE);break;
 }
 }
 void drawCardTitleState(const FaImg &t, const FaImg &st) {
