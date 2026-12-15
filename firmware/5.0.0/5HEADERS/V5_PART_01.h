@@ -13,9 +13,7 @@
 //  Build requirements
 //   - Arduino-ESP32 core 3.x (IDF 5) : the RMT TX driver (driver/rmt_tx.h) does
 //     not exist in core 2.x.
-//   - Board: ESP32 Dev Module (WROOM-32). The Bluedroid BLE stack is large, so
-//     choose a partition scheme with a big app slot (e.g. "Huge APP"), or
-//     migrate to NimBLE-Arduino to save ~100 KB RAM and several hundred KB flash.
+//   - Board: ESP32 Dev Module (WROOM-32).
 //   - Hardware notes (not fixable in firmware): put 10k pull-downs on the pump
 //     MOSFET gate, rail relay and injector gates (pins float until setup() runs;
 //     GPIO14 also toggles at boot), add 100 nF + TVS/zener on the GPIO36 voltage
@@ -41,7 +39,6 @@
 // Loop heartbeat: shared with the RMT timer task for stale-loop fail-safe.
 volatile uint32_t g_loopBeatMs = 0;
 volatile bool g_loopWatchdogTrip = false;
-#define ENABLE_BLE 0 // Bluetooth disabled; USB/UART serial command interface retained.
 // Rev4: voltage divider at GPIO36 is fitted; NTC is not fitted.
 // No pressure transducer is used; leak calibration remains gauge-based.
 #ifndef ENABLE_VOLTAGE_SENSOR
@@ -58,12 +55,6 @@ volatile bool g_loopWatchdogTrip = false;
 #define INJ_MEM_DEBUG 0
 #endif
 #define SIM_ANALOG 0   
-#if ENABLE_BLE
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLEUtils.h>
-#include <BLE2902.h>
-#endif
 // [INLINE BITMAPS: fa_bitmaps.h]
 #include <Arduino.h>
 struct FaImg { const uint8_t *data; uint8_t w; uint8_t h; };
@@ -239,8 +230,6 @@ static const uint8_t NC_CALMENU_D[] PROGMEM = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
 static const FaImg NC_CALMENU = { NC_CALMENU_D, 97, 16 };
 static const uint8_t NC_STEPN_D[] PROGMEM = {0,0,0,0,0,0,0,0,0,0,0,64,0,0,0,0,192,0,0,0,0,192,0,0,0,0,192,0,0,0,0,199,0,0,0,60,207,224,6,0,124,193,225,143,0,127,255,129,255,0,127,255,1,255,0,0,0,3,128,0,0,0,31,0,0,0,0,28,0,0,0,0,0,0,0,0,0,0,0,0};
 static const FaImg NC_STEPN = { NC_STEPN_D, 33, 16 };
-static const uint8_t NC_PASSKEY_D[] PROGMEM = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,32,0,0,0,0,0,0,0,0,0,0,112,0,0,0,0,0,0,0,0,0,0,112,0,0,1,0,0,0,0,0,0,0,112,0,0,3,0,0,0,0,0,7,194,112,0,12,7,206,0,16,0,0,7,192,112,6,64,206,207,192,0,192,0,7,131,115,118,193,207,193,192,57,240,192,97,131,127,254,255,255,255,128,63,240,192,119,131,63,252,127,255,255,0,63,240,192,127,7,0,0,0,0,0,0,112,1,192,0,62,0,0,0,0,3,3,240,15,128,0,56,0,0,0,0,0,3,192,14,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-static const FaImg NC_PASSKEY = { NC_PASSKEY_D, 83, 16 };
 // [INLINE BITMAPS: fa_umax.h]
 static const uint8_t UM_C_DUTY_D[] PROGMEM = {0,0,0,0,0,0,0,0,0,24,0,0,0,24,0,0,0,24,0,0,0,24,0,0,8,24,3,0,1,152,224,0,49,153,243,0,113,217,255,0,113,153,255,0,63,128,112,0,31,7,224,0,0,7,192,0,0,0,0,0,0,0,0,0};
 static const FaImg UM_C_DUTY = { UM_C_DUTY_D, 25, 16 };
@@ -335,10 +324,8 @@ const float    CAL_V_WARN = 0.3f;
 const float    CAL_TSLOPE_MAX = 0.2f;                
 const float    PCT_FINE = 0.5f, PCT_COARSE = 5.0f;   
 const uint32_t PHONE_HB_TIMEOUT_MS = 6000;           
-const uint32_t BLE_LOSS_GRACE_MS = 10000;             
 const uint32_t AUTH_IDLE_MS = 300000;                
 const uint32_t AUTH_IDLE_OP_MS = 900000;             
-const uint32_t UNAUTH_CONN_MS = 30000;               
 const uint32_t QC_MAX_MS = 60000;                    
 const uint8_t  PIN_MIN_TECH = 6, PIN_MIN_OP = 4;     
 const uint8_t  PROTO_VER = 2;                        
@@ -433,14 +420,12 @@ const Step UM_FLOW_PROFILE[5] = {{2000, 3000}, {3000, 5000}, {4000, 7000}, {5000
 const uint32_t UM_NORMAL_MS      = 120000;   
 const uint32_t UM_WASH_A_MS      = 120000;   
 const uint32_t UM_WASH_B_MS      = 120000;   
-// ---- Bluetooth
+// ---- Firmware identity
 const char *FW_VER = "5.0-dev";
-volatile bool bleConnected = false;
-volatile bool bleStopPending = false; 
-std::atomic_bool blePressOK{false};
-std::atomic_bool blePressBack{false};
+volatile bool serialStopPending = false; 
+std::atomic_bool serialPressOK{false};
+std::atomic_bool serialPressBack{false};
 volatile bool calZeroStepDeadhead = false;
-volatile bool bleCycleRemoteOwned = false;
 enum { RS_OK = 0, RS_BAD = 1, RS_OPEN = 2, RS_SHORT = 3 };
 enum ResOwner : uint8_t {
  RES_OWNER_NONE = 0, RES_OWNER_MENU, RES_OWNER_TEST, RES_OWNER_COIL, RES_OWNER_UMAX, RES_OWNER_CAL
@@ -449,7 +434,7 @@ enum ResOwner : uint8_t {
 
 // Fixed approved injector resistance window: 9.0 to 17.0 ohm.
 // These limits are deliberately not user-adjustable; out-of-range injectors
-// must never become pulse-eligible through a BLE setting or stale NVS value.
+// must never become pulse-eligible through a Bluetooth setting or stale NVS value.
 const uint16_t resOkMinT = 90, resOkMaxT = 170;
 inline bool resInRange(uint16_t tenths) { return tenths >= resOkMinT && tenths <= resOkMaxT; }
 uint8_t classify(uint16_t tenths) {
@@ -514,7 +499,7 @@ uint32_t pauseBeepAt = 0;
 uint8_t sgSelectIdx = 0;
 uint8_t  runStepNo = 0, runStepTot = 0;
 bool     doneOk = true;
-volatile bool dirty = true;   // also written from the BLE task
+volatile bool dirty = true;
 volatile bool injOn = false;
 int8_t   flipDir = 0;
 uint32_t lastSig = 0xFFFFFFFF;
@@ -531,11 +516,6 @@ uint8_t  injEnMask = 0x00;
 bool     resMeasured = false;                  
 bool     resBusy = false;                      
 volatile bool resAbort = false;
-volatile bool bleLostEvent = false;            
-volatile bool bleDisconnectGraceActive = false; 
-volatile uint32_t bleDisconnectAt = 0;           
-volatile uint32_t blePassKey = 0;              
-volatile uint32_t blePassAt = 0;
 bool     overHandled = false;
 uint32_t cfgPendingAt = 0;                        
 bool     serialLink = false, telOn = true, cfgPending = false;
@@ -552,7 +532,7 @@ void cylChanged() {
  if (sgSelectIdx >= cfg.cyl) sgSelectIdx = 0;
 }
 void beep(uint16_t freq, uint16_t ms);
-void bleSendf(const char *fmt, ...);
+void serialSendf(const char *fmt, ...);
 void gotoScreen(uint8_t s, int8_t dir);
 void stopAll();
 void injStart();
@@ -561,7 +541,7 @@ void pumpHardOff();
 void pumpPrime();
 bool saveCfg();
 bool linkUp();
-void bleCmd(char *line);
+void serialCmd(char *line);
 void pumpSaveLast();
 bool storageCanWriteNow();
 void emergencyStop();
@@ -570,8 +550,8 @@ void resTick();
 bool resCancel(uint8_t owner);
 bool calSessPending();
 bool calSessResistanceComplete(bool ok);
-void bleTick();
-void bleProcess();
+void serialTick();
+void serialProcess();
 void serialPoll();
 
 
