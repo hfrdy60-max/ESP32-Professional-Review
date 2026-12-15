@@ -485,14 +485,10 @@ void loop() {
   pumpMode = PM_OFF;
   digitalWrite(PIN_RAIL, RELAY_OFF);
  }
- uint32_t animIntervalMs = 60U;
- if (screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_QC || screen == SCR_LEAKT) animIntervalMs = 100U;
- if (millis() - lastAnim >= animIntervalMs) {
+ // Only the air-purge / pressure-drain motion uses the animation counter.
+ if ((testPrepActive || washDrainActive) && (uint32_t)(millis() - lastAnim) >= 60U) {
   lastAnim = millis();
   animF++;
-  if (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_PARAM || 
-    screen == SCR_PAUSE || screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_FACTORY || screen == SCR_QC || screen == SCR_LEAKT) dirty = true;
-  else if ((alarmFlags && screen != SCR_RUN)) dirty = true;   
  }
  if ((d || ok || back) && flipAnimActive) flipAnimActive = false;
  flipAnimateTick();
