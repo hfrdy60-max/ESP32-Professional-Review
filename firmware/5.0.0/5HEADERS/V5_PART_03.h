@@ -1,8 +1,6 @@
 
-bool pumpSensorCalibrationReady() { return true; }
-bool pumpAutoCalibrationReady() {
-return pumpCtl && pumpSensorCalibrationReady() && calibrationValid();
-}
+
+bool pumpAutoCalibrationReady() { return pumpCtl && calibrationValid(); }
 bool pumpManualFallbackActive() {
 return pumpCtl && !pumpAutoCalibrationReady();
 }
@@ -17,10 +15,10 @@ uint32_t pumpFallbackBeepAt = 0;
 int8_t  pumpOfs = 0;
 bool    pumpOfsLock = false, pumpOor = false, pumpHaveTbl = true;
 uint8_t alarmFlags = 0;
-bool    alarmOverLatch = false, deadTripped = false, phoneLostFlag = false;
+bool    deadTripped = false, phoneLostFlag = false;
 uint32_t deadStart = 0, pumpPrimeUntil = 0, pumpLastT = 0;
 inline bool hardFault() {
-return alarmOverLatch || deadTripped || injRmtFault;
+return deadTripped || injRmtFault;
 }
 float pumpQNow() {
 if (!injOn || !g_run) return 0.0f;
@@ -130,8 +128,6 @@ if (now - deadStart >= effectiveLimitSec * 1000UL) deadTripped = true;
 if (pumpMode == PM_OFF) { deadTripped = false; deadStart = 0; }
 float target = pumpCompute();
 uint8_t a = 0;
-if (alarmOverLatch) a |= AL_OVER;
-if (pumpCtl && pumpMode != PM_OFF && !pumpSensorCalibrationReady()) a |= AL_SENSOR;
 if (deadTripped) a |= AL_DEAD;
 
 
@@ -148,7 +144,7 @@ if (target > pumpCur) { pumpCur += PUMP_RAMP_UP * dt; if (pumpCur > target) pump
 else if (target < pumpCur) { pumpCur -= PUMP_RAMP_DN * dt; if (pumpCur < target) pumpCur = target; }
 if (pumpCur < 0.01f) pumpCur = 0.0f;
 if (pumpAutoCalibrationReady() && pumpMode == PM_WORK && pumpCur > 0.0f) pumpLastDuty = constrain(pumpCur - (pumpOfsLock ? 0 : pumpOfs), 0.0f, 100.0f);
-float vs = (pumpCtl && !pumpManualFallbackActive() && pumpSensorCalibrationReady()) ? supplyV : cset.vref;
+float vs = cset.vref;
 float duty = pumpCur / 100.0f * cset.vref / vs;
 if (!isfinite(duty) || !isfinite(pumpCur) || !isfinite(vs) || vs <= 0.0f) {
 pumpOor = true; pumpHardOff(); return;
