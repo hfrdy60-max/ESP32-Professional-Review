@@ -1,25 +1,3 @@
-// ============================================================================
-// INJECTOR PRO V5.0-dev — SINGLE-FILE EDITION
-// All project headers and bitmap assets are embedded in this one .ino file.
-// Target: ESP32-WROOM / Arduino-ESP32 Core 3.x
-// Based on the supplied 4.2.4.1 single-file candidate with audit fixes.
-// NOT verified by an ESP32 compiler; static review only.
-// ============================================================================
-
-// ============================== CONFIG + BITMAPS ===========================
-// ============================================================================
-//  INJECTOR PRO 4.x : shared configuration, constants and global state
-//
-//  Build requirements
-//   - Arduino-ESP32 core 3.x (IDF 5) : the RMT TX driver (driver/rmt_tx.h) does
-//     not exist in core 2.x.
-//   - Board: ESP32 Dev Module (WROOM-32).
-//   - Hardware notes (not fixable in firmware): put 10k pull-downs on the pump
-//     MOSFET gate, rail relay and injector gates (pins float until setup() runs;
-//     GPIO14 also toggles at boot), add 100 nF + TVS/zener on the GPIO36 voltage
-//     divider, and fit a large bulk capacitor on the 12 V -> 5 V supply
-//     (pump start-up can trigger a brown-out reset).
-// ============================================================================
 #include <Arduino.h>
 #if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
 #error "This firmware requires Arduino-ESP32 core 3.x (RMT TX driver API)."
@@ -36,11 +14,8 @@
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-// Loop heartbeat: shared with the RMT timer task for stale-loop fail-safe.
 volatile uint32_t g_loopBeatMs = 0;
 volatile bool g_loopWatchdogTrip = false;
-// Rev4: voltage divider at GPIO36 is fitted; NTC is not fitted.
-// No pressure transducer is used; leak calibration remains gauge-based.
 #ifndef ENABLE_VOLTAGE_SENSOR
 #define ENABLE_VOLTAGE_SENSOR 1
 #endif
@@ -54,8 +29,7 @@ volatile bool g_loopWatchdogTrip = false;
 #ifndef INJ_MEM_DEBUG
 #define INJ_MEM_DEBUG 0
 #endif
-#define SIM_ANALOG 0   
-// [INLINE BITMAPS: fa_bitmaps.h]
+#define SIM_ANALOG 0
 #include <Arduino.h>
 struct FaImg { const uint8_t *data; uint8_t w; uint8_t h; };
 const uint8_t FA_DIGIT_W = 6;
@@ -71,7 +45,6 @@ static const uint8_t FA_DIGITS[10][16] PROGMEM = {
 {0,112,112,136,136,136,136,112,112,136,136,136,136,112,112,0},
 {0,112,112,136,136,136,136,120,120,8,8,16,16,96,96,0}
 };
-
 static const char FA_C_STEP_D[] PROGMEM = "AAAAAAAAAAAAAABAAAAAAMAAAAAAwAAAAADAAAAAAMcAAAA8z+AGAHzB4Y8Af/+B/wB//wH/AAAAA4AAAAAfAAAAABwAAAAAAAAAAAAAAAA=";
 static FaImg FA_C_STEP = { nullptr, 33, 16 };
 static const char FA_C_TIMES_D[] PROGMEM = "AAAAAAAAAABAAADgAADiAADmAADkPADgfObmf/7+f/5+AAAAAOAAAAAAAAAAAAAA";
@@ -152,11 +125,8 @@ static const char NB_HOLD_D[] PROGMEM = "AAAAAAAAAAAAAAAAAAAAAAAAHAAAAAAAAABAAPw
 static FaImg NB_HOLD = { nullptr, 74, 16 };
 static const char NB_CLRD_D[] PROGMEM = "AAAAAAAAAAAAAAAAAAAAACAAAAAAB/AAAAAAH3AAAAgAHHAAEBgAHHAAGAGADnAAHN2DBnMAH/+Dh38Af/8D/j8AAAAA+AMAAAAAAAEAAAAAAAEAAAAAAAAAAAAAAAAA";
 static FaImg NB_CLRD = { nullptr, 41, 16 };
-
-
 static const char FA_T_COIL_D[] PROGMEM = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAGIAAAAADgAAAAAAAAAAcAAyAABwAAAAAAeAEAAAgAAAEgEAAAAEAAAAcAhgAEIABwoAggAAIgAAAJCJohJEAIUGJIQAiSIAAAMQiZIiQgOIhkSCA5EiAAAGD/J//4H89zv/Afz/3AAABMACAAAAAAAAAAAAAAAAAATB0gcAAAAAAAAAAAAAAAACACoAAAAAAAAAAAAAAAAAAfABAAAAAAAAAAAAAAAAA==";
 static FaImg FA_T_COIL = { nullptr, 128, 16 };
-// [INLINE BITMAPS: fa_extra.h]
 static const char NC_STAB_D[] PROGMEM = "AAAAAAAAAAAAAAAAIACAAABwAcAAAHABwAAAcAHAB4BzAcAPgHGBwAcHcY3MYYdx/fx3h3f8/H8OAAAMAH4ADAwAeAAAAAAAAAAAAAAAAAA=";
 static FaImg NC_STAB = { nullptr, 39, 16 };
 static const char NC_PIN_D[] PROGMEM = "AAAAAAAAAAAAAAAAAAAAAAAAAgAAABgABz4YB/4cB/4YDgA4fgHweAHgAAAAAAAA";
@@ -213,7 +183,6 @@ static const char NC_CALMENU_D[] PROGMEM = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 static FaImg NC_CALMENU = { nullptr, 97, 16 };
 static const char NC_STEPN_D[] PROGMEM = "AAAAAAAAAAAAAABAAAAAAMAAAAAAwAAAAADAAAAAAMcAAAA8z+AGAHzB4Y8Af/+B/wB//wH/AAAAA4AAAAAfAAAAABwAAAAAAAAAAAAAAAA=";
 static FaImg NC_STEPN = { nullptr, 33, 16 };
-// [INLINE BITMAPS: fa_umax.h]
 static const char UM_C_DUTY_D[] PROGMEM = "AAAAAAAAAAAAGAAAABgAAAAYAAAAGAAACBgDAAGY4AAxmfMAcdn/AHGZ/wA/gHAAHwfgAAAHwAAAAAAAAAAAAA==";
 static FaImg UM_C_DUTY = { nullptr, 25, 16 };
 static const char UM_C_EXIT_D[] PROGMEM = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAfgABwH84Afg4fBg4MH4f8HQ+H8BwDDgAP/3wAB/xwAAAAAAAAAAAAA==";
@@ -276,138 +245,131 @@ static const char UM_N_WASH_B_D[] PROGMEM = "AAAAAAAAAAAACAEAABwDgAAcA4AAHAOAB9w
 static FaImg UM_N_WASH_B = { nullptr, 30, 16 };
 struct Btn   { uint8_t pin; bool state; uint32_t t; };
 struct Step  { uint16_t rpm; uint16_t pulse; };
-
 const uint8_t PIN_NTC = 35;
-
-const uint8_t  CAL_MAXPTS   = 100;      
-const uint8_t  CAL_MAXSTEPS = 100;      
-const uint8_t  CAL_PAGE     = 8;        
-const uint16_t TBL_N        = 512;      
-
-// V5 balanced partition 1 of 5; concatenated source order is preserved.
-
-
+const uint8_t  CAL_MAXPTS   = 100;
+const uint8_t  CAL_MAXSTEPS = 100;
+const uint8_t  CAL_PAGE     = 8;
+const uint16_t TBL_N        = 512;
 static uint8_t faBitmapStorage[11440];
 static size_t faBitmapUsed = 0;
 static uint8_t faB64Value(uint8_t c) {
- if (c >= 'A' && c <= 'Z') return c - 'A';
- if (c >= 'a' && c <= 'z') return c - 'a' + 26;
- if (c >= '0' && c <= '9') return c - '0' + 52;
- if (c == '+') return 62;
- if (c == '/') return 63;
- return 0;
+if (c >= 'A' && c <= 'Z') return c - 'A';
+if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+if (c >= '0' && c <= '9') return c - '0' + 52;
+if (c == '+') return 62;
+if (c == '/') return 63;
+return 0;
 }
 static const uint8_t *faDecodeBitmap(const char *src) {
- uint8_t *dst = faBitmapStorage + faBitmapUsed;
- uint32_t acc = 0; uint8_t bits = 0;
- for (size_t i = 0;; i++) {
-  uint8_t c = pgm_read_byte(src + i);
-  if (!c || c == '=') break;
-  acc = (acc << 6) | faB64Value(c); bits += 6;
-  if (bits >= 8) { bits -= 8; dst[faBitmapUsed++] = (uint8_t)(acc >> bits); }
- }
- return dst;
+uint8_t *dst = faBitmapStorage + faBitmapUsed;
+uint32_t acc = 0; uint8_t bits = 0;
+for (size_t i = 0;; i++) {
+uint8_t c = pgm_read_byte(src + i);
+if (!c || c == '=') break;
+acc = (acc << 6) | faB64Value(c); bits += 6;
+if (bits >= 8) { bits -= 8; dst[faBitmapUsed++] = (uint8_t)(acc >> bits); }
+}
+return dst;
 }
 static void initFaBitmaps() {
- faBitmapUsed = 0;
- FA_C_STEP.data = faDecodeBitmap(FA_C_STEP_D);
- FA_C_TIMES.data = faDecodeBitmap(FA_C_TIMES_D);
- FA_C_ULTRA.data = faDecodeBitmap(FA_C_ULTRA_D);
- FA_H_CANCEL.data = faDecodeBitmap(FA_H_CANCEL_D);
- FA_H_RESUME.data = faDecodeBitmap(FA_H_RESUME_D);
- FA_L_CLOSED.data = faDecodeBitmap(FA_L_CLOSED_D);
- FA_L_INJ.data = faDecodeBitmap(FA_L_INJ_D);
- FA_L_PULSE.data = faDecodeBitmap(FA_L_PULSE_D);
- FA_L_PUMP.data = faDecodeBitmap(FA_L_PUMP_D);
- FA_L_REMAIN.data = faDecodeBitmap(FA_L_REMAIN_D);
- FA_L_RPM.data = faDecodeBitmap(FA_L_RPM_D);
- FA_M_ANYKEY.data = faDecodeBitmap(FA_M_ANYKEY_D);
- FA_M_DONE.data = faDecodeBitmap(FA_M_DONE_D);
- FA_M_MEAS.data = faDecodeBitmap(FA_M_MEAS_D);
- FA_M_PAUSE.data = faDecodeBitmap(FA_M_PAUSE_D);
- FA_M_SETTINGS.data = faDecodeBitmap(FA_M_SETTINGS_D);
- FA_M_STOPPED.data = faDecodeBitmap(FA_M_STOPPED_D);
- FA_R_BAD.data = faDecodeBitmap(FA_R_BAD_D);
- FA_R_OK.data = faDecodeBitmap(FA_R_OK_D);
- FA_R_OPEN.data = faDecodeBitmap(FA_R_OPEN_D);
- FA_R_SHORT.data = faDecodeBitmap(FA_R_SHORT_D);
- FA_S_BACK.data = faDecodeBitmap(FA_S_BACK_D);
- FA_S_CYL.data = faDecodeBitmap(FA_S_CYL_D);
- FA_S_TIME.data = faDecodeBitmap(FA_S_TIME_D);
- FA_T_CLEAN.data = faDecodeBitmap(FA_T_CLEAN_D);
- FA_T_FULL.data = faDecodeBitmap(FA_T_FULL_D);
- FA_T_LEAK.data = faDecodeBitmap(FA_T_LEAK_D);
- FA_T_MANUAL.data = faDecodeBitmap(FA_T_MANUAL_D);
- FA_T_RES.data = faDecodeBitmap(FA_T_RES_D);
- FA_T_SINGLE.data = faDecodeBitmap(FA_T_SINGLE_D);
- FA_V_ON.data = faDecodeBitmap(FA_V_ON_D);
- FA_W_CHECK.data = faDecodeBitmap(FA_W_CHECK_D);
- FA_W_START.data = faDecodeBitmap(FA_W_START_D);
- FA_W_VENT.data = faDecodeBitmap(FA_W_VENT_D);
- NB_PUMPCTL.data = faDecodeBitmap(NB_PUMPCTL_D);
- NB_OFF.data = faDecodeBitmap(NB_OFF_D);
- NB_FACTORY.data = faDecodeBitmap(NB_FACTORY_D);
- NB_CLRQ.data = faDecodeBitmap(NB_CLRQ_D);
- NB_HOLD.data = faDecodeBitmap(NB_HOLD_D);
- NB_CLRD.data = faDecodeBitmap(NB_CLRD_D);
- FA_T_COIL.data = faDecodeBitmap(FA_T_COIL_D);
- NC_STAB.data = faDecodeBitmap(NC_STAB_D);
- NC_PIN.data = faDecodeBitmap(NC_PIN_D);
- NC_PIN_NEW.data = faDecodeBitmap(NC_PIN_NEW_D);
- NC_PIN_REP.data = faDecodeBitmap(NC_PIN_REP_D);
- NC_PIN_BAD.data = faDecodeBitmap(NC_PIN_BAD_D);
- NC_PIN_LOCK.data = faDecodeBitmap(NC_PIN_LOCK_D);
- NC_W_DOWN.data = faDecodeBitmap(NC_W_DOWN_D);
- NC_W_DOWN2.data = faDecodeBitmap(NC_W_DOWN2_D);
- NC_W_VOLT.data = faDecodeBitmap(NC_W_VOLT_D);
- NC_W_WIN.data = faDecodeBitmap(NC_W_WIN_D);
- NC_W_TUNS.data = faDecodeBitmap(NC_W_TUNS_D);
- NC_ALM_HOT.data = faDecodeBitmap(NC_ALM_HOT_D);
- NC_ALM_SENS.data = faDecodeBitmap(NC_ALM_SENS_D);
- NC_ALM_DEAD.data = faDecodeBitmap(NC_ALM_DEAD_D);
- NC_W_RANGE.data = faDecodeBitmap(NC_W_RANGE_D);
- NC_W_NOCAL.data = faDecodeBitmap(NC_W_NOCAL_D);
- NC_QCHK.data = faDecodeBitmap(NC_QCHK_D);
- NC_P_TARGET.data = faDecodeBitmap(NC_P_TARGET_D);
- NC_P_GAUGE.data = faDecodeBitmap(NC_P_GAUGE_D);
- NC_RECAL.data = faDecodeBitmap(NC_RECAL_D);
- NC_PASS.data = faDecodeBitmap(NC_PASS_D);
- NC_FAIL.data = faDecodeBitmap(NC_FAIL_D);
- NC_P1.data = faDecodeBitmap(NC_P1_D);
- NC_P2.data = faDecodeBitmap(NC_P2_D);
- NC_DROP.data = faDecodeBitmap(NC_DROP_D);
- NC_PAUSED.data = faDecodeBitmap(NC_PAUSED_D);
- NC_CALMENU.data = faDecodeBitmap(NC_CALMENU_D);
- NC_STEPN.data = faDecodeBitmap(NC_STEPN_D);
- UM_C_DUTY.data = faDecodeBitmap(UM_C_DUTY_D);
- UM_C_EXIT.data = faDecodeBitmap(UM_C_EXIT_D);
- UM_C_SAVED.data = faDecodeBitmap(UM_C_SAVED_D);
- UM_C_TEMP.data = faDecodeBitmap(UM_C_TEMP_D);
- UM_C_TITLE.data = faDecodeBitmap(UM_C_TITLE_D);
- UM_M_BACK.data = faDecodeBitmap(UM_M_BACK_D);
- UM_M_CONN.data = faDecodeBitmap(UM_M_CONN_D);
- UM_M_MEAS.data = faDecodeBitmap(UM_M_MEAS_D);
- UM_M_OK.data = faDecodeBitmap(UM_M_OK_D);
- UM_M_WAIT.data = faDecodeBitmap(UM_M_WAIT_D);
- UM_TITLE.data = faDecodeBitmap(UM_TITLE_D);
- UM_N_ASK.data = faDecodeBitmap(UM_N_ASK_D);
- UM_N_COOL.data = faDecodeBitmap(UM_N_COOL_D);
- UM_N_END.data = faDecodeBitmap(UM_N_END_D);
- UM_N_FLOW1.data = faDecodeBitmap(UM_N_FLOW1_D);
- UM_N_FLOW1_IN.data = faDecodeBitmap(UM_N_FLOW1_IN_D);
- UM_N_FLOW2.data = faDecodeBitmap(UM_N_FLOW2_D);
- UM_N_FLOW2_IN.data = faDecodeBitmap(UM_N_FLOW2_IN_D);
- UM_N_FLOW3.data = faDecodeBitmap(UM_N_FLOW3_D);
- UM_N_FLOW3_IN.data = faDecodeBitmap(UM_N_FLOW3_IN_D);
- UM_N_LEAK.data = faDecodeBitmap(UM_N_LEAK_D);
- UM_N_NORMAL.data = faDecodeBitmap(UM_N_NORMAL_D);
- UM_N_R1.data = faDecodeBitmap(UM_N_R1_D);
- UM_N_R2.data = faDecodeBitmap(UM_N_R2_D);
- UM_N_R3.data = faDecodeBitmap(UM_N_R3_D);
- UM_N_RW_A.data = faDecodeBitmap(UM_N_RW_A_D);
- UM_N_RW_B.data = faDecodeBitmap(UM_N_RW_B_D);
- UM_N_VALVE.data = faDecodeBitmap(UM_N_VALVE_D);
- UM_N_WASH_A.data = faDecodeBitmap(UM_N_WASH_A_D);
- UM_N_WASH_B.data = faDecodeBitmap(UM_N_WASH_B_D);
+faBitmapUsed = 0;
+FA_C_STEP.data = faDecodeBitmap(FA_C_STEP_D);
+FA_C_TIMES.data = faDecodeBitmap(FA_C_TIMES_D);
+FA_C_ULTRA.data = faDecodeBitmap(FA_C_ULTRA_D);
+FA_H_CANCEL.data = faDecodeBitmap(FA_H_CANCEL_D);
+FA_H_RESUME.data = faDecodeBitmap(FA_H_RESUME_D);
+FA_L_CLOSED.data = faDecodeBitmap(FA_L_CLOSED_D);
+FA_L_INJ.data = faDecodeBitmap(FA_L_INJ_D);
+FA_L_PULSE.data = faDecodeBitmap(FA_L_PULSE_D);
+FA_L_PUMP.data = faDecodeBitmap(FA_L_PUMP_D);
+FA_L_REMAIN.data = faDecodeBitmap(FA_L_REMAIN_D);
+FA_L_RPM.data = faDecodeBitmap(FA_L_RPM_D);
+FA_M_ANYKEY.data = faDecodeBitmap(FA_M_ANYKEY_D);
+FA_M_DONE.data = faDecodeBitmap(FA_M_DONE_D);
+FA_M_MEAS.data = faDecodeBitmap(FA_M_MEAS_D);
+FA_M_PAUSE.data = faDecodeBitmap(FA_M_PAUSE_D);
+FA_M_SETTINGS.data = faDecodeBitmap(FA_M_SETTINGS_D);
+FA_M_STOPPED.data = faDecodeBitmap(FA_M_STOPPED_D);
+FA_R_BAD.data = faDecodeBitmap(FA_R_BAD_D);
+FA_R_OK.data = faDecodeBitmap(FA_R_OK_D);
+FA_R_OPEN.data = faDecodeBitmap(FA_R_OPEN_D);
+FA_R_SHORT.data = faDecodeBitmap(FA_R_SHORT_D);
+FA_S_BACK.data = faDecodeBitmap(FA_S_BACK_D);
+FA_S_CYL.data = faDecodeBitmap(FA_S_CYL_D);
+FA_S_TIME.data = faDecodeBitmap(FA_S_TIME_D);
+FA_T_CLEAN.data = faDecodeBitmap(FA_T_CLEAN_D);
+FA_T_FULL.data = faDecodeBitmap(FA_T_FULL_D);
+FA_T_LEAK.data = faDecodeBitmap(FA_T_LEAK_D);
+FA_T_MANUAL.data = faDecodeBitmap(FA_T_MANUAL_D);
+FA_T_RES.data = faDecodeBitmap(FA_T_RES_D);
+FA_T_SINGLE.data = faDecodeBitmap(FA_T_SINGLE_D);
+FA_V_ON.data = faDecodeBitmap(FA_V_ON_D);
+FA_W_CHECK.data = faDecodeBitmap(FA_W_CHECK_D);
+FA_W_START.data = faDecodeBitmap(FA_W_START_D);
+FA_W_VENT.data = faDecodeBitmap(FA_W_VENT_D);
+NB_PUMPCTL.data = faDecodeBitmap(NB_PUMPCTL_D);
+NB_OFF.data = faDecodeBitmap(NB_OFF_D);
+NB_FACTORY.data = faDecodeBitmap(NB_FACTORY_D);
+NB_CLRQ.data = faDecodeBitmap(NB_CLRQ_D);
+NB_HOLD.data = faDecodeBitmap(NB_HOLD_D);
+NB_CLRD.data = faDecodeBitmap(NB_CLRD_D);
+FA_T_COIL.data = faDecodeBitmap(FA_T_COIL_D);
+NC_STAB.data = faDecodeBitmap(NC_STAB_D);
+NC_PIN.data = faDecodeBitmap(NC_PIN_D);
+NC_PIN_NEW.data = faDecodeBitmap(NC_PIN_NEW_D);
+NC_PIN_REP.data = faDecodeBitmap(NC_PIN_REP_D);
+NC_PIN_BAD.data = faDecodeBitmap(NC_PIN_BAD_D);
+NC_PIN_LOCK.data = faDecodeBitmap(NC_PIN_LOCK_D);
+NC_W_DOWN.data = faDecodeBitmap(NC_W_DOWN_D);
+NC_W_DOWN2.data = faDecodeBitmap(NC_W_DOWN2_D);
+NC_W_VOLT.data = faDecodeBitmap(NC_W_VOLT_D);
+NC_W_WIN.data = faDecodeBitmap(NC_W_WIN_D);
+NC_W_TUNS.data = faDecodeBitmap(NC_W_TUNS_D);
+NC_ALM_HOT.data = faDecodeBitmap(NC_ALM_HOT_D);
+NC_ALM_SENS.data = faDecodeBitmap(NC_ALM_SENS_D);
+NC_ALM_DEAD.data = faDecodeBitmap(NC_ALM_DEAD_D);
+NC_W_RANGE.data = faDecodeBitmap(NC_W_RANGE_D);
+NC_W_NOCAL.data = faDecodeBitmap(NC_W_NOCAL_D);
+NC_QCHK.data = faDecodeBitmap(NC_QCHK_D);
+NC_P_TARGET.data = faDecodeBitmap(NC_P_TARGET_D);
+NC_P_GAUGE.data = faDecodeBitmap(NC_P_GAUGE_D);
+NC_RECAL.data = faDecodeBitmap(NC_RECAL_D);
+NC_PASS.data = faDecodeBitmap(NC_PASS_D);
+NC_FAIL.data = faDecodeBitmap(NC_FAIL_D);
+NC_P1.data = faDecodeBitmap(NC_P1_D);
+NC_P2.data = faDecodeBitmap(NC_P2_D);
+NC_DROP.data = faDecodeBitmap(NC_DROP_D);
+NC_PAUSED.data = faDecodeBitmap(NC_PAUSED_D);
+NC_CALMENU.data = faDecodeBitmap(NC_CALMENU_D);
+NC_STEPN.data = faDecodeBitmap(NC_STEPN_D);
+UM_C_DUTY.data = faDecodeBitmap(UM_C_DUTY_D);
+UM_C_EXIT.data = faDecodeBitmap(UM_C_EXIT_D);
+UM_C_SAVED.data = faDecodeBitmap(UM_C_SAVED_D);
+UM_C_TEMP.data = faDecodeBitmap(UM_C_TEMP_D);
+UM_C_TITLE.data = faDecodeBitmap(UM_C_TITLE_D);
+UM_M_BACK.data = faDecodeBitmap(UM_M_BACK_D);
+UM_M_CONN.data = faDecodeBitmap(UM_M_CONN_D);
+UM_M_MEAS.data = faDecodeBitmap(UM_M_MEAS_D);
+UM_M_OK.data = faDecodeBitmap(UM_M_OK_D);
+UM_M_WAIT.data = faDecodeBitmap(UM_M_WAIT_D);
+UM_TITLE.data = faDecodeBitmap(UM_TITLE_D);
+UM_N_ASK.data = faDecodeBitmap(UM_N_ASK_D);
+UM_N_COOL.data = faDecodeBitmap(UM_N_COOL_D);
+UM_N_END.data = faDecodeBitmap(UM_N_END_D);
+UM_N_FLOW1.data = faDecodeBitmap(UM_N_FLOW1_D);
+UM_N_FLOW1_IN.data = faDecodeBitmap(UM_N_FLOW1_IN_D);
+UM_N_FLOW2.data = faDecodeBitmap(UM_N_FLOW2_D);
+UM_N_FLOW2_IN.data = faDecodeBitmap(UM_N_FLOW2_IN_D);
+UM_N_FLOW3.data = faDecodeBitmap(UM_N_FLOW3_D);
+UM_N_FLOW3_IN.data = faDecodeBitmap(UM_N_FLOW3_IN_D);
+UM_N_LEAK.data = faDecodeBitmap(UM_N_LEAK_D);
+UM_N_NORMAL.data = faDecodeBitmap(UM_N_NORMAL_D);
+UM_N_R1.data = faDecodeBitmap(UM_N_R1_D);
+UM_N_R2.data = faDecodeBitmap(UM_N_R2_D);
+UM_N_R3.data = faDecodeBitmap(UM_N_R3_D);
+UM_N_RW_A.data = faDecodeBitmap(UM_N_RW_A_D);
+UM_N_RW_B.data = faDecodeBitmap(UM_N_RW_B_D);
+UM_N_VALVE.data = faDecodeBitmap(UM_N_VALVE_D);
+UM_N_WASH_A.data = faDecodeBitmap(UM_N_WASH_A_D);
+UM_N_WASH_B.data = faDecodeBitmap(UM_N_WASH_B_D);
 }
-
