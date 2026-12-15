@@ -431,7 +431,7 @@ bool calFactoryReset() {
 
 
 enum { AUTH_NONE = 0, AUTH_OP = 1, AUTH_TECH = 2 };
-enum { AUTH_DEV = 0, AUTH_BLE = 1, AUTH_SER = 2 };
+enum { AUTH_DEV = 0, AUTH_SER = 2 };
 struct AuthBlob { uint8_t set; uint8_t version; uint8_t salt[16]; uint8_t hash[32]; };
 struct AuthLegacyBlob { uint8_t set; uint8_t salt[8]; uint8_t hash[8]; uint8_t pad[7]; };
 // Format 2: PBKDF2-HMAC-SHA256, 20000 iterations (slow, kept so existing PINs still verify
