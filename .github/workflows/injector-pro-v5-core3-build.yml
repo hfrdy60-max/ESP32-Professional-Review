@@ -6,6 +6,7 @@ on:
       - injector-pro-v5-no-serial-no-auth
       - injector-pro-v5-ino-reorg-120kb
       - injector-pro-v5-trim-70kb
+      - injector-pro-v5-startup-stability
     paths:
       - "firmware/5.0.0/5HEADERS/**"
       - ".github/workflows/injector-pro-v5-core3-build.yml"
