@@ -226,8 +226,6 @@ void pumpTick() {
  PUMP_WRITE((uint32_t)(duty * ((1UL << PUMP_PWM_BITS) - 1) + 0.5f));
  pumpFallbackWarningTick(now);
 }
-
-bool alarmAckOver() { return !alarmOverLatch; }
 bool startBlocked() {
  if (!injRmtCoreReady || injRmtFault) { beep(600, 300); return true; }
  if (!pumpPwmReady) { beep(600, 300); return true; }
@@ -395,7 +393,6 @@ void calNormalize() {
  }
  calN = m;
 }
-bool calNearExisting(float q) { for (uint8_t i = 0; i < calN; i++) if (fabsf(calPts[i].q - q) < mergeTol(q)) return true; return false; }
 bool calAddPoint(float q, float pct, uint8_t v10, uint8_t step, uint8_t n = 0) {
  if (!(q >= 0.0f && q <= 5000.0f && pct >= 0.0f && pct <= 100.0f)) return false;
  
@@ -423,8 +420,6 @@ void calRemoveStepPoint(uint8_t step) {
  for (uint8_t i = 0; i < calN; i++) if (!(calPts[i].step == step && calPts[i].w <= 1)) calPts[m++] = calPts[i];
  calN = m;
 }
-void calDelPoint(uint8_t i) { if (i >= calN) return; for (uint8_t j = i; j + 1 < calN; j++) calPts[j] = calPts[j + 1]; calN--; }
-void calCommitPoints() { calNormalize(); calRebuildTable(); calSavePts(); }
 
 
 void calAutoGen(uint16_t pMin, uint16_t pMax, uint16_t rMin, uint16_t rMax, uint8_t n) {
@@ -441,12 +436,4 @@ void calAutoGen(uint16_t pMin, uint16_t pMax, uint16_t rMin, uint16_t rMax, uint
  }
  calNSteps = 1 + n; calCur = 0;
  memset(calDone, 0, sizeof(calDone));
-}
-bool calStepAdd(uint16_t rpm, uint16_t pulse, uint8_t mask) {
- if (calNSteps >= CAL_MAXSTEPS) return false;
- const uint8_t full = CAL_STEP_FULL_MASK;
- calSteps[calNSteps].rpm = constrain((int)rpm, 300, 6500); calSteps[calNSteps].pulse = constrain((int)pulse, 500, 20000);
- calSteps[calNSteps].mask = (mask & full) ? (mask & full) : full; calSteps[calNSteps].pad = 0;
- calSetDone(calNSteps, false); calNSteps++;
- return true;
 }
