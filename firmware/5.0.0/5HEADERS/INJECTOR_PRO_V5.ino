@@ -73,7 +73,7 @@ prefs.end();
 } else cfgSaveFault = true;
 leak5BarDuty = 15.0f;
 leak5BarCalibrated = false;
-calDefaultSet(); calN = 0;
+calDefaultSet(); calN = 0; supplyV = cset.vref;
 memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
 calAutoGen(1500, 8000, 1000, 6000, 12);
 calRebuildTable();
