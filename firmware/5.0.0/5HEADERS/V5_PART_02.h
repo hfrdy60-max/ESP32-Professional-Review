@@ -23,7 +23,7 @@ const int8_t   PUMP_OFS_STEP = 3;
 const uint32_t PUMP_FALLBACK_WARN_MS = 3000;
 const float PUMP_FALLBACK_STEP = 3.0f;
 enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3, PM_LEAK5 = 4, PM_LEAKCAL = 5 };
-enum AlarmBit : uint8_t { AL_OVER = 1, AL_SENSOR = 2, AL_DEAD = 4, AL_OOR = 8, AL_NOCAL = 16, AL_PHONE = 32, AL_LOWV = 64 };
+enum AlarmBit : uint8_t { AL_DEAD = 1, AL_OOR = 2, AL_NOCAL = 4, AL_PHONE = 8 };
 struct CalPt      { float q; float pct; uint8_t v10; uint8_t step; uint8_t w; uint8_t n; };
 struct CalStepDef { uint16_t rpm; uint16_t pulse; uint8_t mask; uint8_t pad; };
 struct CalSet {
