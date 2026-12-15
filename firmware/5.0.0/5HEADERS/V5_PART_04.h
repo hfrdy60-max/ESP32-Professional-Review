@@ -97,7 +97,7 @@ void finishTest(bool ok, uint32_t elMs) {
 }
 void drawMain() {
  display.clearDisplay();
- drawCardIcon(mainIdx, (int)(animF % 100000));
+ drawCardIcon(mainIdx, 0);
  display.fillRect(0, 47, 128, 17, BLACK);
  display.drawFastHLine(20, 47, 88, WHITE);
  const FaImg &t = *mainItems[mainIdx];
@@ -111,7 +111,7 @@ void drawMain() {
   int x = x0 + i * 8;
   if (i == mainIdx) display.fillRect(x - 2, 1, 5, 3, WHITE); else display.drawPixel(x, 2, WHITE);
  }
- int nudge = (animF % 8 < 4) ? 0 : 1;
+ int nudge = 0;
  display.fillTriangle(3 + nudge, 26, 8 + nudge, 22, 8 + nudge, 30, WHITE);
  display.fillTriangle(124 - nudge, 26, 119 - nudge, 22, 119 - nudge, 30, WHITE);
 }
@@ -142,7 +142,7 @@ void drawParam() {
  int x = (128 - w) / 2 - (ms ? 8 : 0);
  if (ms) drawNum1Big(x, 7, usToTenthsMs(v)); else drawNumBig(x, 7, v);
  if (ms) drawSmall(x + w + 3, 22, "ms");
- int nudge = (animF % 8 < 4) ? 0 : 1;
+ int nudge = 0;
  display.fillTriangle(3 + nudge, 23, 8 + nudge, 19, 8 + nudge, 27, WHITE);
  display.fillTriangle(124 - nudge, 23, 119 - nudge, 19, 119 - nudge, 27, WHITE);
  display.drawFastHLine(14, 42, 100, WHITE);
@@ -160,7 +160,7 @@ void drawCardChrome(uint8_t idx, uint8_t n) {
   int x = x0 + i * 8;
   if (i == idx) display.fillRect(x - 2, 1, 5, 3, WHITE); else display.drawPixel(x, 2, WHITE);
  }
- int nudge = (animF % 8 < 4) ? 0 : 1;
+ int nudge = 0;
  display.fillTriangle(3 + nudge, 26, 8 + nudge, 22, 8 + nudge, 30, WHITE);
  display.fillTriangle(124 - nudge, 26, 119 - nudge, 22, 119 - nudge, 30, WHITE);
 }
@@ -243,7 +243,7 @@ const uint8_t SET_N = 6;
 void drawSettings() {
  display.clearDisplay();
  static const uint8_t icn[SET_N] = {0, 1, 6, 4, 7, 5};
- drawSetIcon(icn[setIdx], (int)(animF % 100000));
+ drawSetIcon(icn[setIdx], 0);
  drawCardChrome(setIdx, SET_N);
  switch (setIdx) {
   case 0:  drawCardTitleNum(FA_S_CYL, cfg.cyl); break;
@@ -371,7 +371,7 @@ void drawCalRun() {
  if (cs.savedAt && millis() - cs.savedAt < 1200) { drawFaCenter(UM_C_SAVED, 48); return; }   
  bool forceCounter = false;
  if (calMsgRc && millis() - calMsgAt < 1500) { const FaImg *m = rcImg(calMsgRc); if (m) { drawFaCenter(*m, 48); return; } forceCounter = true; }
- uint8_t slot = forceCounter ? nw : (uint8_t)((animF / 25) % (nw + 1));
+ uint8_t slot = (forceCounter || nw == 0) ? nw : 0;
  if (slot < nw) { drawFaCenter(*w[slot], 48); return; }
  uint32_t sec = calStabSec();
  drawFa(NC_STAB, 124, 48);
@@ -379,7 +379,7 @@ void drawCalRun() {
  int bw = (int)min((uint32_t)(sec * 1000UL), (uint32_t)calSettleMs()) * 56 / (int)calSettleMs();
  display.drawRect(16, 52, 58, 8, WHITE);
  display.fillRect(17, 53, bw, 6, WHITE);
- if (sec * 1000UL >= calSettleMs() && nw == 0 && (animF / 6) % 2 == 0) display.fillRect(76, 52, 4, 8, WHITE);
+ if (sec * 1000UL >= calSettleMs() && nw == 0) display.fillRect(76, 52, 4, 8, WHITE);
 }
 
 
@@ -494,7 +494,6 @@ void qcLoop(int d, bool ok, bool back) {
 
 void drawAlarmOverlay() {
  if (!alarmFlags || (screen == SCR_CAL && calStage == 1)) return;
- if ((animF / 12) % 2 != 0) return;
  const FaImg *w[6]; uint8_t n = 0;
  if (alarmFlags & AL_OVER) w[n++] = &NC_ALM_HOT;
  if (alarmFlags & AL_SENSOR) w[n++] = &NC_ALM_SENS;
@@ -504,7 +503,7 @@ void drawAlarmOverlay() {
  if (!n) return;
  display.fillRect(0, 47, 128, 17, BLACK);
  display.drawFastHLine(0, 47, 128, WHITE);
- drawFaCenter(*w[(animF / 24) % n], 48);
+ drawFaCenter(*w[0], 48);
  if (alarmFlags & AL_LOWV) { display.setTextSize(1); display.setTextColor(WHITE); display.setCursor(2, 56); display.print("LOW V"); }
 }
 void alarmBeepTick() {
@@ -931,7 +930,7 @@ void drawPause() {
  display.drawFastHLine(0, 15, 128, WHITE);
  int w = (int)(128UL * lastEl / (testTotal ? testTotal : 1));
  display.fillRect(0, 14, w, 2, WHITE);
- if ((animF / 5) % 2 == 0) drawFaCenter(FA_M_PAUSE, 17);
+ drawFaCenter(FA_M_PAUSE, 17);
  drawFa(FA_H_RESUME, 124, 33);
  drawFa(FA_H_CANCEL, 124, 49);
 }
@@ -997,7 +996,7 @@ void drawCal() {
   drawNum(x, 36, dn); drawSmall(x + numWidth(dn) + 1, 36, "/"); drawNum(x + numWidth(dn) + 8, 36, calNSteps);
   return;
  }
- if (calStage == 0) { drawCalMenu((int)(animF % 100000)); return; }
+ if (calStage == 0) { drawCalMenu(0); return; }
  drawCalRun();
 }
 void resTick() {
