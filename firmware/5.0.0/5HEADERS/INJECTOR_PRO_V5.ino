@@ -2,31 +2,11 @@
 #include "V5_PART_02.h"
 #include "V5_PART_03.h"
 void calLoadAll() {
-calDefaultSet(); calDefaultGrid(); calN = 0; memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
+calDefaultSet(); calN = 0; memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
 blobGet("cset", &cset, sizeof(cset));
 bool badSetBlob = blobLastReadCorrupt;
-sensorCal = {cset.vk, 0.0f, false, false, {0, 0}};
-SensorCalState savedSensorCal = sensorCal;
-if (blobGet("scal", &savedSensorCal, sizeof(savedSensorCal))) {
-bool sensorCalValid = isfinite(savedSensorCal.voltageScale) &&
-savedSensorCal.voltageScale >= 0.5f && savedSensorCal.voltageScale <= 2.0f &&
-isfinite(savedSensorCal.tempOffsetC) &&
-savedSensorCal.tempOffsetC >= -20.0f && savedSensorCal.tempOffsetC <= 20.0f;
-if (sensorCalValid) sensorCal = savedSensorCal;
-else { sensorCal = {cset.vk, 0.0f, false, false, {0, 0}}; blobSaveFault = true; }
-}
-bool badSensorCalBlob = blobLastReadCorrupt;
-if (badSensorCalBlob) {
-sensorCal = {cset.vk, 0.0f, false, false, {0, 0}};
-blobSaveFault = true;
-}
-if (sensorCal.voltageCalibrated) cset.vk = sensorCal.voltageScale;
 bool validSet = calSanitizeSet();
 if (!validSet || badSetBlob) { calSettingsValid = false; calN = 0; }
-bool haveGrid = blobGet("grid", &grid, sizeof(grid));
-if (haveGrid && !calGridDataValid(grid)) {
-calDefaultGrid(); blobSaveFault = true;
-}
 static PtBlob pb;
 memset(&pb, 0, sizeof(pb));
 bool havePoints = blobGet("pts", &pb, sizeof(PtBlob));
@@ -74,6 +54,7 @@ calCur = cb.cur; memcpy(calDone, cb.done, sizeof(calDone));
 if (calCur >= calNSteps) calCur = 0;
 calSteps[0].rpm = 0; calSteps[0].pulse = 0;
 calRebuildTable();
+supplyV = cset.vref;
 }
 bool calFactoryReset() {
 memset(blobPending, 0, sizeof(blobPending));
@@ -92,8 +73,7 @@ prefs.end();
 } else cfgSaveFault = true;
 leak5BarDuty = 15.0f;
 leak5BarCalibrated = false;
-calDefaultSet(); calDefaultGrid(); calN = 0;
-sensorCal = {cset.vk, 0.0f, false, false, {0, 0}};
+calDefaultSet(); calN = 0;
 memset(calDone, 0, sizeof(calDone)); calCur = 0; calNSteps = 0;
 calAutoGen(1500, 8000, 1000, 6000, 12);
 calRebuildTable();
@@ -383,102 +363,27 @@ g_run = false; injStartPending = false;
 bool stopped = injRmtStopChannels();
 if (stopped) { portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = false; portEXIT_CRITICAL(&injRmtMux); }
 }
-#if ENABLE_LIQUID_TEMP_SENSOR
-void tempInit() {
-pinMode(PIN_NTC, INPUT);
-tempOk = false; tempBad = 0; tempSampleAt = 0;
-tempRawC = 25.0f; tempC = tempRawC + sensorCal.tempOffsetC;
-ntcFaultAt = 0; ntcFaultShutdown = false; tHistN = 0;
-}
-void tempTick() {
-uint32_t now = millis();
-if (now - tempSampleAt >= 500) {
-tempSampleAt = now;
-uint32_t sum = 0;
-for (uint8_t i = 0; i < 8; i++) sum += analogReadMilliVolts(PIN_NTC);
-float mv = sum / 8.0f;
-bool bad = (mv < 30.0f || mv > 3100.0f);
-if (!bad) {
-float rNtc = 10000.0f * mv / (3300.0f - mv);
-float invK = (1.0f / 298.15f) + (logf(rNtc / 10000.0f) / 3950.0f);
-float t = (1.0f / invK) - 273.15f;
-if (!(t >= -40.0f && t <= 150.0f)) bad = true;
-else { tempRawC = t; tempC = tempRawC + sensorCal.tempOffsetC; tempOk = true; tempBad = 0; }
-}
-if (bad) {
-if (tempBad < 3) tempBad++;
-if (tempBad >= 3) { tempOk = false; tHistN = 0; }
-}
-}
-if (!tempOk) {
-if (!ntcFaultAt) ntcFaultAt = now;
-if (now - ntcFaultAt >= 300000UL) ntcFaultShutdown = true;
-} else {
-ntcFaultAt = 0; ntcFaultShutdown = false;
-}
-if (tempOk && now - tHistAt >= 5000) {
-tHistAt = now;
-if (tHistN == 13) { for (uint8_t i = 0; i < 12; i++) { tHistT[i] = tHistT[i + 1]; tHistMs[i] = tHistMs[i + 1]; } tHistN = 12; }
-tHistT[tHistN] = tempC; tHistMs[tHistN] = now; tHistN++;
-}
-}
-bool tempStable() {
-if (!tempOk || tHistN < 6) return false;
-float span = (tHistMs[tHistN - 1] - tHistMs[0]) / 60000.0f;
-if (span < 0.4f) return false;
-float sx = 0, sy = 0, sxx = 0, sxy = 0;
-for (uint8_t i = 0; i < tHistN; i++) { float x = (tHistMs[i] - tHistMs[0]) / 60000.0f, y = tHistT[i]; sx += x; sy += y; sxx += x * x; sxy += x * y; }
-float den = tHistN * sxx - sx * sx;
-if (den < 1e-6f) return false;
-float slope = (tHistN * sxy - sx * sy) / den;
-return fabsf(slope) < CAL_TSLOPE_MAX;
-}
-#else
-void tempInit() {
-tempRawC = cset.tref; tempC = tempRawC + sensorCal.tempOffsetC;
-tempOk = false; tempBad = 0; tempSampleAt = 0;
-ntcFaultAt = 0; ntcFaultShutdown = false; tHistN = 0; tHistAt = 0;
-}
-void tempTick() { tempRawC = cset.tref; tempC = tempRawC + sensorCal.tempOffsetC; tempOk = false; ntcFaultShutdown = false; }
-bool tempStable() { return true; }
-#endif
-enum { CM_OFF = 0, CM_MAIN = 1, CM_GRID = 2 };
+
+enum { CM_OFF = 0, CM_MAIN = 1 };
 enum { RC_OK = 0, RC_SETTLE, RC_WINDOW, RC_TUNST, RC_SENSOR, RC_VOLT, RC_HOT, RC_DOWN, RC_DEAD, RC_FULL, RC_PAUSED, RC_ZERO, RC_NOTBL, RC_IDLE };
 enum { CW_DOWN = 1, CW_VOLT = 2, CW_WIN = 4, CW_TUNS = 8 };
 struct CalSess {
 uint8_t mode; uint8_t idx; float pct; int8_t lastDir; uint32_t stepT0, moveT; float v0; uint8_t src; bool paused;
-bool dirAsk; uint32_t dirAskT; uint8_t gv, gt, gn; float gsum; uint8_t gsteps[3]; uint32_t savedAt;
-} cs = {CM_OFF, 0, 0.0f, 0, 0, 0, 12.0f, 0, false, false, 0, 0, 0, 0, 0.0f, {1, 1, 1}, 0};
+bool dirAsk; uint32_t dirAskT; uint32_t savedAt;
+} cs = {CM_OFF, 0, 0.0f, 0, 0, 0, 12.0f, 0, false, false, 0, 0};
 bool calSessActive() { return cs.mode != CM_OFF; }
 static bool calCheckpointPending = false;
 static bool calCheckpointPtsQueued = false, calCheckpointCurQueued = false;
 static uint8_t calCheckpointNextIndex = 0xFF;
 static bool calResPending = false;
-static uint8_t calPendingMode = CM_OFF, calPendingIdx = 0, calPendingGv = 0, calPendingGt = 0, calPendingSrc = 0;
+static uint8_t calPendingIdx = 0, calPendingSrc = 0;
 static uint8_t calPendingReturnScreen = SCR_MAIN;
 bool calSessPending() { return calResPending; }
-static uint8_t calMapped() { return (cs.mode == CM_GRID) ? cs.gsteps[cs.idx] : cs.idx; }
-static uint8_t calLimit() { return (cs.mode == CM_GRID) ? 3 : calNSteps; }
+static uint8_t calMapped() { return cs.idx; }
+static uint8_t calLimit() { return calNSteps; }
 uint32_t calStabSec() { uint32_t t0 = max(cs.stepT0, cs.moveT); return (millis() - t0) / 1000; }
-bool calInWindow() {
-#if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
-float cv = (cs.mode == CM_GRID) ? grid.vAx[cs.gv] : cset.vref, ct = (cs.mode == CM_GRID) ? grid.tAx[cs.gt] : cset.tref;
-return voltOk && tempOk && fabsf(supplyV - cv) <= CAL_V_WIN && fabsf(tempC - ct) <= CAL_T_WIN;
-#elif ENABLE_VOLTAGE_SENSOR
-return voltOk;
-#else
-return true;
-#endif
-}
-uint8_t calWarnMask() {
-if (cs.mode == CM_OFF) return 0;
-uint8_t m = 0;
-if (cs.lastDir < 0) m |= CW_DOWN;
-if (voltOk && fabsf(supplyV - cs.v0) > CAL_V_WARN) m |= CW_VOLT;
-if (!calInWindow()) m |= CW_WIN;
-if (tempOk && !tempStable()) m |= CW_TUNS;
-return m;
-}
+bool calInWindow() { return true; }
+uint8_t calWarnMask() { return (cs.mode != CM_OFF && cs.lastDir < 0) ? CW_DOWN : 0; }
 static bool calApplyStep() {
 const CalStepDef &s = calSteps[calMapped()];
 injOn = false;
@@ -510,7 +415,7 @@ if (!calApplyStep()) return false;
 pumpMode = PM_MANUAL; pumpManualPct = cs.pct; pumpOfs = 0; pumpOfsLock = true; pumpPrime();
 calZeroStepDeadhead = (s.rpm == 0 && s.pulse == 0); deadStart = 0;
 cs.stepT0 = cs.moveT = millis(); cs.lastDir = 1; cs.v0 = supplyV; cs.paused = false; cs.dirAsk = false; phoneLostFlag = false;
-if (cs.mode == CM_MAIN) calCur = idx;
+calCur = idx;
 dirty = true; lastSig = 0xFFFFFFFF;
 return true;
 }
@@ -528,45 +433,14 @@ injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false; deadStart = 0;
 calZeroStepDeadhead = false; cs.mode = CM_OFF; cs.paused = false; phoneLostFlag = false; calStage = 0; dirty = true;
 flipDir = -1;
 }
-static bool calSessActivate(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
-if (mode == CM_MAIN) {
-if (idx >= calNSteps) idx = 0;
-} else if (mode == CM_GRID) {
-int nz = (int)calNSteps - 1;
-if (!tblOk || nz < 3 || gv > 2 || gt > 2) return false;
-cs.gsteps[0] = (uint8_t)(1 + (int)((nz - 1) * 0.20f + 0.5f));
-cs.gsteps[1] = (uint8_t)(1 + (int)((nz - 1) * 0.50f + 0.5f));
-cs.gsteps[2] = (uint8_t)(1 + (int)((nz - 1) * 0.85f + 0.5f));
-cs.gv = gv; cs.gt = gt; cs.gn = 0; cs.gsum = 0.0f; idx = 0;
-} else return false;
-cs.mode = mode; cs.src = src; cs.pct = 0.0f;
-screen = SCR_CAL; calStage = 1; flipDir = 1;
-if (!calGoto(idx)) { cs.mode = CM_OFF; calStage = 0; return false; }
-beep(1800, 40);
-return true;
+static bool calSessActivate(uint8_t idx, uint8_t src) {
+if(idx>=calNSteps)idx=0;cs.mode=CM_MAIN;cs.src=src;cs.pct=0.0f;screen=SCR_CAL;calStage=1;flipDir=1;
+if(!calGoto(idx)){cs.mode=CM_OFF;calStage=0;return false;}beep(1800,40);return true;
 }
-bool calSessBegin(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
-if (startBlocked() || calSessActive() || calResPending ||
-!pumpSensorCalibrationReady()) { beep(600, 300); return false; }
-if (mode == CM_MAIN) { if (idx >= calNSteps) idx = 0; }
-else if (mode == CM_GRID) {
-#if !ENABLE_LIQUID_TEMP_SENSOR
-beep(600, 300); return false;
-#endif
-int nz = (int)calNSteps - 1;
-if (!tblOk || nz < 3 || gv > 2 || gt > 2) return false;
-idx = 0;
-} else return false;
-calPendingMode = mode; calPendingIdx = idx; calPendingGv = gv; calPendingGt = gt; calPendingSrc = src;
-calPendingReturnScreen = screen;
-calResPending = true;
-uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
-if (!resStart(full, RES_OWNER_CAL)) {
-calResPending = false;
-screen = calPendingReturnScreen;
-return false;
-}
-return true;
+bool calSessBegin(uint8_t idx, uint8_t src) {
+if(startBlocked()||calSessActive()||calResPending){beep(600,300);return false;}if(idx>=calNSteps)idx=0;
+calPendingIdx=idx;calPendingSrc=src;calPendingReturnScreen=screen;calResPending=true;
+uint8_t full=(uint8_t)((1U<<cfg.cyl)-1U);if(!resStart(full,RES_OWNER_CAL)){calResPending=false;screen=calPendingReturnScreen;return false;}return true;
 }
 bool calSessResistanceComplete(bool ok) {
 if (!calResPending) return false;
@@ -579,7 +453,7 @@ dirty = true;
 beep(600, 400);
 return false;
 }
-if (!calSessActivate(calPendingMode, calPendingIdx, calPendingGv, calPendingGt, calPendingSrc)) {
+if (!calSessActivate(calPendingIdx, calPendingSrc)) {
 screen = calPendingReturnScreen;
 calStage = 0;
 dirty = true;
@@ -603,10 +477,10 @@ cs.lastDir = (np > cs.pct) ? 1 : -1; cs.pct = np; pumpManualPct = np;
 cs.moveT = millis(); deadStart = 0; cs.dirAsk = false; cs.src = src;
 if (src == 1) dirty = true;
 }
-bool calNext(uint8_t src) { if (cs.mode != CM_MAIN) return false; cs.src = src; return calGoto(cs.idx + 1); }
-bool calPrev(uint8_t src) { if (cs.mode != CM_MAIN || cs.idx == 0) return false; cs.src = src; return calGoto(cs.idx - 1); }
+bool calNext(uint8_t src) { cs.src = src; return calGoto(cs.idx + 1); }
+bool calPrev(uint8_t src) { if (cs.idx == 0) return false; cs.src = src; return calGoto(cs.idx - 1); }
 bool calRepeat(uint8_t src) { if (cs.mode == CM_OFF) return false; cs.src = src; return calGoto(cs.idx); }
-uint32_t calSettleMs() { return (CAL_STRICT || (!ENABLE_VOLTAGE_SENSOR && !ENABLE_LIQUID_TEMP_SENSOR)) ? CAL_SETTLE_MS : 3000UL; }
+uint32_t calSettleMs() { return CAL_SETTLE_MS; }
 uint8_t calRecCheck(bool force) {
 if (cs.mode == CM_OFF) return RC_IDLE;
 if (cs.paused) return RC_PAUSED;
@@ -614,31 +488,19 @@ if (alarmOverLatch) return RC_HOT;
 if (deadTripped) return RC_DEAD;
 if (!pumpSensorCalibrationReady()) return RC_SENSOR;
 if (millis() - max(cs.stepT0, cs.moveT) < calSettleMs()) return RC_SETTLE;
-if (!calInWindow()) return RC_WINDOW;
-if (!tempStable()) return RC_TUNST;
 if (cs.pct < 1.0f) return RC_ZERO;
 if (cs.lastDir < 0 && !force) return RC_DOWN;
 return RC_OK;
 }
-#if CAL_DEBUG
-static void calDbgRec(uint8_t rc) {
-static const char *const nm[] = {"OK", "SETTLE: wait 30s since last change", "WINDOW: V/T outside +-0.3V/+-3C of reference", "TEMP_UNSTABLE", "SENSOR: missing or uncalibrated", "VOLT invalid", "HOT: pump cut", "DOWN: last move was down, press again", "DEADHEAD: pump cut", "FULL: 100 points", "PAUSED", "ZERO_PCT", "NO_TABLE", "IDLE"};
-char b[200];
-snprintf(b, sizeof(b), "[CAL] REC rc=%u %s | V=%.2f(ref %.2f) T=%.1f(ref %.1f) stab=%lus tStable=%d dir=%d pct=%.1f step=%u", rc, rc < 14 ? nm[rc] : "?", supplyV, cset.vref, tempC, cset.tref,
-(unsigned long)calStabSec(), tempStable() ? 1 : 0, (int)cs.lastDir, cs.pct, (unsigned)cs.idx);
-calSerialDebug(b);
-}
-#endif
+
 uint8_t calRecord(bool force) {
 uint8_t rc = calRecCheck(force);
-#if CAL_DEBUG
-calDbgRec(rc);
-#endif
+
 if (rc != RC_OK) return rc;
 const CalStepDef &s = calSteps[calMapped()];
 float q = calStepQ(s, supplyV);
 uint8_t v10 = (uint8_t)constrain((int)lroundf(supplyV * 10.0f), 1, 255);
-if (cs.mode == CM_MAIN) {
+{
 uint8_t i = cs.idx;
 static CalPt calRecordBackup[CAL_MAXPTS];
 uint8_t oldCount = calN;
@@ -651,9 +513,7 @@ calRebuildTable();
 return RC_FULL;
 }
 calSetDone(i, true); calRebuildTable();
-#if CAL_DEBUG
-{ char b[80]; snprintf(b, sizeof(b), "[CAL] SAVED step %u -> q=%.1f pct=%.1f (points=%u)", (unsigned)i, q, cs.pct, (unsigned)calN); calSerialDebug(b); }
-#endif
+
 pumpLastDuty = cs.pct; pumpSaveLast();
 uint8_t nx = i + 1; calCur = (nx < calNSteps) ? nx : i;
 calCheckpointPtsQueued = calSavePts();
@@ -662,16 +522,6 @@ calCheckpointNextIndex = (nx < calNSteps) ? nx : 0xFF;
 injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
 calCheckpointPending = true; calCheckpointWindow = true;
 cs.savedAt = 0; beep(2000, 60);
-} else {
-bool oor; float base = calLookup(q, &oor);
-if (base < 0.5f) return RC_NOTBL;
-cs.gsum += cs.pct / base; cs.gn++;
-cs.savedAt = millis(); beep(2000, 60);
-if (cs.gn >= 3) {
-grid.f[cs.gv][cs.gt] = constrain(cs.gsum / 3.0f, 0.5f, 1.5f); grid.filled |= (uint16_t)(1 << (cs.gv * 3 + cs.gt));
-calSaveGrid();
-calSessStop();
-} else calGoto(cs.gn);
 }
 return RC_OK;
 }
@@ -692,13 +542,7 @@ if (!calGoto(next)) calSessStop();
 void calSafetyTick() {
 if (cs.mode == CM_OFF) return;
 uint32_t now = millis();
-#if CAL_DEBUG
-static uint32_t dbgAt = 0;
-if (now - dbgAt > 3000) {
-dbgAt = now; char b[160];
-snprintf(b, sizeof(b), "[CAL] step=%u V=%.2f T=%.1f tempOk=%d stab=%lus win=%d tStable=%d warn=%u pct=%.1f", (unsigned)cs.idx, supplyV, tempC, tempOk ? 1 : 0, (unsigned long)calStabSec(), calInWindow() ? 1 : 0, tempStable() ? 1 : 0, calWarnMask(), cs.pct);
-}
-#endif
+
 if (cs.paused) return;
 if (!pumpSensorCalibrationReady()) { beep(600, 300); calSessStop(); return; }
 if (now - max(cs.stepT0, cs.moveT) > CAL_MAX_STEP_MS) { beep(600, 300); calSessStop(); return; }
@@ -1294,7 +1138,7 @@ bool resStart(uint8_t mask, uint8_t owner) {
 const uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
 mask &= (uint8_t)(full & 0x0F);
 if (!mask || resBusy || owner == RES_OWNER_NONE || owner > RES_OWNER_CAL) return false;
-if (alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault || injRmtFault) return false;
+if (alarmOverLatch || deadTripped || injRmtFault) return false;
 stopAll();
 if (injRmtFault) return false;
 resAbort = false;
@@ -1465,7 +1309,7 @@ if (!resStart(configuredMask, RES_OWNER_COIL)) { coilTaskFail(); return; }
 void coilHealthTick() {
 if (!coilTaskActive) return;
 if (coilCancelRequested || injRmtFault || alarmOverLatch ||
-voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) {
+false || false || deadTripped || false) {
 if (resBusy && resCurrentOwner() == RES_OWNER_COIL) { resAbort = true; return; }
 coilTaskFail();
 return;
@@ -1735,28 +1579,19 @@ drawCardChrome(calMenu, 4); drawCardTitle(NC_CALMENU);
 } else if (calMenu == 1) { drawCardIcon(ACT_FULL, f); drawCardChrome(calMenu, 4); drawCardTitle(NC_QCHK); }
 else { drawCardIcon(ACT_LEAK, f); drawCardChrome(calMenu, 4); drawCardTitle(FA_T_LEAK); }
 if ((calMenu == 0 || calMenu == 1) && !pumpSensorCalibrationReady())
-#if ENABLE_LIQUID_TEMP_SENSOR
-drawSmall(2, 52, "NEED V+T CALIBRATION");
-#else
-drawSmall(2, 52, "NEED V CALIBRATION");
-#endif
+
 }
 void drawCalRun() {
 uint8_t si = calMapped();
 const CalStepDef &st = calSteps[si];
 display.clearDisplay();
-bool grid = (cs.mode == CM_GRID);
-drawFa(grid ? UM_C_TEMP : NC_STEPN, 124, 0);
+drawFa(NC_STEPN, 124, 0);
 display.drawFastHLine(0, 15, 128, WHITE);
 int xl = 2;
-uint8_t cur = grid ? cs.gn + 1 : si + 1, tot = grid ? 3 : calNSteps;
+uint8_t cur = si + 1, tot = calNSteps;
 drawNum(xl, 0, cur); xl += numWidth(cur); drawSmall(xl + 1, 0, "/"); xl += 8; drawNum(xl, 0, tot); xl += numWidth(tot);
 if (!grid && calIsDone(si)) drawSmall(xl + 2, 0, "*");
-char ts[8], vs[16], sb[32];
-if (tempOk) snprintf(ts, sizeof(ts), "%d", (int)lroundf(tempC)); else strcpy(ts, "--");
-if (voltOk) { int v10 = (int)lroundf(supplyV * 10.0f); snprintf(vs, sizeof(vs), "%d.%d", v10 / 10, v10 % 10); } else strcpy(vs, "--");
-snprintf(sb, sizeof(sb), "%sC %sV", ts, vs);
-drawSmall(max(xl + 12, 46), 0, sb);
+
 uint16_t d10 = (uint16_t)(cs.pct * 10.0f + 0.5f);
 drawFa(UM_C_DUTY, 124, 16); drawNum1(4, 16, d10); drawSmall(4 + num1Width(d10) + 3, 16, "%");
 int ax = 4 + num1Width(d10) + 14;
@@ -1838,7 +1673,7 @@ calMsgRc = RC_SENSOR; calMsgAt = millis(); beep(600, 350); dirty = true; return;
 if (calMenu == 3) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
 else if (calMenu == 2) { beep(2200, 20); leakCalBegin(); }
 else if (calMenu == 1) { beep(2200, 20); qcBegin(); }
-else { beep(2200, 20); calSessBegin(CM_MAIN, calCur, 0, 0, 0); }
+else { beep(2200, 20); calSessBegin(calCur, 0); }
 }
 if (back) { beep(1500, 20); gotoScreen(SCR_SETTINGS, -1); }
 }
@@ -2399,7 +2234,7 @@ void resTick() {
 if (!resBusy) return;
 const uint32_t now = millis();
 if (resAbort || voltageLowLatch || ntcFaultShutdown ||
-deadTripped || alarmOverLatch || voltageSensorFault || injRmtFault) {
+deadTripped || alarmOverLatch || injRmtFault) {
 resComplete(false);
 return;
 }
@@ -2623,9 +2458,7 @@ analogSetPinAttenuation(PIN_RES, ADC_6db);
 #if ENABLE_VOLTAGE_SENSOR
 analogSetPinAttenuation(PIN_VSENS, ADC_11db);
 #endif
-#if ENABLE_LIQUID_TEMP_SENSOR
-analogSetPinAttenuation(PIN_NTC, ADC_11db);
-#endif
+
 pinMode(PIN_BUZ, OUTPUT);   digitalWrite(PIN_BUZ, LOW);
 beepInit();
 pinMode(PIN_NEXT, INPUT_PULLUP);
@@ -2667,19 +2500,13 @@ void loop() {
 const uint32_t loopStartUs = micros();
 g_loopBeatMs = millis();
 feedLoopWDT();
-static bool voltageStopHandled = false, voltageSensorStopHandled = false;
+
 static bool ntcStopHandled = false, deadStopHandled = false, injFaultHandled = false;
 pumpTick();
 beepTick();
 injRmtUpdate();
 if (injRmtFault && !injFaultHandled) { injFaultHandled = true; emergencyStop(); }
 if (!injRmtFault) injFaultHandled = false;
-if (voltageLowLatch && !voltageStopHandled) { voltageStopHandled = true; emergencyStop(); }
-if (!voltageLowLatch) voltageStopHandled = false;
-if (voltageSensorFault && !voltageSensorStopHandled) { voltageSensorStopHandled = true; emergencyStop(); }
-if (!voltageSensorFault) voltageSensorStopHandled = false;
-if (ntcFaultShutdown && !ntcStopHandled) { ntcStopHandled = true; emergencyStop(); }
-if (!ntcFaultShutdown) ntcStopHandled = false;
 if (deadTripped && !deadStopHandled) { deadStopHandled = true; emergencyStop(); }
 if (!deadTripped) deadStopHandled = false;
 if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();
