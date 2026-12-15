@@ -38,24 +38,21 @@ bool launchTest() {
  screen = SCR_RUN; flipDir = 0; dirty = true;
  return true;
 }
-bool beginTest(bool remote = false) {
- bleCycleRemoteOwned = remote;
- 
+bool beginTest() {
  if (curTest == TST_LEAK) {
   uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
   if ((curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) ||
        !resMeasured || !(injEnMask & expected)) {
-   beep(600, 400); resFromWash = false; bleCycleRemoteOwned = false; gotoScreen(SCR_MAIN, -1); return false;
+   beep(600, 400); resFromWash = false; gotoScreen(SCR_MAIN, -1); return false;
   }
   resFromWash = false;
   bool accepted = launchTest();
-  if (!accepted) bleCycleRemoteOwned = false;
-  return accepted;
+  if (!accepted) return accepted;
  }
  
  resFromWash = false;
  if (!resStart((uint8_t)((1U << cfg.cyl) - 1U), RES_OWNER_TEST)) {
-  bleCycleRemoteOwned = false; gotoScreen(SCR_MAIN, -1); return false;
+  gotoScreen(SCR_MAIN, -1); return false;
  }
  return true;
 }
@@ -94,7 +91,6 @@ void finishTest(bool ok, uint32_t elMs) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
  }
  testNeedsDrain = false;
- bleCycleRemoteOwned = false;
  doneOk = ok;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
@@ -114,10 +110,6 @@ void drawMain() {
  for (uint8_t i = 0; i < ACT_COUNT; i++) {
   int x = x0 + i * 8;
   if (i == mainIdx) display.fillRect(x - 2, 1, 5, 3, WHITE); else display.drawPixel(x, 2, WHITE);
- }
- if (bleConnected) {
-  display.setTextSize(1); display.setTextColor(WHITE);
-  display.setCursor(0, 0); display.print("B");
  }
  int nudge = (animF % 8 < 4) ? 0 : 1;
  display.fillTriangle(3 + nudge, 26, 8 + nudge, 22, 8 + nudge, 30, WHITE);
@@ -449,7 +441,7 @@ static void calTryRecord() {
  if (rc != RC_OK) { calMsgRc = rc; calMsgAt = now; beep(rc == RC_SETTLE ? 1000 : 600, 120); dirty = true; }
 }
 void calRunLoop(int d, bool okBtn, bool back) {
- if (calCheckpointPending) { if (back || bleStopPending) calSessStop(); dirty = true; return; }
+ if (calCheckpointPending) { if (back || serialStopPending) calSessStop(); dirty = true; return; }
  static uint32_t cu = 0, cd = 0, bothT = 0, backT = 0, okT = 0;
  static bool okLong = false;
  static bool repDone = false;
@@ -575,15 +567,8 @@ void alarmBeepTick() {
 }
 
 
-bool passkeyActive() { return blePassKey && millis() - blePassAt < 90000UL; }
-void drawPasskey() {
- display.clearDisplay();
- drawFa(NC_PASSKEY, 124, 0);
- display.drawFastHLine(0, 15, 128, WHITE);
- uint32_t k = blePassKey;
- for (int i = 5; i >= 0; i--) { drawNumBig(22 + i * 14, 24, (uint8_t)(k % 10)); k /= 10; }
-}
-// ===================== Ultra Max + Bluetooth =====================
+// ===================== Ultra Max =====================
+
 enum UmPhase : uint8_t {
  UP_OFF = 0, UP_R1, UP_DELAY, UP_LEAK, UP_FLOW1, UP_NORMAL, UP_WASH_A, UP_R2, UP_WASH_B,
  UP_VALVE, UP_FLOW2, UP_ASK, UP_RW_A, UP_RW_B, UP_R3, UP_VALVE3, UP_FLOW3, UP_END, UP_COUNT
@@ -660,12 +645,12 @@ void umaxEnd(bool ok) {
  injOn = false;
  stopAll();
  umPumpOn = false;
- if (!needDrain) { umNeedsDrain = false; bleCycleRemoteOwned = false; }
+ if (!needDrain) { umNeedsDrain = false; }
  umPhase = UP_OFF;
  if (needDrain && washDrainStart(PREP_OWNER_UMAX, ok)) {
   screen = SCR_UMAX; flipDir = 0; dirty = true; return;
  }
- bleSendf("UM_END,%u", ok ? 1 : 0);
+ serialSendf("UM_END,%u", ok ? 1 : 0);
  doneOk = ok;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
@@ -690,7 +675,7 @@ void drawWashMotion(bool drain) {
 void drawTestPrep() { drawWashMotion(false); }
 bool testPrepTick(bool back) {
  if (!testPrepActive) return false;
- if (back || bleStopPending || !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
+ if (back || serialStopPending || !injRmtCoreReady || injRmtFault || !pumpPwmReady ||
      hardFault()) {
   uint8_t owner = testPrepOwner;
   if (owner == PREP_OWNER_UMAX) umaxEnd(false);
@@ -749,11 +734,11 @@ void umGoto(uint8_t ph) {
   case UP_R1: case UP_R2: case UP_R3: umPump(false); umDur = 0; break;
   default: umPump(false); umDur = 0; break;
  }
- bleSendf("UM,%u,%lu,%u", ph, (unsigned long)umDur, (ph >= UP_RW_A) ? umDirty : umMask);
+ serialSendf("UM,%u,%lu,%u", ph, (unsigned long)umDur, (ph >= UP_RW_A) ? umDirty : umMask);
 }
 void umEndTimed() {
  if (umPhase == UP_FLOW1 || umPhase == UP_FLOW2 || umPhase == UP_FLOW3)   
-  bleSendf("PUMPINFO,%u,%u,%d,%u,%d", umPhase, (unsigned)(pumpCur * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (int)pumpOfs);
+  serialSendf("PUMPINFO,%u,%u,%d,%u,%d", umPhase, (unsigned)(pumpCur * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (int)pumpOfs);
  injOn = false; injStop();
  switch (umPhase) {
   case UP_DELAY:  umGoto(UP_LEAK); break;
@@ -784,22 +769,12 @@ void umTimedTick() {
  g_rpm = rpm; g_pulseUs = pulse;
  if (!injOn) { injOn = true; injStart(); }
 }
-bool umaxBegin(bool remote = false) {
- bleCycleRemoteOwned = remote;
- if (startBlocked() || resBusy) { bleCycleRemoteOwned = false; return false; }
+bool umaxBegin() {
+ if (startBlocked() || resBusy) { return false; }
  washStopBeepActive = false;
  umNeedsDrain = false;
  umResPending = false;
- if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); bleCycleRemoteOwned = false; return false; }
- if (ENABLE_BLE && !bleConnected) {
-  display.clearDisplay();
-  drawFaCenter(UM_M_CONN, 24);
-  displayFlushMeasured();
-  beep(600, 200);
-  dirty = true;
-  bleCycleRemoteOwned = false;
-  return false;
- }
+ if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); return false; }
  beep(1800, 80);
  pumpFallbackPct = PUMP_DEF_WORK; 
  injEnMask = 0; resMeasured = false; 
@@ -808,7 +783,7 @@ bool umaxBegin(bool remote = false) {
  pumpOfs = 0; pumpOfsLock = false;
  curTest = TST_UMAX;
  screen = SCR_UMAX; flipDir = 1; dirty = true;
- bleSendf("UM_START,%u,%u,%lu,%lu", cfg.cyl, UM_FLOW_RPM, (unsigned long)UM_FLOW_PULSE_US, (unsigned long)(UM_FLOW_MS / 1000));
+ serialSendf("UM_START,%u,%u,%lu,%lu", cfg.cyl, UM_FLOW_RPM, (unsigned long)UM_FLOW_PULSE_US, (unsigned long)(UM_FLOW_MS / 1000));
  umGoto(UP_R1);
  return (screen == SCR_UMAX && umPhase == UP_R1);
 }
@@ -880,7 +855,7 @@ static void resComplete(bool ok) {
 
  resMeasured = true;
  resShownAt = millis();
- bleSendf("RESEN,%u", injEnMask);
+ serialSendf("RESEN,%u", injEnMask);
  if (resAllOk) beep(2000, 80); else beep(600, 300);
  switch (owner) {
   case RES_OWNER_MENU:
@@ -915,7 +890,6 @@ void drawUmax() {
  if (nm) drawFa(*nm, 124, 0);
  display.drawFastHLine(0, 15, 128, WHITE);
  display.setTextSize(1); display.setTextColor(WHITE);
- if (bleConnected) { display.setCursor(0, 4); display.print("BT"); }
  if (umIsTimed(umPhase)) {
   uint32_t el = millis() - umStart; if (el > umDur) el = umDur;
   if (umDur) display.fillRect(0, 14, (int)(128UL * el / umDur), 2, WHITE);
@@ -1084,7 +1058,7 @@ void drawCal() {
 void resTick() {
  if (!resBusy) return;
  const uint32_t now = millis();
- if (resAbort || bleStopPending || voltageLowLatch || ntcFaultShutdown ||
+ if (resAbort || serialStopPending || voltageLowLatch || ntcFaultShutdown ||
      deadTripped || alarmOverLatch || voltageSensorFault || injRmtFault) {
   resComplete(false);
   return;
@@ -1172,7 +1146,7 @@ void renderCurrent() {
  if (screen != SCR_RUN) drawAlarmOverlay();
 }
 
- // Storage-changing BLE operations are only safe when every actuator/state-machine is idle.
+ // Storage-changing Bluetooth operations are only safe when every actuator/state-machine is idle.
 bool storageMutationAllowed() {
  return calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
         !testPrepActive && !washDrainActive && !umPumpOn &&
@@ -1186,301 +1160,63 @@ bool factoryResetAllowed() {
 }
 
 
-// ============================== BLE ==============================
+// ============================== Bluetooth ==============================
 #include <errno.h>
 #include <stdlib.h>
 #include <ctype.h>
 extern bool displayReady;
 
 
-static volatile bool bleNeedAdv = false;
-static volatile uint32_t bleDiscAt = 0;
 struct LineQ { char s[96]; uint8_t src; };
-static LineQ bleQ[16];
-static volatile uint8_t bleQH = 0, bleQT = 0;
-static portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
+static LineQ serialQ[16];
+static volatile uint8_t serialQH = 0, serialQT = 0;
+static portMUX_TYPE serialMux = portMUX_INITIALIZER_UNLOCKED;
 struct LineBuf { char s[96]; uint8_t len; bool over; };
 static LineBuf lbuf[3];                      
-static volatile uint8_t bleErrLong = 0, bleErrFull = 0;   
+static volatile uint8_t serialErrLong = 0, serialErrFull = 0;   
 static uint8_t cmdSrc = AUTH_SER;            
-static volatile bool bleAuthedOnce = false;
-static bool bleAuthResetPending = false;   // protected by bleAuthMux; consumed in the main loop
-static portMUX_TYPE bleAuthMux = portMUX_INITIALIZER_UNLOCKED;
-static bool bleProcessing = false;
 
-static void bleRequestAuthReset() {
- portENTER_CRITICAL(&bleAuthMux);
- bleAuthResetPending = true;
- portEXIT_CRITICAL(&bleAuthMux);
-}
-static bool bleTakeAuthReset() {
- bool pending;
- portENTER_CRITICAL(&bleAuthMux);
- pending = bleAuthResetPending;
- bleAuthResetPending = false;
- portEXIT_CRITICAL(&bleAuthMux);
- return pending;
-}
 
-static uint32_t bleConnAt = 0;
-
-// Remove stale commands from a disconnected BLE client. Keep STOP so a stop
+// Remove stale commands from a disconnected Bluetooth client. Keep STOP so a stop
 // received immediately before link loss is never discarded.
-static void bleDropQueuedSourceExceptStop(uint8_t source) {
- portENTER_CRITICAL(&bleMux);
- uint8_t readAt = bleQT, writeAt = bleQT;
- while (readAt != bleQH) {
-  LineQ &entry = bleQ[readAt];
-  uint8_t nextAt = (uint8_t)((readAt + 1U) % 16U);
-  if (entry.src != source || !strcmp(entry.s, "STOP")) {
-   if (writeAt != readAt) {
-    strcpy(bleQ[writeAt].s, entry.s);
-    bleQ[writeAt].src = entry.src;
-   }
-   writeAt = (uint8_t)((writeAt + 1U) % 16U);
-  }
-  readAt = nextAt;
- }
- bleQH = writeAt;
- portEXIT_CRITICAL(&bleMux);
-}
-static void bleFeedSrc(uint8_t src, char c) {
+static void serialFeedSrc(uint8_t src, char c) {
  LineBuf &b = lbuf[src];
  if (c == '\n' || c == '\r') {
-  if (b.over) { b.over = false; b.len = 0; if (bleErrLong < 255) bleErrLong = (uint8_t)(bleErrLong + 1U); return; }   
+  if (b.over) { b.over = false; b.len = 0; if (serialErrLong < 255) serialErrLong = (uint8_t)(serialErrLong + 1U); return; }   
   if (!b.len) return;
   b.s[b.len] = 0;
   bool isStop = !strcmp(b.s, "STOP");
-  if (isStop) bleStopPending = true; 
-  portENTER_CRITICAL(&bleMux);
+  if (isStop) serialStopPending = true; 
+  portENTER_CRITICAL(&serialMux);
   if (isStop) {
    
-   bleQT = bleQH;
-   strcpy(bleQ[bleQH].s, b.s);
-   bleQ[bleQH].src = src;
-   bleQH = (uint8_t)((bleQH + 1U) % 16U);
+   serialQT = serialQH;
+   strcpy(serialQ[serialQH].s, b.s);
+   serialQ[serialQH].src = src;
+   serialQH = (uint8_t)((serialQH + 1U) % 16U);
   } else {
-   uint8_t nx = (uint8_t)((bleQH + 1U) % 16U);
-   if (nx != bleQT) { strcpy(bleQ[bleQH].s, b.s); bleQ[bleQH].src = src; bleQH = nx; }
-   else if (bleErrFull < 255) bleErrFull = (uint8_t)(bleErrFull + 1U);
+   uint8_t nx = (uint8_t)((serialQH + 1U) % 16U);
+   if (nx != serialQT) { strcpy(serialQ[serialQH].s, b.s); serialQ[serialQH].src = src; serialQH = nx; }
+   else if (serialErrFull < 255) serialErrFull = (uint8_t)(serialErrFull + 1U);
   }
-  portEXIT_CRITICAL(&bleMux);
+  portEXIT_CRITICAL(&serialMux);
   b.len = 0;
  } else if (b.len < sizeof(b.s) - 1) b.s[b.len++] = c;
  else b.over = true;
 }
-#if ENABLE_BLE
-#define BLE_SECURE 1   
-#define NUS_SVC "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
-#define NUS_RX  "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
-#define NUS_TX  "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
-static BLECharacteristic *bleTx = nullptr;
-static BLEServer *bleServer = nullptr;
-static char txq[8192];
-// Must be declared before BleSrvCb: the callbacks below use it (declaration order).
-static std::atomic_bool txConnectionResetPending{false};
-static volatile uint16_t txDropped = 0;
-static volatile uint16_t txH = 0, txT = 0;
-class BleSrvCb : public BLEServerCallbacks {
- void onConnect(BLEServer *) override {
-  bleConnected = true; bleConnAt = millis(); bleAuthedOnce = false;
-  txConnectionResetPending.store(true, std::memory_order_release);
-  bleDisconnectGraceActive = false; bleDisconnectAt = 0; bleLostEvent = false;
-  phoneLostFlag = false; bleRequestAuthReset(); stOn = false;
- }
- void onDisconnect(BLEServer *) override {
-  bleConnected = false; bleNeedAdv = true; bleDiscAt = millis();
-  txConnectionResetPending.store(true, std::memory_order_release);
-  bleDisconnectAt = millis(); bleDisconnectGraceActive = true; bleLostEvent = true;
-  bleRequestAuthReset(); bleAuthedOnce = false; stOn = false;
-  // Do not let buffered AUTH/START/configuration commands from the old peer
-  // execute after a new phone connects. An already-received STOP is retained.
-  bleDropQueuedSourceExceptStop(AUTH_BLE);
-  lbuf[AUTH_BLE].len = 0; lbuf[AUTH_BLE].over = false; blePassKey = 0;
-  blePressOK = false; blePressBack = false;
- }
-};
-class BleRxCb : public BLECharacteristicCallbacks {
- void onWrite(BLECharacteristic *c) override {
-  
-  uint8_t *data = c->getData();
-  size_t len = c->getLength();
-  if (!data || !len) return;
-  for (size_t i = 0; i < len; i++) bleFeedSrc(AUTH_BLE, (char)data[i]);
- }
-};
-#if BLE_SECURE
-class BleSecCb : public BLESecurityCallbacks {
- uint32_t onPassKeyRequest() override { return 0; }
- void onPassKeyNotify(uint32_t pk) override { blePassKey = pk; blePassAt = millis(); dirty = true; }
- bool onConfirmPIN(uint32_t) override { return true; }
- bool onSecurityRequest() override { return true; }
- void onAuthenticationComplete(esp_ble_auth_cmpl_t) override { blePassKey = 0; dirty = true; }
-};
-static BleSecCb bleSecCallbacks;
-static BLESecurity bleSecurity;
-#endif
-static BleSrvCb bleServerCallbacks;
-static BleRxCb bleRxCallbacks;
-
-static std::atomic_bool txStatusSeen{false};
-static std::atomic<uint8_t> txStatusCode{0xFF};
-static uint8_t txRetryCount = 0;
-static std::atomic_bool txPending{false};
-// A notification timeout makes callback-to-chunk correlation ambiguous. Stop
-// transmitting on this connection until it is reset by a disconnect/reconnect.
-static volatile bool txFaulted = false;
-static uint16_t txPendingNext = 0;
-static uint32_t txPendingAt = 0;
-static const uint32_t TX_NOTIFY_TIMEOUT_MS = 500UL;
-class BleTxStatusCb : public BLECharacteristicCallbacks {
- void onStatus(BLECharacteristic *, Status status, uint32_t) override {
-  if (!txPending.load(std::memory_order_acquire)) return; // discard late callback from a previous/disconnected transfer
-  txStatusCode.store((uint8_t)status, std::memory_order_relaxed);
-  txStatusSeen.store(true, std::memory_order_release);
- }
-};
-static BleTxStatusCb bleTxStatusCallbacks;
-static BLE2902 bleCccdDescriptor;
-void bleInit() {
- BLEDevice::init("INJ-WASH");
- BLEDevice::setMTU(185); // Request a larger MTU; TX remains compatible with the BLE minimum MTU.
-#if BLE_SECURE
- BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT_MITM);
- BLEDevice::setSecurityCallbacks(&bleSecCallbacks);
-#endif
- bleServer = BLEDevice::createServer();
- bleServer->setCallbacks(&bleServerCallbacks);
- BLEService *svc = bleServer->createService(NUS_SVC);
- bleTx = svc->createCharacteristic(NUS_TX, BLECharacteristic::PROPERTY_NOTIFY);
- bleTx->setCallbacks(&bleTxStatusCallbacks);
- bleTx->addDescriptor(&bleCccdDescriptor);
- BLECharacteristic *rx = svc->createCharacteristic(NUS_RX, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
- rx->setCallbacks(&bleRxCallbacks);
-#if BLE_SECURE
- rx->setAccessPermissions(ESP_GATT_PERM_WRITE_ENCRYPTED);
- BLESecurity *sec = &bleSecurity;
- sec->setAuthenticationMode(ESP_LE_AUTH_REQ_SC_MITM_BOND);
- sec->setCapability(ESP_IO_CAP_OUT);              
- sec->setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
-  sec->setRespEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
-#endif
- svc->start();
- BLEAdvertising *adv = BLEDevice::getAdvertising();
- adv->addServiceUUID(NUS_SVC);
- adv->setScanResponse(true);
- BLEDevice::startAdvertising();
-}
-static uint16_t txFree() { return (uint16_t)((txT - txH - 1 + sizeof(txq)) % sizeof(txq)); }
-
-static void bleTxService() {
- static uint32_t last = 0;
- // Process connection changes in the main loop; do not mutate the TX ring from
- // the BLE callback task while it may be copying a notification payload.
- if (txConnectionResetPending.exchange(false, std::memory_order_acq_rel)) {
-  txT = txH; txRetryCount = 0; txStatusSeen.store(false, std::memory_order_relaxed); txPending.store(false, std::memory_order_release);
-  txFaulted = false;
- }
- if (!bleConnected || !bleTx) {
-  txT = txH; txRetryCount = 0; txStatusSeen.store(false, std::memory_order_relaxed); txPending.store(false, std::memory_order_release);
-  txFaulted = false;
-  return;
- }
- // Once a notification times out, a late status callback has no sequence ID
- // and cannot safely be matched to a later chunk. Wait for a fresh BLE session.
- if (txFaulted) return;
-
- const uint32_t now = millis();
- if (txPending.load(std::memory_order_acquire)) {
-  bool completed = txStatusSeen.load(std::memory_order_acquire);
-  bool timedOut = !completed && (uint32_t)(now - txPendingAt) >= TX_NOTIFY_TIMEOUT_MS;
-  if (!completed && !timedOut) return;
-
-  bool success = completed &&
-    txStatusCode.load(std::memory_order_relaxed) == (uint8_t)BLECharacteristicCallbacks::SUCCESS_NOTIFY;
-  txPending.store(false, std::memory_order_release);
-  txStatusSeen.store(false, std::memory_order_relaxed);
-
-  if (timedOut) {
-   // Do not retry: the old callback may arrive after the next notify() and be
-   // mistaken for its completion. Discard queued TX data and fail closed until
-   // the BLE connection is re-established.
-   txFaulted = true;
-   txT = txH;
-   txRetryCount = 0;
-   if (txDropped < 65535U) txDropped = (uint16_t)(txDropped + 1U);
-   return;
-  }
-  if (success) {
-   txT = txPendingNext;
-   txRetryCount = 0;
-  } else if (txRetryCount < 2) {
-   txRetryCount++;
-   last = now;
-   return;
-  } else {
-   txT = txPendingNext;
-   txRetryCount = 0;
-   if (txDropped < 65535U) txDropped = (uint16_t)(txDropped + 1U);
-  }
- }
-
- if (txT == txH) return;
- uint32_t interval = txRetryCount ? 100UL : 3UL;
- if ((uint32_t)(now - last) < interval) return;
- last = now;
-
- // ATT MTU 23 is the mandatory BLE minimum, leaving 20 bytes for a notification.
- // Use this conservative size unless peer MTU negotiation is explicitly tracked.
- uint8_t buf[20];
- size_t m = 0;
- uint16_t next = txT;
- while (m < sizeof(buf) && next != txH) {
-  buf[m++] = (uint8_t)txq[next];
-  next = (uint16_t)((next + 1U) % sizeof(txq));
- }
- if (!m) return;
-
- // Mark the in-flight chunk before notify(): onStatus may run asynchronously.
- txPendingNext = next;
- txPendingAt = now;
- txStatusCode.store(0xFF, std::memory_order_relaxed);
- txStatusSeen.store(false, std::memory_order_relaxed);
- txPending.store(true, std::memory_order_release);
- bleTx->setValue(buf, m);
- bleTx->notify();
-}
-void bleSend(const char *s) {
- if (!bleConnected || !bleTx || !s || !*s || txFaulted) return;
- size_t n = strlen(s);
- bool telemetry = (s[0] == 'T' && s[1] == ',') || !strncmp(s, "ST,", 3) || !strncmp(s, "CS,", 3) || !strncmp(s, "LK,", 3) || !strncmp(s, "QC,", 3);
- 
- size_t reserve = telemetry ? 512U : 0U;
- 
- if (n >= sizeof(txq) || txFree() < n + reserve) {
-  if (txDropped < 65535U) txDropped = (uint16_t)(txDropped + 1U);
-  return;
- }
- for (size_t i = 0; i < n; i++) { txq[txH] = s[i]; txH = (uint16_t)((txH + 1U) % sizeof(txq)); }
-}
-#else
-void bleInit() {}
-static void bleTxService() {}
-void bleSend(const char *s) { Serial.print(s); }   
-#endif
-bool linkUp() { return bleConnected || serialLink; }
-void bleSendf(const char *fmt, ...) {
+void serialSend(const char *s) { if (s && *s) Serial.print(s); }
+bool linkUp() { return serialLink; }
+void serialSendf(const char *fmt, ...) {
  if (!linkUp()) return;
  char b[160];
  va_list ap; va_start(ap, fmt);
  vsnprintf(b, sizeof(b) - 2, fmt, ap);
  va_end(ap);
  strcat(b, "\n");
- bleSend(b);
- if (ENABLE_BLE && serialLink) Serial.print(b);
+ serialSend(b);
 }
 void sendRes(uint8_t phase, uint8_t mask) {
- bleSendf("RES,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", phase, mask,
+ serialSendf("RES,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", phase, mask,
   resTenths[0], resTenths[1], resTenths[2], resTenths[3],
   resStatus[0], resStatus[1], resStatus[2], resStatus[3]);
 }
