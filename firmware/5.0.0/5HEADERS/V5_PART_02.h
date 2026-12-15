@@ -1,3 +1,226 @@
+const uint32_t CAL_SETTLE_MS   = 30000; 
+const uint32_t CAL_MAX_STEP_MS = 300000;
+const float    CAL_V_WIN = 0.3f, CAL_T_WIN = 3.0f;   
+const float    CAL_V_WARN = 0.3f;                    
+const float    CAL_TSLOPE_MAX = 0.2f;                
+const float    PCT_FINE = 0.5f, PCT_COARSE = 5.0f;   
+const uint32_t QC_MAX_MS = 60000;                    
+// Leak test: 10 s pump pressurization, then 60 s pump-OFF pressure hold.
+const uint32_t LEAK_PUMP_ON_MS = 10000;              
+const uint32_t LEAK_PUMP_OFF_MS = 60000;             
+const uint32_t LEAK_TOTAL_MS = LEAK_PUMP_ON_MS + LEAK_PUMP_OFF_MS;
+const uint32_t LEAK_HOLD_MS = LEAK_PUMP_OFF_MS;       
+const uint16_t LEAK_TARGET_X100 = 500;               
+const uint32_t TEST_PREP_PUMP_MS = 1000;             
+const uint32_t TEST_PREP_OPEN_MS = 2000;             
+
+const uint32_t PUMP_PWM_HZ   = 20000;
+const uint8_t  PUMP_PWM_BITS = 10;
+const uint8_t  PUMP_CH       = 0;
+const uint8_t  BUZ_CH        = 8; // Separate LEDC speed group from pump channel 0.
+const float    PUMP_RAMP_UP  = 100.0f;    
+const float    PUMP_RAMP_DN  = 300.0f;
+const uint32_t PUMP_PRIME_MS = 800;
+const float    PUMP_DEF_WORK = 50.0f;     
+const float    PUMP_DEF_LEAK = 85.0f;
+const int8_t   PUMP_OFS_MAX  = 30;
+const int8_t   PUMP_OFS_STEP = 3;         
+const uint32_t PUMP_FALLBACK_WARN_MS = 3000; 
+const float PUMP_FALLBACK_STEP = 3.0f;       
+const float VSENS_K = (100.0f + 10.0f) / 10.0f; // 100k/10k divider
+const float V_MIN_VALID = 5.0f, V_MAX_VALID = 20.0f;
+enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3, PM_LEAK5 = 4, PM_LEAKCAL = 5 };
+enum AlarmBit : uint8_t { AL_OVER = 1, AL_SENSOR = 2, AL_DEAD = 4, AL_OOR = 8, AL_NOCAL = 16, AL_PHONE = 32, AL_LOWV = 64 };
+
+struct CalPt      { float q; float pct; uint8_t v10; uint8_t step; uint8_t w; uint8_t n; };   
+struct CalStepDef { uint16_t rpm; uint16_t pulse; uint8_t mask; uint8_t pad; };
+struct GridData   { float vAx[3]; float tAx[3]; float f[3][3]; uint16_t filled; uint16_t pad; };
+struct CalSet {
+  float    qs;          
+  uint16_t dead[5];     
+  float    vref;        
+  float    tref;        
+  float    vk;          
+  float    tmax;        
+  float    pctMax;      
+  float    pctMinStart; 
+  uint16_t deadheadSec; 
+  uint16_t pTarget;     
+  uint16_t qcTol;       
+  uint16_t leakLimit;   
+  uint8_t  smooth;      
+  uint8_t  qcStep;      
+  uint8_t  pad[2];
+};
+// Persisted layouts: a size change here silently invalidates stored calibration.
+static_assert(sizeof(CalPt) == 12, "CalPt layout changed: bump CAL_MAGIC and add a migration");
+static_assert(sizeof(CalStepDef) == 6, "CalStepDef layout changed: bump CAL_MAGIC and add a migration");
+static_assert(sizeof(GridData) == 64, "GridData layout changed: bump CAL_MAGIC and add a migration");
+static_assert(sizeof(CalSet) == 52, "CalSet layout changed: bump CAL_MAGIC and add a migration");
+const uint8_t PIN_SDA = 21, PIN_SCL = 22;
+const uint8_t PIN_NEXT = 18, PIN_PREV = 19; 
+const uint8_t PIN_BACK = 33, PIN_OK = 4; 
+const uint8_t INJ_PINS[4] = {25, 26, 27, 14};
+const uint8_t PIN_PUMP = 32, PIN_BUZ = 13, PIN_RAIL = 23, PIN_RES = 34;
+
+const uint8_t PIN_P_UP = 16, PIN_P_DN = 17;   
+const uint8_t PIN_VSENS = 36;   
+const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
+const uint32_t RES_DWELL_MS = 100; 
+const uint32_t RES_SAMPLE_INTERVAL_MS = 5;
+const uint32_t RES_CHANNEL_TIMEOUT_MS = 1000;
+const uint32_t RES_SESSION_TIMEOUT_MS = 1000;
+const uint32_t LEAK_PHASE_MS   = 10000;
+const uint32_t CLEAN_STEP_MS   = 20000;
+const uint8_t  CLEAN_STEPS     = 12;
+const uint32_t CLEAN_TOTAL_MS  = LEAK_PHASE_MS + CLEAN_STEP_MS * CLEAN_STEPS;
+const uint32_t CLEAN_MAX_PULSE_US = 6000;
+const Step CLEAN_TABLE[CLEAN_STEPS] = {
+ {800, 2500}, {1500, 3000}, {2500, 3800}, {3500, 4600},
+ {4500, 5400}, {3000, 4200}, {2000, 3400}, {1200, 2800},
+ {4000, 5000}, {2800, 4000}, {1800, 3200}, {1000, 2600}
+};
+const uint16_t ULTRA_RPM      = 200;
+const uint32_t ULTRA_PULSE_US = 20000;
+
+
+// NVS calibration checkpoint window; enabled only with all actuator outputs OFF.
+bool calCheckpointWindow = false;
+const bool WASH_AUTOSTART_IF_OK = true;
+// ---- Ultra Max
+const uint16_t UM_FLOW_RPM       = 4000;
+const uint32_t UM_FLOW_PULSE_US  = 5000;
+const uint32_t UM_FLOW_MS        = 15000;
+const uint32_t UM_LEAK_MS        = 10000;
+const Step UM_FLOW_PROFILE[5] = {{2000, 3000}, {3000, 5000}, {4000, 7000}, {5000, 9000}, {6000, 10000}};
+const uint32_t UM_NORMAL_MS      = 120000;   
+const uint32_t UM_WASH_A_MS      = 120000;   
+const uint32_t UM_WASH_B_MS      = 120000;   
+// ---- Firmware identity
+const char *FW_VER = "5.0-dev";
+volatile bool calZeroStepDeadhead = false;
+enum { RS_OK = 0, RS_BAD = 1, RS_OPEN = 2, RS_SHORT = 3 };
+enum ResOwner : uint8_t {
+ RES_OWNER_NONE = 0, RES_OWNER_MENU, RES_OWNER_TEST, RES_OWNER_COIL, RES_OWNER_UMAX, RES_OWNER_CAL
+};
+
+
+// Fixed approved injector resistance window: 9.0 to 17.0 ohm.
+// These limits are deliberately not user-adjustable; out-of-range injectors
+// must never become pulse-eligible through a remote setting or stale NVS value.
+const uint16_t resOkMinT = 90, resOkMaxT = 170;
+inline bool resInRange(uint16_t tenths) { return tenths >= resOkMinT && tenths <= resOkMaxT; }
+uint8_t classify(uint16_t tenths) {
+ if (tenths > 1000) return RS_OPEN;
+ if (tenths < 10)   return RS_SHORT;
+ if (resInRange(tenths)) return RS_OK;
+ return RS_BAD;
+}
+
+
+
+const float RES_PULLUP_OHMS = 100.0f;
+// Nominal 3V3 rail used as the divider reference. If the real rail differs, adjust here.
+const float RES_SUPPLY_MV = 3300.0f;
+// The resistance channel uses ADC_6db (about 0 - 1.75 V) for better accuracy around the
+// ~350 mV that a 12 ohm coil produces. Readings at or above this level are an open circuit.
+const uint32_t RES_ADC_SAT_MV = 1500;
+uint16_t adcToTenths(uint32_t mv) {
+ if (mv >= RES_ADC_SAT_MV) return 65535;
+ if (mv >= (uint32_t)RES_SUPPLY_MV) return 65535; 
+ float denominator = RES_SUPPLY_MV - (float)mv;
+ if (denominator <= 0.0f) return 65535;
+ float resistance = RES_PULLUP_OHMS * (float)mv / denominator;
+ if (resistance >= 6553.5f) return 65535; 
+ return (uint16_t)(resistance * 10.0f + 0.5f);
+}
+
+uint32_t readResMv() {
+ uint32_t s[9];
+ for (int i = 0; i < 9; i++) s[i] = analogReadMilliVolts(PIN_RES);
+ for (int i = 1; i < 9; i++) { uint32_t v = s[i]; int j = i - 1; while (j >= 0 && s[j] > v) { s[j + 1] = s[j]; j--; } s[j + 1] = v; }
+ return (s[2] + s[3] + s[4] + s[5] + s[6]) / 5;
+}
+uint16_t usToTenthsMs(uint32_t us) { return (us + 50) / 100; }
+Adafruit_SSD1306 display(128, 64, &Wire, -1, 400000UL, 400000UL);
+void displayFlushMeasured();
+struct Cfg {
+ uint8_t  cyl     = 4;
+ uint16_t timeSec = 60;
+} cfg;
+struct Man {
+ uint16_t rpm     = 1500;
+ uint16_t pulse   = 3000;
+ uint16_t timeSec = 60;
+} man;
+struct Single {
+ uint8_t  inj   = 1;                  
+ uint8_t  mask  = 1;                  
+ uint16_t rpm   = 1500;
+ uint16_t pulse = 3000;
+ uint16_t sec   = 60;
+} sg;
+uint16_t ultraSec = 120;
+
+enum Screen : uint8_t { SCR_MAIN, SCR_SETTINGS, SCR_PARAM, SCR_CONFIRM, SCR_RES, SCR_RUN, SCR_PAUSE, SCR_DONE, SCR_UMAX, SCR_CAL, SCR_FACTORY, SCR_QC, SCR_LEAKT, SCR_COIL };
+uint8_t  screen = SCR_MAIN;
+uint8_t  mainIdx = 0, setIdx = 0;
+uint8_t  curTest = 0;
+uint32_t testStart = 0, testTotal = 0, pausedAt = 0, lastEl = 0;
+bool testNeedsDrain = false;
+uint32_t pauseBeepAt = 0;
+uint8_t sgSelectIdx = 0;
+uint8_t  runStepNo = 0, runStepTot = 0;
+bool     doneOk = true;
+volatile bool dirty = true;
+volatile bool injOn = false;
+int8_t   flipDir = 0;
+uint32_t lastSig = 0xFFFFFFFF;
+uint8_t  calStage = 0, calMenu = 0;            
+bool     umPumpOn = false;
+bool umNeedsDrain = false;
+bool washStopBeepActive = false;
+uint32_t facHold = 0;                          
+bool     facArmed = false;
+uint32_t telRemain = 0;
+uint32_t calDoneAt = 0;
+uint8_t  injEnMask = 0x00;                     
+bool     resMeasured = false;                  
+bool     resBusy = false;                      
+volatile bool resAbort = false;
+bool     overHandled = false;
+uint32_t cfgPendingAt = 0;                        
+bool cfgPending = false;
+
+// Call after cfg.cyl changes: previous resistance results and the single-injector
+// selection no longer match the new cylinder count.
+void cylChanged() {
+ injEnMask = 0; resMeasured = false;
+ const uint8_t full = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (sg.inj > cfg.cyl) sg.inj = cfg.cyl;
+ if (sg.inj < 1) sg.inj = 1;
+ sg.mask &= full;
+ if (!sg.mask) sg.mask = (uint8_t)(1U << (sg.inj - 1));
+ if (sgSelectIdx >= cfg.cyl) sgSelectIdx = 0;
+}
+void beep(uint16_t freq, uint16_t ms);
+void gotoScreen(uint8_t s, int8_t dir);
+void stopAll();
+void injStart();
+void injStop();
+void pumpHardOff();
+void pumpPrime();
+bool saveCfg();
+void pumpSaveLast();
+bool storageCanWriteNow();
+void emergencyStop();
+bool resStart(uint8_t mask, uint8_t owner);
+void resTick();
+bool resCancel(uint8_t owner);
+bool calSessPending();
+bool calSessResistanceComplete(bool ok);
+// ============================== STORAGE ==============================
+
 Preferences prefs;
 bool  pumpCtl = true;                          
 float pumpLastDuty = 70.0f, pumpLastSaved = 70.0f;   
@@ -891,291 +1114,3 @@ void tempInit() {
 void tempTick() { tempRawC = cset.tref; tempC = tempRawC + sensorCal.tempOffsetC; tempOk = false; ntcFaultShutdown = false; }
 bool tempStable() { return true; }   // no temperature sensor: nothing to wait for
 #endif
-
-#if ENABLE_VOLTAGE_SENSOR
-float vBuf[16]; uint8_t vN = 0, vI = 0; uint32_t vAt = 0;
-void voltSample() {
- static uint8_t invalidSamples = 0;
- uint32_t s = 0;
- for (int i = 0; i < 4; i++) s += analogReadMilliVolts(PIN_VSENS);
- float mv = s / 4.0f, v;
-#if SIM_ANALOG
- v = 8.0f + (mv / 3300.0f) * 8.0f;
-#else
- v = mv / 1000.0f * VSENS_K * (sensorCal.voltageCalibrated ? sensorCal.voltageScale : cset.vk);
-#endif
- vBuf[vI] = v; vI = (vI + 1) & 15; if (vN < 16) vN++;
- float a = 0; for (uint8_t i = 0; i < vN; i++) a += vBuf[i];
- supplyV = a / vN;
- voltOk = isfinite(supplyV) && supplyV >= V_MIN_VALID && supplyV <= V_MAX_VALID;
- if (voltOk) invalidSamples = 0;
- else if (invalidSamples < 3) invalidSamples++;
- voltageSensorFault = (invalidSamples >= 3);
-}
-void voltTick() { uint32_t n = millis(); if (n - vAt < 40) return; vAt = n; voltSample(); }   
-
-#else
-// No voltage ADC is fitted: calculations use the configured nominal reference voltage.
-void voltSample() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
-void voltTick() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
-#endif
-
-// Automatic pump-map control is permitted only when ALL fitted sensors are
-// live and individually calibrated, and the multi-point pump table is valid.
-// Rev4 (voltage divider fitted, NTC not fitted): the voltage sensor alone is enough, the
-// flow map is then used without temperature correction (calCorr() == 1).
-bool pumpSensorCalibrationReady() {
-#if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
- return voltOk && tempOk && sensorCal.voltageCalibrated && sensorCal.tempCalibrated;
-#elif ENABLE_VOLTAGE_SENSOR
- return voltOk && sensorCal.voltageCalibrated;
-#else
- return false;
-#endif
-}
-bool pumpAutoCalibrationReady() {
- return pumpCtl && pumpSensorCalibrationReady() && calibrationValid();
-}
-bool pumpManualFallbackActive() {
- return pumpCtl && !pumpAutoCalibrationReady();
-}
-
-static bool pumpPwmReady = false;
-#define PUMP_ATTACH() (pumpPwmReady = ledcAttachChannel(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS, PUMP_CH))
-#define PUMP_WRITE(d) do { if (pumpPwmReady) ledcWrite(PIN_PUMP, (d)); } while (0)
-volatile uint8_t pumpMode = PM_OFF;
-volatile bool pumpPrepFullDuty = false; // 1-second fuel-rail prime bypasses the normal ramp, but never bypasses shutdown interlocks.
-float   pumpCur = 0.0f, pumpManualPct = 0.0f, pumpBase = 0.0f, pumpOutPct = 0.0f, pumpQ = 0.0f;
-float pumpFallbackPct = PUMP_DEF_WORK;
-uint32_t pumpFallbackBeepAt = 0;
-int8_t  pumpOfs = 0;
-bool    pumpOfsLock = false, pumpOor = false, pumpHaveTbl = true;
-uint8_t alarmFlags = 0;
-bool    alarmOverLatch = false, deadTripped = false, phoneLostFlag = false;
-uint32_t deadStart = 0, pumpPrimeUntil = 0, pumpLastT = 0;
-// Any latched condition that must stop and block actuators.
-inline bool hardFault() {
- return alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped ||
-        voltageSensorFault || injRmtFault;
-}
-float pumpQNow() {
- if (!injOn || !g_run) return 0.0f;
- return calcQ(g_rpm, g_pulseUs, (uint8_t)__builtin_popcount(g_mask & 0x0F), voltOk ? supplyV : cset.vref);
-}
-
-float pumpCompute() {
- pumpOor = false;
- pumpQ = pumpQNow();
- if (pumpMode == PM_OFF) return 0.0f;
- // Explicit manual calibration screens and the mandatory rail-prime mode retain
- // their own commanded value; normal operation follows the settings switch.
- if (pumpMode == PM_LEAK5) {
-  // The 5-bar mechanical-gauge calibration is independent of the optional V/T sensors
-  // and must take priority over pumpCtl=false and the generic 50% fallback.
-  bool validLeakDuty = leak5BarCalibrated && isfinite(leak5BarDuty) &&
-                       leak5BarDuty >= 0.0f && leak5BarDuty <= cset.pctMax;
-  pumpBase = validLeakDuty ? leak5BarDuty : 0.0f;
-  pumpHaveTbl = validLeakDuty;
-  pumpOor = !validLeakDuty;
-  return validLeakDuty ? constrain(leak5BarDuty, 0.0f, 100.0f) : 0.0f;
- }
- if (pumpMode == PM_MANUAL || pumpMode == PM_LEAKCAL) {
-  pumpBase = pumpManualPct; pumpHaveTbl = true;
-  return constrain(pumpManualPct, 0.0f, 100.0f);
- }
- // With pump control disabled, command full PWM in ordinary work modes.
- if (!pumpCtl) { pumpBase = 100.0f; pumpHaveTbl = true; return 100.0f; }
- // Missing/uncalibrated sensors OR a missing/invalid flow map select manual PWM.
- if (pumpManualFallbackActive()) {
-  pumpBase = pumpFallbackPct; pumpHaveTbl = false;
-  return constrain(pumpFallbackPct, 0.0f, 100.0f);
- }
- float pct = calPumpPct(pumpMode == PM_LEAK ? 0.0f : pumpQ, &pumpOor, &pumpHaveTbl);
- pumpBase = pct;
- return constrain(pct + (pumpOfsLock ? 0 : (int)pumpOfs), 0.0f, 100.0f);
-}
-static void pumpFallbackWarningTick(uint32_t now) {
- bool active = pumpManualFallbackActive() && pumpMode != PM_OFF &&
-               pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL && pumpCur > 0.5f;
- if (!active) { pumpFallbackBeepAt = 0; return; }
- if (!pumpFallbackBeepAt) { pumpFallbackBeepAt = now; return; }
- if ((uint32_t)(now - pumpFallbackBeepAt) >= PUMP_FALLBACK_WARN_MS) {
-  beep(750, 100); pumpFallbackBeepAt = now;
- }
-}
-void pumpHardOff() { pumpPrepFullDuty = false; pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; if (pumpPwmReady) PUMP_WRITE(0); else { pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW); } }
-bool injRmtRecover() {
- if (!actuatorWatchdogReady) return false;
- // Recovery is permitted only while every actuator is idle. A core that failed
- // during setup must be rebuilt, not merely have its fault flag cleared.
- if (g_run || injStartPending || injOn || resBusy || pumpMode != PM_OFF) return false;
- g_run = false; injStartPending = false;
- PUMP_WRITE(0);
- digitalWrite(PIN_RAIL, RELAY_OFF);
- const bool rebuildCore = !injRmtCoreReady;
- if (!injRmtStopChannels()) return false;
- for (uint8_t i = 0; i < 4; i++) {
-  if (injRmtEnabled[i] || injRmtChan[i]) return false;
-  pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW);
-  injRmtTxErrors[i] = 0;
-  injNextAt[i] = 0;
- }
- if (rebuildCore) {
-  // Clean any partially-created timer/encoder resources from a failed boot init.
-  for (uint8_t i = 0; i < 4; i++) {
-   if (injPulseTimers[i]) {
-    if (esp_timer_delete(injPulseTimers[i]) != ESP_OK) return false;
-    injPulseTimers[i] = nullptr;
-   }
-  }
-  if (!injRmtDeleteEncoders()) return false;
- }
- portENTER_CRITICAL(&injRmtMux);
- injAppliedMask = 0; injAppliedPeriodUs = 0; injAppliedPulseUs = 0;
- injAppliedRpm = 0; injAppliedPulse = 0;
- injRmtReconfiguring = false;
- portEXIT_CRITICAL(&injRmtMux);
- injRmtFault = false;
- if (rebuildCore && !injRmtInit()) {
-  injRmtFault = true;
-  return false;
- }
- g_loopWatchdogTrip = false;
- actuatorWatchdogTripped = false;
- return injRmtCoreReady;
-}
-
-void pumpPrime() {   
- pumpPrimeUntil = millis() + PUMP_PRIME_MS + 200;
- deadStart = 0;
-}
-void pumpInit() {
- PUMP_ATTACH();
- if (!pumpPwmReady) { pumpCtl = false; pumpOor = true; pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW);  }
- PUMP_WRITE(0);
- for (int i = 0; i < 16; i++) voltSample();
- tempInit();
-}
-void pumpTick() {
- uint32_t now = millis();
- float dt = pumpLastT ? (now - pumpLastT) / 1000.0f : 0.01f;
- if (dt > 0.2f) dt = 0.2f;
- pumpLastT = now;
- tempTick(); voltTick();
- if (!pumpPwmReady) { pumpMode = PM_OFF; pumpCur = 0.0f; pumpOutPct = 0.0f; pumpOor = true; }
- 
- if (supplyV < 9.0f) {
-  if (!voltageLowAt) voltageLowAt = now;
-  if (now - voltageLowAt >= 3000UL) voltageLowLatch = true;
- } else if (!voltageLowLatch) {
-  voltageLowAt = 0;
- }
- if (voltageLowLatch && supplyV > 9.5f) { voltageLowLatch = false; voltageLowAt = 0; }
- 
- if (tempOk && tempC >= cset.tmax) alarmOverLatch = true;
- else if (alarmOverLatch && tempOk && tempC < cset.tmax - 3.0f) alarmOverLatch = false;   
- bool dh = (pumpMode != PM_OFF && pumpCur > 1.0f && !injOn && (int32_t)(now - pumpPrimeUntil) > 0);
- if (!dh) deadStart = 0;
- else if (!deadStart) deadStart = now;
- else {
-  
-  bool leakMode = (pumpMode == PM_LEAK || pumpMode == PM_LEAK5 || pumpMode == PM_LEAKCAL);
-  uint32_t hardLimitSec = calZeroStepDeadhead ? (CAL_SETTLE_MS / 1000UL + 30UL) : (leakMode ? 60UL : 30UL);
-  uint32_t minimumSec = calZeroStepDeadhead ? (CAL_SETTLE_MS / 1000UL + 30UL) : (leakMode ? 30UL : 1UL);
-  uint32_t configuredSec = cset.deadheadSec;
-  uint32_t effectiveLimitSec = constrain(configuredSec, minimumSec, hardLimitSec);
-  if (now - deadStart >= effectiveLimitSec * 1000UL) deadTripped = true;
- }
- if (pumpMode == PM_OFF) { deadTripped = false; deadStart = 0; }
- float target = pumpCompute();
- uint8_t a = 0;
- if (alarmOverLatch) a |= AL_OVER;
- if (pumpCtl && pumpMode != PM_OFF && !pumpSensorCalibrationReady()) a |= AL_SENSOR;   // includes live + calibrated state of every fitted sensor
- if (deadTripped) a |= AL_DEAD;
- if (supplyV < 9.0f || voltageLowLatch) a |= AL_LOWV;
- if (voltageSensorFault) a |= AL_SENSOR;
- if (pumpMode != PM_OFF && pumpOor) a |= AL_OOR;
- if (pumpMode != PM_OFF && pumpMode != PM_MANUAL && pumpMode != PM_LEAKCAL && pumpCtl && !pumpHaveTbl) a |= AL_NOCAL;
- if (phoneLostFlag) a |= AL_PHONE;
- alarmFlags = a;
- if (hardFault()) {
-  target = 0.0f; pumpCur = 0.0f;
- }
- else if (pumpPrepFullDuty) { target = 100.0f; pumpCur = 100.0f; } // no ramp during the specified rail-prime window
- if (target > 0.5f && pumpCur < 0.5f) pumpCur = min(cset.pctMinStart, target);   
- if (target > pumpCur) { pumpCur += PUMP_RAMP_UP * dt; if (pumpCur > target) pumpCur = target; }
- else if (target < pumpCur) { pumpCur -= PUMP_RAMP_DN * dt; if (pumpCur < target) pumpCur = target; }
- if (pumpCur < 0.01f) pumpCur = 0.0f;
- if (pumpAutoCalibrationReady() && pumpMode == PM_WORK && pumpCur > 0.0f) pumpLastDuty = constrain(pumpCur - (pumpOfsLock ? 0 : pumpOfs), 0.0f, 100.0f);
- float vs = (pumpCtl && !pumpManualFallbackActive() && pumpSensorCalibrationReady()) ? supplyV : cset.vref; // manual fallback and control-OFF mean literal PWM
- float duty = pumpCur / 100.0f * cset.vref / vs;               
- if (!isfinite(duty) || !isfinite(pumpCur) || !isfinite(vs) || vs <= 0.0f) {
-  pumpOor = true; pumpHardOff(); return;
- }
- duty = constrain(duty, 0.0f, 1.0f);
- float cap = cset.pctMax / 100.0f;                              
- if (duty > cap) duty = cap;
- pumpOutPct = duty * 100.0f;
- PUMP_WRITE((uint32_t)(duty * ((1UL << PUMP_PWM_BITS) - 1) + 0.5f));
- pumpFallbackWarningTick(now);
-}
-
-bool alarmAckOver() { return !alarmOverLatch; }
-bool startBlocked() {
- if (!injRmtCoreReady || injRmtFault) { beep(600, 300); return true; }
- if (!pumpPwmReady) { beep(600, 300); return true; }
- if (hardFault()) {
-  beep(600, 300); return true;
- }
- if (!calSettingsValid) {  beep(600, 300); return true; }
- // Missing sensors/calibration map are handled by the warned 50% manual fallback.
- return false;
-}
-
-
-// ============================== CALIBRATION ==============================
-float calDeadUs(float v) {
- static const float ax[5] = {8.0f, 10.0f, 12.0f, 14.0f, 16.0f};
- if (v <= ax[0]) return cset.dead[0];
- if (v >= ax[4]) return cset.dead[4];
- for (int i = 0; i < 4; i++) if (v < ax[i + 1]) return cset.dead[i] + (float)((int)cset.dead[i + 1] - (int)cset.dead[i]) * (v - ax[i]) / (ax[i + 1] - ax[i]);
- return cset.dead[4];
-}
-float calcQ(uint32_t rpm, uint32_t pulseUs, uint8_t nAct, float v) {
- if (rpm < 100 || pulseUs == 0 || nAct == 0) return 0.0f;
- float period = 120000000.0f / (float)rpm, p = (float)pulseUs;
- if (p > period * 0.8f) p = period * 0.8f;            
- float eff = p - calDeadUs(v);
- if (eff < 0.0f) eff = 0.0f;
- return (float)nAct * cset.qs * eff / period;
-}
-
-// Calibration steps store the full 4-injector mask; the effective mask follows the
-// configured cylinder count and the resistance-approved injectors.
-const uint8_t CAL_STEP_FULL_MASK = 0x0F;
-uint8_t calEffMask(const CalStepDef &s) { return (uint8_t)(s.mask & ((1U << cfg.cyl) - 1U) & injEnMask & 0x0F); }
-float calStepQ(const CalStepDef &s, float v) { return calcQ(s.rpm, s.pulse, (uint8_t)__builtin_popcount(calEffMask(s)), v); }
-
-float tblPct[TBL_N];
-float tblQ0 = 0.0f, tblQ1 = 0.0f;
-bool  tblOk = false;
-static int sgnf(float x) { return (x > 0) - (x < 0); }
-static float pchipEnd(float h0, float h1, float m0, float m1) {
- float d = ((2.0f * h0 + h1) * m0 - h0 * m1) / (h0 + h1);
- if (sgnf(d) != sgnf(m0)) return 0.0f;
- if (sgnf(m0) != sgnf(m1) && fabsf(d) > 3.0f * fabsf(m0)) return 3.0f * m0;
- return d;
-}
-static void pchipSlopes(const float *x, const float *y, uint8_t n, float *d) {
- if (n < 2) { d[0] = 0.0f; return; }
- float h[CAL_MAXPTS], m[CAL_MAXPTS];
- for (uint8_t k = 0; k + 1 < n; k++) { h[k] = x[k + 1] - x[k]; m[k] = (y[k + 1] - y[k]) / h[k]; }
- if (n == 2) { d[0] = d[1] = m[0]; return; }
- for (uint8_t k = 1; k + 1 < n; k++) {
-  if (m[k - 1] * m[k] <= 0.0f) d[k] = 0.0f;
-  else { float w1 = 2.0f * h[k] + h[k - 1], w2 = h[k] + 2.0f * h[k - 1]; d[k] = (w1 + w2) / (w1 / m[k - 1] + w2 / m[k]); }
- }
- d[0] = pchipEnd(h[0], h[1], m[0], m[1]);
- d[n - 1] = pchipEnd(h[n - 2], h[n - 3], m[n - 2], m[n - 3]);
-}
-
