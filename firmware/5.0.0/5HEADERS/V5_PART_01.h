@@ -317,3 +317,5 @@ const uint8_t  CAL_MAXPTS   = 100;
 const uint8_t  CAL_MAXSTEPS = 100;      
 const uint8_t  CAL_PAGE     = 8;        
 const uint16_t TBL_N        = 512;      
+
+// V5 balanced partition 1 of 5; concatenated source order is preserved.
