@@ -1,0 +1,43 @@
+name: Injector Pro V5 Core 3.x build
+
+on:
+  push:
+    branches:
+      - injector-pro-v5-no-bluetooth
+    paths:
+      - "firmware/5.0.0/5HEADERS/**"
+      - ".github/workflows/injector-pro-v5-core3-build.yml"
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Configure ESP32 core
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.0.7
+
+      - name: Install libraries
+        run: |
+          arduino-cli lib update-index
+          arduino-cli lib install "Adafruit GFX Library"
+          arduino-cli lib install "Adafruit SSD1306"
+
+      - name: Prepare sketch folder
+        run: |
+          mkdir -p /tmp/InjectorProV5
+          cp firmware/5.0.0/5HEADERS/V5_PART_*.h /tmp/InjectorProV5/
+          cp firmware/5.0.0/5HEADERS/INJECTOR_PRO_V5.ino /tmp/InjectorProV5/InjectorProV5.ino
+
+      - name: Compile for ESP32-WROOM-32 with Core 3.0.7
+        run: |
+          arduino-cli compile --fqbn esp32:esp32:esp32 --warnings all /tmp/InjectorProV5
