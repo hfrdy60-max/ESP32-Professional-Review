@@ -1,8 +1,5 @@
 const uint32_t CAL_SETTLE_MS   = 30000;
 const uint32_t CAL_MAX_STEP_MS = 300000;
-const float    CAL_V_WIN = 0.3f, CAL_T_WIN = 3.0f;
-const float    CAL_V_WARN = 0.3f;
-const float    CAL_TSLOPE_MAX = 0.2f;
 const float    PCT_FINE = 0.5f, PCT_COARSE = 5.0f;
 const uint32_t QC_MAX_MS = 60000;
 const uint32_t LEAK_PUMP_ON_MS = 10000;
@@ -25,13 +22,10 @@ const int8_t   PUMP_OFS_MAX  = 30;
 const int8_t   PUMP_OFS_STEP = 3;
 const uint32_t PUMP_FALLBACK_WARN_MS = 3000;
 const float PUMP_FALLBACK_STEP = 3.0f;
-const float VSENS_K = (100.0f + 10.0f) / 10.0f;
-const float V_MIN_VALID = 5.0f, V_MAX_VALID = 20.0f;
 enum PumpMode : uint8_t { PM_OFF = 0, PM_WORK = 1, PM_LEAK = 2, PM_MANUAL = 3, PM_LEAK5 = 4, PM_LEAKCAL = 5 };
 enum AlarmBit : uint8_t { AL_OVER = 1, AL_SENSOR = 2, AL_DEAD = 4, AL_OOR = 8, AL_NOCAL = 16, AL_PHONE = 32, AL_LOWV = 64 };
 struct CalPt      { float q; float pct; uint8_t v10; uint8_t step; uint8_t w; uint8_t n; };
 struct CalStepDef { uint16_t rpm; uint16_t pulse; uint8_t mask; uint8_t pad; };
-struct GridData   { float vAx[3]; float tAx[3]; float f[3][3]; uint16_t filled; uint16_t pad; };
 struct CalSet {
 float    qs;
 uint16_t dead[5];
@@ -51,7 +45,6 @@ uint8_t  pad[2];
 };
 static_assert(sizeof(CalPt) == 12, "CalPt layout changed: bump CAL_MAGIC and add a migration");
 static_assert(sizeof(CalStepDef) == 6, "CalStepDef layout changed: bump CAL_MAGIC and add a migration");
-static_assert(sizeof(GridData) == 64, "GridData layout changed: bump CAL_MAGIC and add a migration");
 static_assert(sizeof(CalSet) == 52, "CalSet layout changed: bump CAL_MAGIC and add a migration");
 const uint8_t PIN_SDA = 21, PIN_SCL = 22;
 const uint8_t PIN_NEXT = 18, PIN_PREV = 19;
@@ -59,7 +52,6 @@ const uint8_t PIN_BACK = 33, PIN_OK = 4;
 const uint8_t INJ_PINS[4] = {25, 26, 27, 14};
 const uint8_t PIN_PUMP = 32, PIN_BUZ = 13, PIN_RAIL = 23, PIN_RES = 34;
 const uint8_t PIN_P_UP = 16, PIN_P_DN = 17;
-const uint8_t PIN_VSENS = 36;
 const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
 const uint32_t RES_DWELL_MS = 100;
 const uint32_t RES_SAMPLE_INTERVAL_MS = 5;
@@ -299,17 +291,7 @@ CalSet     cset;
 CalPt      calPts[CAL_MAXPTS + 1];   uint8_t calN = 0;
 CalStepDef calSteps[CAL_MAXSTEPS]; uint8_t calNSteps = 0, calCur = 0;
 uint8_t    calDone[(CAL_MAXSTEPS + 7) / 8];
-GridData   grid;
 bool calSettingsValid = true;
-struct SensorCalState {
-float voltageScale;
-float tempOffsetC;
-bool voltageCalibrated;
-bool tempCalibrated;
-uint8_t pad[2];
-};
-static_assert(sizeof(SensorCalState) == 12, "SensorCalState layout changed: stored blob would be rejected");
-SensorCalState sensorCal = {1.0f, 0.0f, false, false, {0, 0}};
 Preferences calPrefs;
 uint16_t crc16(const uint8_t *p, size_t n) {
 uint16_t c = 0xFFFF;
@@ -409,21 +391,8 @@ cset.vref = 12.5f; cset.tref = 35.0f; cset.vk = 1.0f; cset.tmax = 60.0f;
 cset.pctMax = 100.0f; cset.pctMinStart = 15.0f; cset.deadheadSec = 180;
 cset.pTarget = 300; cset.qcTol = 20; cset.leakLimit = 30; cset.smooth = 0; cset.qcStep = 6;
 }
-void calDefaultGrid() {
-memset(&grid, 0, sizeof(grid));
-const float v[3] = {11.0f, 12.5f, 14.0f}, t[3] = {20.0f, 35.0f, 50.0f};
-for (int i = 0; i < 3; i++) { grid.vAx[i] = v[i]; grid.tAx[i] = t[i]; for (int j = 0; j < 3; j++) grid.f[i][j] = 1.0f; }
-}
-static bool calGridDataValid(const GridData &g) {
-for (int i = 0; i < 3; i++) {
-if (!isfinite(g.vAx[i]) || !isfinite(g.tAx[i])) return false;
-if (i > 0 && (!(g.vAx[i] > g.vAx[i - 1]) || !(g.tAx[i] > g.tAx[i - 1]))) return false;
-}
-if (g.vAx[0] < 5.0f || g.vAx[2] > 20.0f || g.tAx[0] < -20.0f || g.tAx[2] > 100.0f) return false;
-for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++)
-if (!isfinite(g.f[i][j]) || g.f[i][j] < 0.5f || g.f[i][j] > 1.5f) return false;
-return true;
-}
+
+
 bool calSanitizeSet() {
 bool valid = true;
 if (!isfinite(cset.qs)) { cset.qs = 200.0f; valid = false; }
@@ -476,7 +445,7 @@ bool calSaveCur() {
 CurBlob b; memset(&b, 0, sizeof(b)); b.cur = calCur; memcpy(b.done, calDone, sizeof(calDone));
 return blobPut("cur", &b, sizeof(b));
 }
-void calSaveGrid() { blobPut("grid", &grid, sizeof(grid)); }
+
 bool calIsDone(uint8_t i) { return i < CAL_MAXSTEPS && (calDone[i >> 3] >> (i & 7)) & 1; }
 void calSetDone(uint8_t i, bool v) { if (i >= CAL_MAXSTEPS) return; if (v) calDone[i >> 3] |= (1 << (i & 7)); else calDone[i >> 3] &= ~(1 << (i & 7)); }
 void calRebuildTable();
@@ -491,26 +460,12 @@ bool injRmtInit();
 static bool injRmtStopChannels();
 static bool injRmtStartChannels();
 void injRmtUpdate();
-void tempInit();
-void tempTick();
-bool tempStable();
 #include <driver/rmt_tx.h>
 volatile bool     g_run     = false;
 volatile uint32_t g_rpm     = 800;
 volatile uint32_t g_pulseUs = 2500;
 volatile uint8_t  g_mask    = 0x0F;
-float tempC = 25.0f;
-float tempRawC = 25.0f;
-float supplyV = 12.0f;
-bool tempOk = false;
-bool voltOk = false;
-uint8_t tempBad = 0;
-uint32_t tempSampleAt = 0;
-uint32_t ntcFaultAt = 0;
-bool ntcFaultShutdown = false;
-bool voltageLowLatch = false;
-bool voltageSensorFault = false;
-uint32_t voltageLowAt = 0;
+float supplyV = 12.5f;
 float tHistT[13];
 uint32_t tHistMs[13];
 uint8_t tHistN = 0;
