@@ -23,562 +23,6 @@ void emergencyStop() {
  else if (screen == SCR_PAUSE) finishTest(false, lastEl);
 }
 
-static bool serialCycleActive() {
- return injOn || pumpMode != PM_OFF || resBusy || calSessActive() ||
-        screen == SCR_RUN || screen == SCR_PAUSE || screen == SCR_UMAX ||
-        screen == SCR_QC || screen == SCR_LEAKT || screen == SCR_COIL;
-}
-void serialProcess() {
- if (serialProcessing) return;
- serialProcessing = true;
- if (serialErrLong) { serialErrLong = (uint8_t)(serialErrLong - 1U); serialSendf("ERR,LONG"); }
- else if (serialErrFull) { serialErrFull = (uint8_t)(serialErrFull - 1U); serialSendf("ERR,QFULL"); }
- for (uint8_t k = 0; k < 2; k++) {
-  char tmp[96]; bool haveCommand = false;
-  portENTER_CRITICAL(&serialMux);
-  if (serialQT != serialQH) {
-   strcpy(tmp, serialQ[serialQT].s);
-   serialQT = (uint8_t)((serialQT + 1U) % 16U);
-   haveCommand = true;
-  }
-  portEXIT_CRITICAL(&serialMux);
-  if (!haveCommand) break;
-  cmdSrc = AUTH_SER;
-  if (!serialLink) { serialLink = true; telOn = false; }
-  serialCmd(tmp);
- }
- serialProcessing = false;
-}
-void serialPoll() {
- for (uint8_t budget = 0; budget < 64 && Serial.available(); budget++) {
-  char c = (char)Serial.read();
-  serialFeedSrc(AUTH_SER, c);
- }
-}
-static bool calIdle();
-static bool idleScr() { return screen == SCR_MAIN || screen == SCR_DONE || screen == SCR_CONFIRM; }
-static int8_t testByName(const char *s) {
- if (!strcmp(s, "FULL"))    return TST_FULL;
- if (!strcmp(s, "LEAK"))    return TST_LEAK;
- if (!strcmp(s, "CLEAN"))   return TST_CLEAN;
- if (!strcmp(s, "MANUAL"))  return TST_MANUAL;
- if (!strcmp(s, "ULTRA"))   return TST_ULTRA;
- if (!strcmp(s, "SINGLE"))  return TST_SINGLE;
- return -1;
-}
-static bool serialSetKey(const char *k, long v) {
- if      (!strcmp(k, "cyl"))    { uint8_t oldCyl = cfg.cyl; cfg.cyl = constrain(v, 1, 4); if (cfg.cyl != oldCyl) cylChanged(); }
- else if (!strcmp(k, "time"))   cfg.timeSec = constrain(v, 10, 600);
- else if (!strcmp(k, "mrpm"))   man.rpm = constrain(v, 300, 6500);
- else if (!strcmp(k, "mpulse")) man.pulse = constrain(v, 500, 20000);
- else if (!strcmp(k, "mtime"))  man.timeSec = constrain(v, 10, 900);
- else if (!strcmp(k, "sinj"))   { sg.inj = constrain(v, 1, cfg.cyl); sg.mask = (uint8_t)(1U << (sg.inj - 1)); }
-  else if (!strcmp(k, "smask"))  { sg.mask = (uint8_t)v & (uint8_t)((1U << cfg.cyl) - 1U); if (!sg.mask) return false; for (uint8_t i = 0; i < cfg.cyl; i++) if (sg.mask & (1U << i)) { sg.inj = i + 1; break; } }
- else if (!strcmp(k, "srpm"))   sg.rpm = constrain(v, 300, 6500);
- else if (!strcmp(k, "spulse")) sg.pulse = constrain(v, 500, 20000);
- else if (!strcmp(k, "stime"))  sg.sec = constrain(v, 10, 900);
- else if (!strcmp(k, "utime"))  ultraSec = constrain(v, 10, 1800);
- else if (!strcmp(k, "rmin") || !strcmp(k, "rmax")) return false; // Safety window is fixed at 9.0-17.0 ohm.
- else return false;
- cfgPending = true; cfgPendingAt = millis();   
- dirty = true;
- return true;
-}
-static bool calIdle() { return !calSessPending() && (idleScr() || (screen == SCR_CAL && calStage == 0)); }
-
-static void sendStatus() {
- uint8_t lvlNow = authLevel(AUTH_SER); if (!lvlNow) lvlNow = authLevel(AUTH_SER);
- uint16_t fl = (tempOk ? 1U : 0U) | (voltOk ? 2U : 0U) | (pumpCtl ? 4U : 0U) | (tblOk ? 8U : 0U) |
-                (lvlNow >= 1 ? 16U : 0U) | (lvlNow >= 2 ? 128U : 0U) | (cs.paused ? 32U : 0U) |
-                (pinIsSet() ? 64U : 0U) | (sensorCal.voltageCalibrated ? 256U : 0U) |
-                (sensorCal.tempCalibrated ? 512U : 0U) | (pumpManualFallbackActive() ? 1024U : 0U);
- serialSendf("ST,%d,%d,%u,%u,%u,%u,%u", (int)(supplyV * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(pumpCur * 10.0f + 0.5f), (unsigned)(pumpQ * 10.0f + 0.5f), (unsigned)alarmFlags, (unsigned)fl, (unsigned)screen);
- if (calSessActive()) {
-  const CalStepDef &s = calSteps[calMapped()];
-  float q = calStepQ(s, supplyV);
-  serialSendf("CS,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u", cs.mode, cs.idx, calLimit(), s.rpm, s.pulse, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f),
-   (unsigned)calStabSec(), calWarnMask(), (int)cs.lastDir, cs.paused ? 1 : 0, cs.gn, (calIsDone(calMapped()) ? 1 : 0));
- }
- if (lk.st) serialSendf("LK,%u,%u,%d,%d,%d", lk.st, (unsigned)lkRemainSec(), (int)lk.p1, (int)lk.p2, lk.pass ? 1 : 0);
- if (qc.st) serialSendf("QC,%u,%d,%u,%d,%d", qc.st, (int)qc.reading, (unsigned)cset.pTarget, (int)qc.diff, qc.bad ? 1 : 0);
-}
-static void sendCset() {
- serialSendf("CSET,%d,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u", (int)(cset.qs * 10.0f + 0.5f), cset.dead[0], cset.dead[1], cset.dead[2], cset.dead[3], cset.dead[4],
-  (int)(cset.vref * 10.0f + 0.5f), (int)(cset.tref * 10.0f + 0.5f), (int)(cset.vk * 1000.0f + 0.5f), (int)(cset.tmax * 10.0f + 0.5f),
-  (int)(cset.pctMax * 10.0f + 0.5f), (int)(cset.pctMinStart * 10.0f + 0.5f), cset.deadheadSec, cset.pTarget, cset.qcTol, cset.leakLimit, cset.smooth, cset.qcStep);
-}
-
-static uint8_t cmdLevel(const char *c) {
- static const char *const l0[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STOP", "LEAKX", "PINSET"};
- static const char *const l1[] = {"STATUS", "TEL", "WATCH", "GETCFG", "SENS", "START", "LIVE", "NEXT", "DIRTY", "PUMPOFS", "SET", "OK", "BACK", "HB", "ACK", "LEAKGO", "LEAKP1", "LEAKP2", "LEAKOK"};
- for (size_t i = 0; i < sizeof(l0) / sizeof(l0[0]); i++) if (!strcmp(c, l0[i])) return 0;
- for (size_t i = 0; i < sizeof(l1) / sizeof(l1[0]); i++) if (!strcmp(c, l1[i])) return 1;
- return 2;
-}
-
-static bool cmdArgCountValid(const char *c, int n) {
- struct CmdArity { const char *name; uint8_t minCount, maxCount; };
- static const CmdArity specs[] = {
-  {"PING",1,1},{"HELLO",1,1},{"AUTH",2,2},{"PINSET",1,1},{"PINCHG",3,3},
-  {"OPPIN",2,2},{"OPPINCLR",1,1},{"LOGOUT",1,1},{"WATCH",2,2},{"STATUS",1,1},
-  {"HB",1,1},{"ACK",1,1},{"GETCFG",1,1},{"SET",3,3},{"START",2,2},{"STOP",1,1},
-  {"LIVE",3,3},{"NEXT",1,1},{"DIRTY",2,2},{"PUMPOFS",2,2},{"SENS",1,1},
-  {"TEL",2,2},{"PUMPCTL",2,2},{"GETCS",1,1},{"SETCS",19,19},{"VCAL",2,2},{"TCAL",2,2},
-  {"CALSTART",1,2},{"CALGRID",3,3},{"CALSTOP",1,1},{"CALNEXT",1,1},{"CALPREV",1,1},
-  {"CALREPEAT",1,1},{"CALGOTO",2,2},{"CALPCT",2,2},{"CALADJ",2,2},{"CALREC",1,2},
-  {"PTS",1,1},{"TBLGET",1,1},{"PTADD",3,5},{"PTSET",4,4},{"PTDEL",2,2},
-  {"PTCLR",1,1},{"CALFIN",1,1},{"STP",1,1},{"STPSET",5,5},{"STPADD",4,5},
-  {"STPDEL",2,2},{"STPGEN",6,6},{"GRID",1,1},{"GRIDSET",4,4},{"GRIDAX",7,7},
-  {"CALFAC",1,1},{"LEAKGO",1,1},{"LEAKP1",2,2},{"LEAKP2",2,2},{"LEAKOK",1,1},
-  {"LEAKX",1,1},{"QCSTART",1,1},{"QCP",2,2},{"QCOK",1,1},{"OK",1,1},{"BACK",1,1}
- };
- for (size_t i = 0; i < sizeof(specs) / sizeof(specs[0]); i++) {
-  if (!strcmp(c, specs[i].name))
-   return n >= specs[i].minCount && n <= specs[i].maxCount;
- }
- return true; 
-}
-static bool isNum(const char *s) {
- if (*s == '-' || *s == '+') s++;
- if (!*s) return false;
- for (; *s; s++) if (*s < '0' || *s > '9') return false;
- return true;
-}
-static bool parseLongStrict(const char *s, long &value) {
- if (!isNum(s)) return false;
- errno = 0;
- char *end = nullptr;
- long parsed = strtol(s, &end, 10);
- if (errno == ERANGE || end == s || !end || *end != '\0') return false;
- value = parsed;
- return true;
-}
-static bool cmdNumericRangesValid(const char *c, int n, const long a[24]) {
-#define ARG_IN(i, lo, hi) (a[(i)] >= (long)(lo) && a[(i)] <= (long)(hi))
- if (!strcmp(c, "WATCH") || !strcmp(c, "TEL") || !strcmp(c, "PUMPCTL"))
-  return ARG_IN(1, 0, 1);
- if (!strcmp(c, "DIRTY")) return ARG_IN(1, 0, 15);
- if (!strcmp(c, "PUMPOFS")) return ARG_IN(1, -(int)PUMP_OFS_MAX, (int)PUMP_OFS_MAX);
- if (!strcmp(c, "LIVE")) return ARG_IN(1, 300, 6500) && ARG_IN(2, 500, 20000);
- if (!strcmp(c, "VCAL")) return ARG_IN(1, 500, 2000);
-  if (!strcmp(c, "TCAL")) return ARG_IN(1, -200, 1000);
- if (!strcmp(c, "CALSTART"))
-  return n < 2 || (a[1] >= 0 && a[1] < (long)calNSteps);
- if (!strcmp(c, "CALGRID")) return ARG_IN(1, 0, 2) && ARG_IN(2, 0, 2);
- if (!strcmp(c, "CALGOTO")) return a[1] >= 0 && a[1] < (long)calNSteps;
- if (!strcmp(c, "CALPCT")) return ARG_IN(1, 0, 1000);
- if (!strcmp(c, "CALADJ")) return ARG_IN(1, -1000, 1000);
- if (!strcmp(c, "CALREC")) return n < 2 || ARG_IN(1, 0, 1);
- if (!strcmp(c, "SETCS")) {
-  if (!ARG_IN(1, 100, 20000)) return false; // Qstatic ×10: 10..2000 cc/min
-  for (int i = 2; i <= 6; i++) if (!ARG_IN(i, 100, 5000)) return false;
-  return ARG_IN(7, 60, 180) && ARG_IN(8, -100, 800) &&
-         ARG_IN(9, 500, 2000) && ARG_IN(10, 300, 900) &&
-         ARG_IN(11, 200, 1000) && ARG_IN(12, 0, 500) &&
-         ARG_IN(13, 10, 600) && ARG_IN(14, 10, 1000) &&
-         ARG_IN(15, 1, 500) && ARG_IN(16, 1, 500) &&
-         ARG_IN(17, 0, 1) && ARG_IN(18, 0, CAL_MAXSTEPS - 1);
- }
- if (!strcmp(c, "PTADD")) {
-  if (!ARG_IN(1, 0, 500000) || !ARG_IN(2, 0, 10000)) return false;
-  if (n >= 4 && !ARG_IN(3, 0, 255)) return false;
-  return n < 5 || ARG_IN(4, 0, 1);
- }
- if (!strcmp(c, "PTSET"))
-  return ARG_IN(1, 0, CAL_MAXPTS - 1) && a[1] < (long)calN &&
-         ARG_IN(2, 0, 500000) && ARG_IN(3, 0, 10000);
- if (!strcmp(c, "PTDEL"))
-  return ARG_IN(1, 0, CAL_MAXPTS - 1) && a[1] < (long)calN;
- if (!strcmp(c, "STPSET"))
-  return ARG_IN(1, 1, CAL_MAXSTEPS - 1) && a[1] < (long)calNSteps &&
-         ARG_IN(2, 300, 6500) && ARG_IN(3, 500, 20000) && ARG_IN(4, 0, 15);
- if (!strcmp(c, "STPADD"))
-  return ARG_IN(1, 300, 6500) && ARG_IN(2, 500, 20000) &&
-         ARG_IN(3, 0, 15) && (n < 5 || ARG_IN(4, 0, 1));
- if (!strcmp(c, "STPDEL"))
-  return ARG_IN(1, 1, CAL_MAXSTEPS - 1) && a[1] < (long)calNSteps;
- if (!strcmp(c, "STPGEN"))
-  return ARG_IN(1, 500, 20000) && ARG_IN(2, 501, 20000) && a[1] < a[2] &&
-         ARG_IN(3, 300, 6500) && ARG_IN(4, 300, 6500) && a[3] <= a[4] &&
-         ARG_IN(5, 2, CAL_MAXSTEPS - 1);
- if (!strcmp(c, "GRIDSET"))
-  return ARG_IN(1, 0, 2) && ARG_IN(2, 0, 2) && ARG_IN(3, 500, 1500);
- if (!strcmp(c, "GRIDAX"))
-  return ARG_IN(1, 50, 200) && ARG_IN(2, 50, 200) && ARG_IN(3, 50, 200) &&
-         a[1] < a[2] && a[2] < a[3] &&
-         ARG_IN(4, -200, 1000) && ARG_IN(5, -200, 1000) && ARG_IN(6, -200, 1000) &&
-         a[4] < a[5] && a[5] < a[6];
- if (!strcmp(c, "LEAKP1") || !strcmp(c, "LEAKP2") || !strcmp(c, "QCP"))
-  return ARG_IN(1, 0, 1000);
-#undef ARG_IN
- return true;
-}
-void serialCmd(char *line) {
- char *t[24];
- long numericArgs[24] = {0};
- int n = 0; bool tooManyArgs = false;
- for (char *s = strtok(line, ","); s; s = strtok(NULL, ",")) {
-  if (n < (int)(sizeof(t) / sizeof(t[0]))) t[n++] = s;
-  else { tooManyArgs = true; break; }
- }
- if (tooManyArgs) { serialSendf("ERR,ARG"); return; }
- if (!n) return;
- for (char *p = t[0]; *p; p++) *p = (char)toupper((unsigned char)*p);
- const char *c = t[0];
- if (!cmdArgCountValid(c, n)) { serialSendf("ERR,ARG"); return; }
- uint8_t who = cmdSrc;
- uint8_t need = cmdLevel(c);
- if (resBusy) {   
-  static const char *const okBusy[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STOP", "STATUS", "TEL", "WATCH", "HB"};
-  bool allowed = false;
-  for (size_t i = 0; i < sizeof(okBusy) / sizeof(okBusy[0]); i++) if (!strcmp(c, okBusy[i])) allowed = true;
-  if (!allowed) { serialSendf("ERR,BUSY"); return; }
- }
- if (need > 0) {
-  if (!authOk(who, need)) { serialSendf(authLevel(who) ? "ERR,PERM" : "ERR,AUTH"); return; }
-  authTouch(who);
- }
- {  
-  static const char *const textOnly[] = {"AUTH", "PINSET", "PINCHG", "OPPIN", "START"};
-  bool textCommand = false;
-  for (size_t i = 0; i < sizeof(textOnly) / sizeof(textOnly[0]); i++)
-   if (!strcmp(c, textOnly[i])) { textCommand = true; break; }
-
-  for (int i = 1; i < n; i++) {
-   if (!strcmp(c, "SET") && i == 1) continue; 
-   if (textCommand) continue;
-   if (!parseLongStrict(t[i], numericArgs[i])) { serialSendf("ERR,ARG"); return; }
-  }
-  if (!strcmp(c, "SET") && n >= 3 && !parseLongStrict(t[2], numericArgs[2])) {
-   serialSendf("ERR,ARG"); return;
-  }
- }
- if (!cmdNumericRangesValid(c, n, numericArgs)) { serialSendf("ERR,RANGE"); return; }
- auto L = [&](int i) -> long { return (i >= 0 && i < n) ? numericArgs[i] : 0L; };
- if (!displayReady) {
-  if (!strcmp(c, "STOP")) {
-   serialStopPending = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
-   resAbort = true; injStop(); injOn = false; serialSendf("OK"); return;
-  }
-  static const char *const noDisplayAllowed[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STATUS", "TEL", "WATCH", "HB", "GETCFG", "SENS", "ACK"};
-  bool allowed = false;
-  for (size_t i = 0; i < sizeof(noDisplayAllowed) / sizeof(noDisplayAllowed[0]); i++) if (!strcmp(c, noDisplayAllowed[i])) { allowed = true; break; }
-  if (!allowed) { serialSendf("ERR,DISPLAY"); return; }
- }
- if (!strcmp(c, "PING")) serialSendf("PONG");
- else if (!strcmp(c, "HELLO")) serialSendf("HI,%s,%u,%u,%u,%u,%u", FW_VER, cfg.cyl, pinIsSet(AUTH_TECH) ? 1 : 0, authLevel(who), pinIsSet(AUTH_OP) ? 1 : 0, PROTO_VER);
- else if (!strcmp(c, "AUTH") && n >= 2) {
-  if (!pinIsSet(AUTH_TECH)) { serialSendf("ERR,NOPIN"); return; }
-  if (serialCycleActive()) { serialSendf("ERR,BUSY"); return; }   // PIN hashing must never run while actuators are active
-  uint8_t lv = 0, r = pinTry(t[1], &lv);
-  if (r == 0) { authGrant(who, lv); serialSendf("OK,AUTH,%u", lv); }
-  else if (r == 2) serialSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
-  else serialSendf("ERR,PIN");
- }
- else if (!strcmp(c, "PINSET")) { serialSendf("ERR,LOCAL"); }   
- else if (!strcmp(c, "PINCHG") && n >= 3) {   
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  uint8_t lv = 0, r = pinTry(t[1], &lv);
-  if (r == 2) serialSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
-  else if (r != 0 || lv != AUTH_TECH) serialSendf("ERR,PIN");
-  else if (!pinValidFormat(t[2], PIN_MIN_TECH)) serialSendf("ERR,FMT");
-  else serialSendf(pinStore(t[2], AUTH_TECH) ? "OK" : "ERR,NVS");
- }
- else if (!strcmp(c, "OPPIN") && n >= 2) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  if (!pinValidFormat(t[1], PIN_MIN_OP)) serialSendf("ERR,FMT");
-  else serialSendf(pinStore(t[1], AUTH_OP) ? "OK" : "ERR,NVS");
- }   
- else if (!strcmp(c, "OPPINCLR")) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  serialSendf(pinClearOp() ? "OK" : "ERR,NVS");
- }
- else if (!strcmp(c, "LOGOUT")) { authClear(who); serialSendf("OK"); }
- else if (!strcmp(c, "WATCH") && n >= 2) { stOn = atoi(t[1]) != 0; serialSendf("OK"); }
- else if (!strcmp(c, "STATUS")) sendStatus();
- else if (!strcmp(c, "HB")) { phoneHbAt = millis(); }
- else if (!strcmp(c, "ACK")) { serialSendf(alarmAckOver() ? "OK" : "ERR,HOT"); }
- else if (!strcmp(c, "GETCFG")) {
-  serialSendf("CFG,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", cfg.cyl, cfg.timeSec, man.rpm, man.pulse, man.timeSec,
-   sg.inj, sg.rpm, sg.pulse, sg.sec, ultraSec, pumpCtl ? 1 : 0);
-  serialSendf("SGMASK,%u", sg.mask);
-  serialSendf("RESRNG,%u,%u", (unsigned)resOkMinT, (unsigned)resOkMaxT);
- }
- else if (!strcmp(c, "SET") && n >= 3) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  serialSendf(serialSetKey(t[1], L(2)) ? "OK" : "ERR,KEY");
- }
- else if (!strcmp(c, "START") && n >= 2) {
-  if (alarmOverLatch) { serialSendf("ERR,HOT"); return; }
-  for (char *p = t[1]; *p; p++) *p = (char)toupper((unsigned char)*p);
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  if (!strcmp(t[1], "UMAX")) { bool accepted = umaxBegin(); serialSendf(accepted ? "OK" : "ERR,NOTRUN"); }
-  else if (!strcmp(t[1], "RES")) {
-   resFromWash = false; if (resStart(0x0F, RES_OWNER_MENU)) serialSendf("OK");
-   else { serialSendf("ERR,BUSY"); }
-  } else {
-   int8_t tt = testByName(t[1]);
-   if (tt < 0) { serialSendf("ERR,TEST"); return; }
-   curTest = tt;
-   if (sg.inj > cfg.cyl) sg.inj = cfg.cyl;
-    sg.mask &= (uint8_t)((1U << cfg.cyl) - 1U); if (!sg.mask) sg.mask = (uint8_t)(1U << (sg.inj - 1));
-   bool accepted = beginTest();
-   if (accepted) serialSendf("OK"); else { serialSendf("ERR,NOTRUN"); }
-  }
- }
- else if (!strcmp(c, "STOP")) {   
-  serialStopPending = false;
-  if (washDrainActive) { serialSendf("OK"); return; }
-  pumpHardOff();
-  digitalWrite(PIN_RAIL, RELAY_OFF);
-  if (screen == SCR_COIL) coilCancelRequested = true;
-  resAbort = true;
-  if (screen == SCR_CAL && calStage == 2) leakCalCancel();
-  else if (calSessPending() || (screen == SCR_CAL && calSessActive())) calSessStop();
-  else if (screen == SCR_RES) {
-   resFromWash = false;
-   if (!resBusy) gotoScreen(SCR_MAIN, -1);
-  }
-  else if (screen == SCR_UMAX) umaxEnd(false);
-  else if (screen == SCR_QC) qcEnd();
-  else if (screen == SCR_LEAKT) lkEnd();
-  else if (screen == SCR_RUN) finishTest(false, testPrepActive ? 0 : millis() - testStart);
-  else if (screen == SCR_PAUSE) finishTest(false, lastEl);
-  if (!washDrainActive) { injStop(); injOn = false; }
-  pumpOfsLock = false;
-  serialSendf("OK");
- }
- else if (!strcmp(c, "LIVE") && n >= 3) {
-  long r = L(1), p = L(2);
-  if (screen == SCR_RUN && curTest == TST_MANUAL) { man.rpm = constrain(r, 300, 6500); man.pulse = constrain(p, 500, 20000); lastSig = 0xFFFFFFFF; }
-  else { serialSendf("ERR,NOTRUN"); return; }
-  serialSendf("OK");
- }
- else if (!strcmp(c, "NEXT")) { if (screen == SCR_UMAX) { umNext = true; serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "DIRTY") && n >= 2) {
-  if (screen == SCR_UMAX && umPhase == UP_ASK) { umDirty = (uint8_t)atoi(t[1]) & 0x0F; umGotDirty = true; serialSendf("OK"); }
-  else serialSendf("ERR,NOTRUN");
- }
- else if (!strcmp(c, "PUMPOFS") && n >= 2) {
-  if ((screen == SCR_RUN || screen == SCR_UMAX) && !pumpOfsLock) { pumpOfs = (int8_t)constrain(atoi(t[1]), -(int)PUMP_OFS_MAX, (int)PUMP_OFS_MAX); lastSig = 0xFFFFFFFF; serialSendf("OK"); }
-  else serialSendf("ERR,NOTRUN");
- }
- else if (!strcmp(c, "SENS")) {
-  serialSendf("SENS,%d,%u,%u,%d,%u", (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (unsigned)(pumpCur * 10.0f + 0.5f), (int)pumpOfs, (tblOk ? 3 : 0) | (pumpCtl ? 4 : 0) | (!ENABLE_VOLTAGE_SENSOR ? 8 : 0) | (!ENABLE_LIQUID_TEMP_SENSOR ? 16 : 0));
- }
- else if (!strcmp(c, "TEL") && n >= 2) { telOn = atoi(t[1]) != 0; serialSendf("OK"); }
- else if (!strcmp(c, "PUMPCTL") && n >= 2) {
-  if (!storageMutationAllowed()) serialSendf("ERR,BUSY");
-  else {
-   pumpCtl = L(1) != 0;
-   pumpFallbackPct = PUMP_DEF_WORK; pumpOfs = 0;
-   if (saveCfg()) serialSendf("OK"); else serialSendf("ERR,NVS");
-   dirty = true;
-  }
- }
- 
- else if (!strcmp(c, "GETCS")) sendCset();
- else if (!strcmp(c, "SETCS") && n >= 19) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  cset.qs = L(1) / 10.0f;
-  for (int i = 0; i < 5; i++) cset.dead[i] = (uint16_t)constrain(L(2 + i), 0, 60000);
-  cset.vref = L(7) / 10.0f; cset.tref = L(8) / 10.0f;
-  float requestedVk = L(9) / 1000.0f;
-  if (fabsf(requestedVk - cset.vk) > 0.0005f) {
-   cset.vk = requestedVk;
-   sensorCal.voltageScale = requestedVk;
-   sensorCal.voltageCalibrated = false; // A technician edit is not a verified meter calibration.
-   calSaveSensorCal();
-  }
-  cset.tmax = L(10) / 10.0f;
-  cset.pctMax = L(11) / 10.0f; cset.pctMinStart = L(12) / 10.0f; cset.deadheadSec = (uint16_t)constrain(L(13), 0, 60000);
-  cset.pTarget = (uint16_t)constrain(L(14), 0, 60000); cset.qcTol = (uint16_t)constrain(L(15), 0, 60000); cset.leakLimit = (uint16_t)constrain(L(16), 0, 60000);
-  cset.smooth = L(17) ? 1 : 0; cset.qcStep = (uint8_t)constrain(L(18), 0, 255);
-  calSaveSet(); calRebuildTable(); blobFlushTick(); serialSendf("OK"); sendCset();
- }
- else if (!strcmp(c, "VCAL") && n >= 2) {   
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-#if ENABLE_VOLTAGE_SENSOR
-  float meas = L(1) / 100.0f;
-  float oldScale = sensorCal.voltageCalibrated ? sensorCal.voltageScale : cset.vk;
-  float raw = supplyV / oldScale;
-  if (!voltOk || meas < 5.0f || meas > 20.0f || raw < 1.0f) serialSendf("ERR,SENSOR");
-  else {
-   sensorCal.voltageScale = constrain(meas / raw, 0.5f, 2.0f);
-   sensorCal.voltageCalibrated = true;
-   cset.vk = sensorCal.voltageScale;
-   calSaveSet(); calSaveSensorCal(); blobFlushTick();
-   serialSendf("OK,%d", (int)(cset.vk * 1000.0f + 0.5f));
-  }
-#else
-  serialSendf("ERR,SENSOR");
-#endif
- }
- else if (!strcmp(c, "TCAL") && n >= 2) {   
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-#if ENABLE_LIQUID_TEMP_SENSOR
-  float referenceC = L(1) / 10.0f;
-  float offset = referenceC - tempRawC;
-  if (!tempOk) serialSendf("ERR,SENSOR");
-  else if (!tempStable()) serialSendf("ERR,UNSTABLE");
-  else if (!isfinite(offset) || offset < -20.0f || offset > 20.0f) serialSendf("ERR,RANGE");
-  else {
-   sensorCal.tempOffsetC = offset;
-   sensorCal.tempCalibrated = true;
-   calSaveSensorCal(); blobFlushTick();
-   tempC = tempRawC + sensorCal.tempOffsetC;
-   serialSendf("OK,%d", (int)lroundf(sensorCal.tempOffsetC * 10.0f));
-  }
-#else
-  serialSendf("ERR,SENSOR");
-#endif
- }
- 
- else if (!strcmp(c, "CALSTART")) {
-  if (!(calIdle() || calSessActive())) { serialSendf("ERR,BUSY"); return; }
-  if (calSessActive()) calSessStop();
-  bool started = (who == AUTH_SER) && calSessBegin(CM_MAIN, n >= 2 ? (uint8_t)L(1) : calCur, 0, 0, 1); serialSendf(started ? "OK" : "ERR,NA");
- }
- else if (!strcmp(c, "CALGRID") && n >= 3) {
-  if (!(calIdle() || calSessActive())) { serialSendf("ERR,BUSY"); return; }
-  if (calSessActive()) calSessStop();
-  bool started = (who == AUTH_SER) && calSessBegin(CM_GRID, 0, (uint8_t)L(1), (uint8_t)L(2), 1); serialSendf(started ? "OK" : "ERR,NA");
- }
- else if (!strcmp(c, "CALSTOP")) { if (calSessActive() || calSessPending()) calSessStop(); serialSendf("OK"); }
- else if (!strcmp(c, "CALNEXT"))   serialSendf(calNext(1) ? "OK" : "ERR,NA");
- else if (!strcmp(c, "CALPREV"))   serialSendf(calPrev(1) ? "OK" : "ERR,NA");
- else if (!strcmp(c, "CALREPEAT")) serialSendf(calRepeat(1) ? "OK" : "ERR,NA");
- else if (!strcmp(c, "CALGOTO") && n >= 2) serialSendf(calJump((uint8_t)L(1), 1) ? "OK" : "ERR,NA");
- else if ((!strcmp(c, "CALPCT") || !strcmp(c, "CALADJ")) && n >= 2) {
-  if (!calSessActive()) { serialSendf("ERR,NOTRUN"); return; }
-  if (cs.paused) { serialSendf("ERR,PAUSED"); return; }   
-  if (!strcmp(c, "CALPCT")) calSetAbs(L(1) / 10.0f, 1); else calAdjust(L(1) / 10.0f, 1);   
-  phoneHbAt = millis(); serialSendf("OK");
- }
- else if (!strcmp(c, "CALREC")) {
-  uint8_t rc = calRecord(n >= 2 && L(1) != 0);
-  if (rc == RC_OK) serialSendf("OK"); else serialSendf("ERR,REC,%u", rc);
- }
- 
- else if (!strcmp(c, "PTS")) {
-  for (uint8_t i = 0; i < calN; i++) serialSendf("PT,%u,%ld,%ld,%u,%u,%u,%u", i, lroundf(calPts[i].q * 100.0f), lroundf(calPts[i].pct * 100.0f), calPts[i].v10, calPts[i].step, calPts[i].w, calPts[i].n);
-  serialSendf("PTS_END,%u", calN);
- }
- else if (!strcmp(c, "TBLGET")) {
-  if (!tblOk) { serialSendf("TBL_END,0,0"); return; }
-  for (int i = 0; i < 64; i++) { int k = i * (TBL_N - 1) / 63; float q = tblQ0 + (tblQ1 - tblQ0) * k / (float)(TBL_N - 1); serialSendf("TB,%d,%ld,%ld", i, lroundf(q * 100.0f), lroundf(tblPct[k] * 100.0f)); }
-  serialSendf("TBL_END,64,1");
- }
- else if (!strcmp(c, "PTADD") && n >= 3) {   // PTADD,q×100,pct×100[,v10[,bulk]]
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  float q = L(1) / 100.0f, p = L(2) / 100.0f;
-  if (q < 0 || q > 5000 || p < 0 || p > 100) { serialSendf("ERR,RANGE"); return; }
-  if (!calAddPoint(q, p, (uint8_t)(n >= 4 ? L(3) : 0), 255)) { serialSendf("ERR,FULL"); return; }
-  if (!(n >= 5 && L(4))) { calRebuildTable(); calSavePts(); }
-  serialSendf("OK");
- }
- else if (!strcmp(c, "PTSET") && n >= 4) {
-  int i = (int)L(1);
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  if (i < 0 || i >= calN) { serialSendf("ERR,RANGE"); return; }
-  calPts[i].q = L(2) / 100.0f; calPts[i].pct = constrain(L(3) / 100.0f, 0.0f, 100.0f); calPts[i].w = 1; calPts[i].step = 255;
-  calCommitPoints(); serialSendf("OK");
- }
- else if (!strcmp(c, "PTDEL") && n >= 2) {
-  int i = (int)L(1);
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  if (i < 0 || i >= calN) { serialSendf("ERR,RANGE"); return; }
-  calDelPoint((uint8_t)i); calCommitPoints(); serialSendf("OK");
- }
- else if (!strcmp(c, "PTCLR")) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  calN = 0; memset(calDone, 0, sizeof(calDone)); calCommitPoints(); calSaveSteps(); serialSendf("OK");
- }
- else if (!strcmp(c, "CALFIN")) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  calNormalize(); calRebuildTable(); calSavePts(); calSaveSteps(); calSaveGrid(); serialSendf("OK");
- }
- 
- else if (!strcmp(c, "STP")) {
-  for (uint8_t i = 0; i < calNSteps; i++) serialSendf("SP,%u,%u,%u,%u,%u", i, calSteps[i].rpm, calSteps[i].pulse, calSteps[i].mask, calIsDone(i) ? 1 : 0);
-  serialSendf("STP_END,%u,%u", calNSteps, calCur);
- }
- else if (!strcmp(c, "STPSET") && n >= 5) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  if (calStepSet((uint8_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint8_t)L(4))) { calSaveSteps(); serialSendf("OK"); } else serialSendf("ERR,RANGE");
- }
- else if (!strcmp(c, "STPADD") && n >= 4) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  if (calStepAdd((uint16_t)L(1), (uint16_t)L(2), (uint8_t)L(3))) { if (!(n >= 5 && L(4))) calSaveSteps(); serialSendf("OK"); } else serialSendf("ERR,FULL");
- }
- else if (!strcmp(c, "STPDEL") && n >= 2) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  if (calStepDel((uint8_t)L(1))) { calSaveSteps(); calSavePts(); calRebuildTable(); serialSendf("OK"); } else serialSendf("ERR,RANGE");
- }
- else if (!strcmp(c, "STPGEN") && n >= 6) {   
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  if (L(1) < 500 || L(2) > 20000 || L(1) >= L(2) || L(3) < 300 || L(4) > 6500 || L(3) > L(4) || L(5) < 2 || L(5) > CAL_MAXSTEPS - 1) { serialSendf("ERR,RANGE"); return; }
-  calAutoGen((uint16_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint16_t)L(4), (uint8_t)L(5));
-  for (uint8_t i = 0; i < calN; i++) calPts[i].step = 255;
-  calSaveSteps(); calSavePts(); serialSendf("OK,%u", calNSteps);
- }
- 
- else if (!strcmp(c, "GRID")) {
-  serialSendf("GA,%d,%d,%d,%d,%d,%d", (int)lroundf(grid.vAx[0] * 10), (int)lroundf(grid.vAx[1] * 10), (int)lroundf(grid.vAx[2] * 10), (int)lroundf(grid.tAx[0] * 10), (int)lroundf(grid.tAx[1] * 10), (int)lroundf(grid.tAx[2] * 10));
-  for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) serialSendf("GF,%d,%d,%ld,%d", i, j, lroundf(grid.f[i][j] * 1000.0f), (grid.filled >> (i * 3 + j)) & 1);
-  serialSendf("GRID_END");
- }
- else if (!strcmp(c, "GRIDSET") && n >= 4) {
-  int i = (int)L(1), j = (int)L(2);
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  if (i < 0 || i > 2 || j < 0 || j > 2 || L(3) < 500 || L(3) > 1500) { serialSendf("ERR,RANGE"); return; }
-  grid.f[i][j] = L(3) / 1000.0f; grid.filled |= (uint16_t)(1 << (i * 3 + j)); calSaveGrid(); serialSendf("OK");
- }
- else if (!strcmp(c, "GRIDAX") && n >= 7) {
-  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
-  float v[3] = {L(1) / 10.0f, L(2) / 10.0f, L(3) / 10.0f}, tt[3] = {L(4) / 10.0f, L(5) / 10.0f, L(6) / 10.0f};
-  if (!(v[0] < v[1] && v[1] < v[2] && tt[0] < tt[1] && tt[1] < tt[2]) || v[0] < 5 || v[2] > 20 || tt[0] < -20 || tt[2] > 100) { serialSendf("ERR,RANGE"); return; }
-  for (int i = 0; i < 3; i++) { grid.vAx[i] = v[i]; grid.tAx[i] = tt[i]; }
-  calSaveGrid(); serialSendf("OK");
- }
- else if (!strcmp(c, "CALFAC")) {   
-  if (!factoryResetAllowed()) serialSendf("ERR,BUSY");
-  else {
-   bool cOk = calFactoryReset(); bool pOk = authFactoryClear(); bool bOk = true;
-   if (!cOk) calSettingsValid = false;
-   if (!pOk) authStorageFault = true;
-   serialSendf((cOk && pOk && bOk) ? "OK" : "ERR,NVS");
-  }
- }
- 
- else if (!strcmp(c, "LEAKGO") || !strcmp(c, "LEAKP1") || !strcmp(c, "LEAKP2")) serialSendf("ERR,DISABLED");
- else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_RUN && curTest == TST_LEAK) { serialPressOK = true; serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "LEAKX")) { if (screen == SCR_RUN && curTest == TST_LEAK) { finishTest(false, millis() - testStart); serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "QCSTART")) { if (!calIdle()) serialSendf("ERR,BUSY"); else { bool started = (who == AUTH_SER) && qcBegin(); serialSendf(started ? "OK" : "ERR,NOCAL"); } }
- else if (!strcmp(c, "QCP") && n >= 2) { if (screen == SCR_QC) { qcSetReading((int)L(1)); serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "OK") || !strcmp(c, "BACK")) {   
-  const uint16_t okScreens = (uint16_t)((1u << SCR_CONFIRM) | (1u << SCR_RES) | (1u << SCR_RUN) | (1u << SCR_PAUSE) | (1u << SCR_DONE) | (1u << SCR_UMAX) | (1u << SCR_QC) | (1u << SCR_LEAKT));
-  if (!((okScreens >> screen) & 1)) { serialSendf("ERR,SCREEN"); return; }
-  if (c[0] == 'O') serialPressOK = true; else serialPressBack = true;
-  serialSendf("OK");
- }
-
- else serialSendf("ERR,CMD");
-}
-void serialTick() {
- if (!linkUp() || !authOk(AUTH_SER, 1)) return;
- uint32_t now = millis();
- static uint32_t stLast = 0;
- if (stOn && now - stLast >= 500) { stLast = now; sendStatus(); }
- if (!telOn || now - telLastSend < 300) return;
- telLastSend = now;
- bool inj = (screen == SCR_RUN || screen == SCR_UMAX) && injOn;
- serialSendf("T,%u,%u,%u,%lu,%lu,%lu,%u,%u,%d,%d,%u", screen, curTest, umPhase,
-  (unsigned long)(inj ? g_rpm : 0), (unsigned long)(inj ? g_pulseUs : 0), (unsigned long)telRemain, g_mask,
-  (unsigned)(pumpCur * 10.0f + 0.5f), (int)pumpOfs, (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f));
-}
-
 // ============================== MAIN / SETUP / LOOP =========================
 // ============================================================================
 //  INJECTOR_PRO_V5.ino : Firmware 5.0-dev
@@ -588,11 +32,6 @@ void serialTick() {
 // and calibration automatically after a watchdog/panic causes avoidable data
 // loss and flash writes. Persistent records are validated by their own format,
 // length, magic and CRC checks during load; reset cause alone never wipes them.
-static bool resetRequiresCredentialAndCalibrationClear(esp_reset_reason_t reason) {
- (void)reason;
- return false;
-}
-
 // Larger stack for the PCHIP calibration rebuild path on ESP32-WROOM.
 SET_LOOP_TASK_STACK_SIZE(12 * 1024);
 
@@ -677,24 +116,6 @@ bool storageCanWriteNow() {
  return pumpMode == PM_OFF && !injOn && !g_run && !resBusy &&
         (!calSessActive() || calCheckpointWindow);
 }
-static void memoryDiagTick() {
-#if INJ_MEM_DEBUG
- static uint32_t lastAt = 0;
- uint32_t now = millis();
- if (!serialLink && (uint32_t)(now - lastAt) >= 10000U) {
-  lastAt = now;
-  if (Serial.availableForWrite() < 160) return; 
-  UBaseType_t stackWords = uxTaskGetStackHighWaterMark(NULL);
-  Serial.printf("[MEM] free=%u min=%u largest=%u stack_hw=%u loop_max_us=%lu oled_last_us=%lu oled_max_us=%lu txDropped=%u reset=%d cfgSaveFault=%u blobSaveFault=%u authStorageFault=%u\n",
-   (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-   (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT),
-   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
-   (unsigned)stackWords, (unsigned long)g_loopMaxUs,
-   (unsigned long)g_displayLastUs, (unsigned long)g_displayMaxUs,
-   (int)esp_reset_reason(), cfgSaveFault ? 1U : 0U, blobSaveFault ? 1U : 0U, authStorageFault ? 1U : 0U);
- }
-#endif
-}
 // Independent actuator watchdog: unlike the loop/task watchdog, this timer
 // still runs when loop() is blocked in a pump-only, rail-prime or resistance state.
 static void actuatorWatchdogCb(void *) {
@@ -735,16 +156,8 @@ void setup() {
  for (int i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
  pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, RELAY_OFF);
  pinMode(PIN_RAIL, OUTPUT); digitalWrite(PIN_RAIL, RELAY_OFF);
- Serial.setTxBufferSize(1024);
- Serial.begin(115200);
  enableLoopWDT();
  g_loopBeatMs = millis();
- const esp_reset_reason_t bootResetReason = esp_reset_reason();
- const bool clearPersistentDataAfterFaultReset =
-     resetRequiresCredentialAndCalibrationClear(bootResetReason);
- bool resetCalibrationClearOk = true;
- bool resetPasswordsClearOk = true;
- Serial.printf("[BOOT] reset_reason=%d\n", (int)bootResetReason);
  analogSetPinAttenuation(PIN_RES, ADC_6db);   // see RES_ADC_SAT_MV in config.h
 #if ENABLE_VOLTAGE_SENSOR
  analogSetPinAttenuation(PIN_VSENS, ADC_11db);
@@ -765,26 +178,14 @@ void setup() {
  Wire.setClock(400000);
  Wire.setTimeOut(20);
  displayReady = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
- if (!displayReady) Serial.println("OLED not found; outputs locked OFF; actuator commands are rejected.");
+
  if (displayReady) display.cp437(true);
  
  loadCfg();      feedLoopWDT();
- if (clearPersistentDataAfterFaultReset) {
-  resetCalibrationClearOk = calFactoryReset();
-  resetPasswordsClearOk = authFactoryClear();
-  Serial.printf("[BOOT] fault-reset cleanup: calibration=%s passwords=%s\n",
-                resetCalibrationClearOk ? "OK" : "FAILED",
-                resetPasswordsClearOk ? "OK" : "FAILED");
- }
- authLoad();     feedLoopWDT();
  calLoadAll();   feedLoopWDT();
- // Fail closed if NVS cleanup failed: old calibration or PINs cannot be reused.
- if (clearPersistentDataAfterFaultReset && !resetCalibrationClearOk)
-  calSettingsValid = false;
- if (clearPersistentDataAfterFaultReset && !resetPasswordsClearOk)
-  authStorageFault = true;
+
  pumpInit();     feedLoopWDT();
- if (!injRmtInit()) Serial.println("RMT INIT FAILED: injector outputs will remain disabled");
+ if (!injRmtInit()) { injRmtFault = true; }
  feedLoopWDT();
  feedLoopWDT();
  if (displayReady) {
@@ -798,7 +199,7 @@ void setup() {
  screen = SCR_MAIN;
  flipDir = 1;
  if (!actuatorWatchdogStart()) {
-  Serial.println("FATAL: actuator watchdog unavailable; all actuators locked OFF");
+
   injRmtFault = true;
   pumpHardOff();
   digitalWrite(PIN_RAIL, RELAY_OFF);
@@ -814,7 +215,6 @@ void loop() {
  static bool ntcStopHandled = false, deadStopHandled = false, injFaultHandled = false;
  pumpTick();
  beepTick();
- memoryDiagTick();
  injRmtUpdate();
  if (injRmtFault && !injFaultHandled) { injFaultHandled = true; emergencyStop(); }
  if (!injRmtFault) injFaultHandled = false;
@@ -829,15 +229,13 @@ void loop() {
  if (pumpOor && (screen == SCR_RUN || screen == SCR_UMAX)) emergencyStop();  
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   
  oledHealthProbeTick();
- serialPoll();
- serialProcess();
  if (!displayReady) {
   pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop(); injOn = false;
   if (resBusy) { resAbort = true; resTick(); }
-  serialTick(); feedLoopWDT(); delay(10); return;
+  feedLoopWDT(); delay(10); return;
  }
 
- calSafetyTick(serialLink);
+ calSafetyTick();
  lkTick();
  alarmBeepTick();
  static uint32_t washStopBeepAt = 0;
@@ -846,12 +244,9 @@ void loop() {
  bool nextStep = btnPressed(btnNext);
  bool prevStep = btnPressed(btnPrev);
  int d = (nextStep ? 1 : 0) - (prevStep ? 1 : 0);
- bool serialOkPress = serialPressOK.exchange(false, std::memory_order_acq_rel);
- bool serialBackPress = serialPressBack.exchange(false, std::memory_order_acq_rel);
- bool okBtn = btnPressed(btnOk) || serialOkPress;
+ bool okBtn = btnPressed(btnOk);
  bool ok = okBtn;
- bool back = btnPressed(btnBack) || serialBackPress;
- if (ok || back || d) authTouch(0);
+ bool back = btnPressed(btnBack);
  static uint32_t lastDraw = 0, lastAnim = 0;
  switch (screen) {
   case SCR_MAIN: {
@@ -903,7 +298,6 @@ void loop() {
     };
     // Serial OK is a discrete tap. A physical press toggles on release;
     // holding OK for 800 ms advances without also toggling the selection.
-    if (serialOkPress) toggleSelectedInjector();
     if (btnOk.state) {
      if (!sgHoldAt) sgHoldAt = now;
      else if (!sgHoldAdvanced && now - sgHoldAt >= 800U) {
@@ -952,15 +346,12 @@ void loop() {
     beep(2200, 20);
     if (setIdx == 0)      startOneParam(P_CFG_CYL, SCR_SETTINGS);
     else if (setIdx == 1) startOneParam(P_CFG_TIME, SCR_SETTINGS);
-    else if (setIdx == 2) startPinFlow(PA_PUMPCTL);   
-    else if (setIdx == 3) startPinFlow(PA_CAL);       
-    else if (setIdx == 4) startPinFlow(PA_FAC);       
+    else if (setIdx == 2) runPinAction(PA_PUMPCTL);   
+    else if (setIdx == 3) runPinAction(PA_CAL);       
+    else if (setIdx == 4) runPinAction(PA_FAC);       
     else { saveAll(); gotoScreen(SCR_MAIN, -1); }
    }
    if (back) { beep(1500, 20); saveAll(); gotoScreen(SCR_MAIN, -1); }
-   break;
-  case SCR_PIN:
-   pinUiLoop(d, ok, back);
    break;
   case SCR_CONFIRM:
    if (ok) beginTest();
@@ -1076,11 +467,8 @@ void loop() {
     if (!facHold) facHold = millis();
     if ((uint32_t)(millis() - facHold) >= 2000U) {
      bool calOk = calFactoryReset();
-     bool pinOk = authFactoryClear();
-     bool bondsOk = true;
      if (!calOk) calSettingsValid = false;
-     if (!pinOk) authStorageFault = true;
-     facMessageOk = calOk && pinOk;
+     facMessageOk = calOk;
      beep(facMessageOk ? 2000 : 600, facMessageOk ? 80 : 350);
      facMessageActive = true; facMessageAt = millis();
      facHold = 0; facArmed = false; dirty = true;
@@ -1102,7 +490,7 @@ void loop() {
  if (millis() - lastAnim >= animIntervalMs) {
   lastAnim = millis();
   animF++;
-  if (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_PARAM || screen == SCR_PIN ||
+  if (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_PARAM || 
     screen == SCR_PAUSE || screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_FACTORY || screen == SCR_QC || screen == SCR_LEAKT) dirty = true;
   else if ((alarmFlags && screen != SCR_RUN)) dirty = true;   
  }
@@ -1125,7 +513,6 @@ void loop() {
  blobFlushTick();
  pumpSaveLastTick();
  calCheckpointTick();
- serialTick();
  feedLoopWDT();
  delay(1);
  const uint32_t loopElapsedUs = micros() - loopStartUs;
