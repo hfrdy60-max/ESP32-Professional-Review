@@ -434,7 +434,7 @@ enum ResOwner : uint8_t {
 
 // Fixed approved injector resistance window: 9.0 to 17.0 ohm.
 // These limits are deliberately not user-adjustable; out-of-range injectors
-// must never become pulse-eligible through a Bluetooth setting or stale NVS value.
+// must never become pulse-eligible through a remote setting or stale NVS value.
 const uint16_t resOkMinT = 90, resOkMaxT = 170;
 inline bool resInRange(uint16_t tenths) { return tenths >= resOkMinT && tenths <= resOkMaxT; }
 uint8_t classify(uint16_t tenths) {
