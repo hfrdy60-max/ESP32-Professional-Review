@@ -366,7 +366,6 @@ if (stopped) { portENTER_CRITICAL(&injRmtMux); injRmtReconfiguring = false; port
 
 enum { CM_OFF = 0, CM_MAIN = 1 };
 enum { RC_OK = 0, RC_SETTLE, RC_DOWN, RC_DEAD, RC_FULL, RC_PAUSED, RC_ZERO, RC_IDLE };
-enum { CW_DOWN = 1 };
 struct CalSess {
 uint8_t mode; uint8_t idx; float pct; int8_t lastDir; uint32_t stepT0, moveT; float v0; uint8_t src; bool paused;
 bool dirAsk; uint32_t dirAskT; uint32_t savedAt;
@@ -383,7 +382,6 @@ static uint8_t calMapped() { return cs.idx; }
 static uint8_t calLimit() { return calNSteps; }
 uint32_t calStabSec() { uint32_t t0 = max(cs.stepT0, cs.moveT); return (millis() - t0) / 1000; }
 bool calInWindow() { return true; }
-uint8_t calWarnMask() { return (cs.mode != CM_OFF && cs.lastDir < 0) ? CW_DOWN : 0; }
 static bool calApplyStep() {
 const CalStepDef &s = calSteps[calMapped()];
 injOn = false;
@@ -1505,7 +1503,6 @@ drawNum1(2, 32, pt); drawSmall(2 + num1Width(pt) + 3, 32, "ms");
 const FaImg *w[8]; uint8_t nw = 0;
 if (alarmFlags & AL_DEAD) w[nw++] = &NC_ALM_DEAD;
 if (cs.paused) w[nw++] = &NC_PAUSED;
-uint8_t wm = calWarnMask();
 if (cs.savedAt && millis() - cs.savedAt < 1200) { drawFaCenter(UM_C_SAVED, 48); return; }
 bool forceCounter = false;
 if (calMsgRc && millis() - calMsgAt < 1500) { const FaImg *m = rcImg(calMsgRc); if (m) { drawFaCenter(*m, 48); return; } forceCounter = true; }
