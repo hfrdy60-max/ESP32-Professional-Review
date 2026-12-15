@@ -1,12 +1,6 @@
 name: Injector Pro V5 Core 3.x build
 
 on:
-  push:
-    branches:
-      - injector-pro-v5-no-serial-no-auth
-    paths:
-      - "firmware/5.0.0/5HEADERS/**"
-      - ".github/workflows/injector-pro-v5-core3-build.yml"
   workflow_dispatch:
 
 jobs:
