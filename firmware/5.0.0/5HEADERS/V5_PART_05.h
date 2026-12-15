@@ -1,27 +1,3 @@
-#if ENABLE_BLE
-// Remove every stored BLE bond (used by Factory Reset so old phones must pair again).
-static bool bleClearBonds() {
- int n = esp_ble_get_bond_device_num();
- if (n < 0) return false;
- if (n == 0) return true;
- if ((size_t)n > (((size_t)-1) / sizeof(esp_ble_bond_dev_t))) return false;
- esp_ble_bond_dev_t *list = (esp_ble_bond_dev_t *)malloc(sizeof(esp_ble_bond_dev_t) * (size_t)n);
- if (!list) return false;
- int cnt = n;
- bool ok = (esp_ble_get_bond_device_list(&cnt, list) == ESP_OK);
- if (ok && (cnt < 0 || cnt > n)) ok = false;
- if (ok) {
-  for (int i = 0; i < cnt; i++) {
-   if (esp_ble_remove_bond_device(list[i].bd_addr) != ESP_OK) ok = false;
-  }
- }
- free(list);
- return ok;
-}
-#else
-static bool bleClearBonds() { return true; }
-#endif
-
 void emergencyStop() {
  
  bool prepWasActive = testPrepActive;
@@ -47,58 +23,36 @@ void emergencyStop() {
  else if (screen == SCR_PAUSE) finishTest(false, lastEl);
 }
 
-static bool bleCycleActive() {
+static bool serialCycleActive() {
  return injOn || pumpMode != PM_OFF || resBusy || calSessActive() ||
         screen == SCR_RUN || screen == SCR_PAUSE || screen == SCR_UMAX ||
         screen == SCR_QC || screen == SCR_LEAKT || screen == SCR_COIL;
 }
-static void linkLossTick() {
- if (bleLostEvent) bleLostEvent = false;  
- if (!bleDisconnectGraceActive) return;
- if (bleConnected) { bleDisconnectGraceActive = false; bleDisconnectAt = 0; phoneLostFlag = false; return; }
- if ((uint32_t)(millis() - bleDisconnectAt) < BLE_LOSS_GRACE_MS) return;
- bleDisconnectGraceActive = false;
- bleDisconnectAt = 0;
- if (bleCycleRemoteOwned && bleCycleActive()) {
-  phoneLostFlag = true;
-  emergencyStop();
- }
- bleCycleRemoteOwned = false;
-}
-void bleProcess() {
- if (bleProcessing) return; 
- bleProcessing = true;
- if (bleTakeAuthReset()) authClear(AUTH_BLE);
- 
- if (bleErrLong) { bleErrLong = (uint8_t)(bleErrLong - 1U); bleSendf("ERR,LONG"); }
- else if (bleErrFull) { bleErrFull = (uint8_t)(bleErrFull - 1U); bleSendf("ERR,QFULL"); }
- #if ENABLE_BLE
- if (txDropped && txFree() > 32) { uint16_t d = txDropped; txDropped = 0; bleSendf("ERR,TXDROP,%u", d); }
- #endif
+void serialProcess() {
+ if (serialProcessing) return;
+ serialProcessing = true;
+ if (serialErrLong) { serialErrLong = (uint8_t)(serialErrLong - 1U); serialSendf("ERR,LONG"); }
+ else if (serialErrFull) { serialErrFull = (uint8_t)(serialErrFull - 1U); serialSendf("ERR,QFULL"); }
  for (uint8_t k = 0; k < 2; k++) {
-  char tmp[96]; uint8_t src = AUTH_SER; bool haveCommand = false;
-  portENTER_CRITICAL(&bleMux);
-  if (bleQT != bleQH) {
-   strcpy(tmp, bleQ[bleQT].s); src = bleQ[bleQT].src;
-   bleQT = (uint8_t)((bleQT + 1U) % 16U);
+  char tmp[96]; bool haveCommand = false;
+  portENTER_CRITICAL(&serialMux);
+  if (serialQT != serialQH) {
+   strcpy(tmp, serialQ[serialQT].s);
+   serialQT = (uint8_t)((serialQT + 1U) % 16U);
    haveCommand = true;
   }
-  portEXIT_CRITICAL(&bleMux);
+  portEXIT_CRITICAL(&serialMux);
   if (!haveCommand) break;
-  // A command already popped just before disconnect must not outlive its BLE peer.
-  // STOP is always honored, even if the link vanished immediately after it arrived.
-  if (src == AUTH_BLE && !bleConnected && strcmp(tmp, "STOP") != 0) continue;
-  cmdSrc = src;
-  if (src == AUTH_SER && !serialLink) { serialLink = true; if (!bleConnected) telOn = false; }   // only a complete line marks a serial host
-  bleCmd(tmp);
+  cmdSrc = AUTH_SER;
+  if (!serialLink) { serialLink = true; telOn = false; }
+  serialCmd(tmp);
  }
- linkLossTick();
- bleProcessing = false;
+ serialProcessing = false;
 }
 void serialPoll() {
  for (uint8_t budget = 0; budget < 64 && Serial.available(); budget++) {
   char c = (char)Serial.read();
-  bleFeedSrc(AUTH_SER, c);
+  serialFeedSrc(AUTH_SER, c);
  }
 }
 static bool calIdle();
@@ -112,7 +66,7 @@ static int8_t testByName(const char *s) {
  if (!strcmp(s, "SINGLE"))  return TST_SINGLE;
  return -1;
 }
-static bool bleSetKey(const char *k, long v) {
+static bool serialSetKey(const char *k, long v) {
  if      (!strcmp(k, "cyl"))    { uint8_t oldCyl = cfg.cyl; cfg.cyl = constrain(v, 1, 4); if (cfg.cyl != oldCyl) cylChanged(); }
  else if (!strcmp(k, "time"))   cfg.timeSec = constrain(v, 10, 600);
  else if (!strcmp(k, "mrpm"))   man.rpm = constrain(v, 300, 6500);
@@ -133,23 +87,23 @@ static bool bleSetKey(const char *k, long v) {
 static bool calIdle() { return !calSessPending() && (idleScr() || (screen == SCR_CAL && calStage == 0)); }
 
 static void sendStatus() {
- uint8_t lvlNow = authLevel(AUTH_BLE); if (!lvlNow) lvlNow = authLevel(AUTH_SER);
+ uint8_t lvlNow = authLevel(AUTH_SER); if (!lvlNow) lvlNow = authLevel(AUTH_SER);
  uint16_t fl = (tempOk ? 1U : 0U) | (voltOk ? 2U : 0U) | (pumpCtl ? 4U : 0U) | (tblOk ? 8U : 0U) |
                 (lvlNow >= 1 ? 16U : 0U) | (lvlNow >= 2 ? 128U : 0U) | (cs.paused ? 32U : 0U) |
                 (pinIsSet() ? 64U : 0U) | (sensorCal.voltageCalibrated ? 256U : 0U) |
                 (sensorCal.tempCalibrated ? 512U : 0U) | (pumpManualFallbackActive() ? 1024U : 0U);
- bleSendf("ST,%d,%d,%u,%u,%u,%u,%u", (int)(supplyV * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(pumpCur * 10.0f + 0.5f), (unsigned)(pumpQ * 10.0f + 0.5f), (unsigned)alarmFlags, (unsigned)fl, (unsigned)screen);
+ serialSendf("ST,%d,%d,%u,%u,%u,%u,%u", (int)(supplyV * 10.0f + 0.5f), (int)(tempC * 10.0f), (unsigned)(pumpCur * 10.0f + 0.5f), (unsigned)(pumpQ * 10.0f + 0.5f), (unsigned)alarmFlags, (unsigned)fl, (unsigned)screen);
  if (calSessActive()) {
   const CalStepDef &s = calSteps[calMapped()];
   float q = calStepQ(s, supplyV);
-  bleSendf("CS,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u", cs.mode, cs.idx, calLimit(), s.rpm, s.pulse, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f),
+  serialSendf("CS,%u,%u,%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u", cs.mode, cs.idx, calLimit(), s.rpm, s.pulse, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f),
    (unsigned)calStabSec(), calWarnMask(), (int)cs.lastDir, cs.paused ? 1 : 0, cs.gn, (calIsDone(calMapped()) ? 1 : 0));
  }
- if (lk.st) bleSendf("LK,%u,%u,%d,%d,%d", lk.st, (unsigned)lkRemainSec(), (int)lk.p1, (int)lk.p2, lk.pass ? 1 : 0);
- if (qc.st) bleSendf("QC,%u,%d,%u,%d,%d", qc.st, (int)qc.reading, (unsigned)cset.pTarget, (int)qc.diff, qc.bad ? 1 : 0);
+ if (lk.st) serialSendf("LK,%u,%u,%d,%d,%d", lk.st, (unsigned)lkRemainSec(), (int)lk.p1, (int)lk.p2, lk.pass ? 1 : 0);
+ if (qc.st) serialSendf("QC,%u,%d,%u,%d,%d", qc.st, (int)qc.reading, (unsigned)cset.pTarget, (int)qc.diff, qc.bad ? 1 : 0);
 }
 static void sendCset() {
- bleSendf("CSET,%d,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u", (int)(cset.qs * 10.0f + 0.5f), cset.dead[0], cset.dead[1], cset.dead[2], cset.dead[3], cset.dead[4],
+ serialSendf("CSET,%d,%u,%u,%u,%u,%u,%d,%d,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u", (int)(cset.qs * 10.0f + 0.5f), cset.dead[0], cset.dead[1], cset.dead[2], cset.dead[3], cset.dead[4],
   (int)(cset.vref * 10.0f + 0.5f), (int)(cset.tref * 10.0f + 0.5f), (int)(cset.vk * 1000.0f + 0.5f), (int)(cset.tmax * 10.0f + 0.5f),
   (int)(cset.pctMax * 10.0f + 0.5f), (int)(cset.pctMinStart * 10.0f + 0.5f), cset.deadheadSec, cset.pTarget, cset.qcTol, cset.leakLimit, cset.smooth, cset.qcStep);
 }
@@ -259,7 +213,7 @@ static bool cmdNumericRangesValid(const char *c, int n, const long a[24]) {
 #undef ARG_IN
  return true;
 }
-void bleCmd(char *line) {
+void serialCmd(char *line) {
  char *t[24];
  long numericArgs[24] = {0};
  int n = 0; bool tooManyArgs = false;
@@ -267,21 +221,21 @@ void bleCmd(char *line) {
   if (n < (int)(sizeof(t) / sizeof(t[0]))) t[n++] = s;
   else { tooManyArgs = true; break; }
  }
- if (tooManyArgs) { bleSendf("ERR,ARG"); return; }
+ if (tooManyArgs) { serialSendf("ERR,ARG"); return; }
  if (!n) return;
  for (char *p = t[0]; *p; p++) *p = (char)toupper((unsigned char)*p);
  const char *c = t[0];
- if (!cmdArgCountValid(c, n)) { bleSendf("ERR,ARG"); return; }
+ if (!cmdArgCountValid(c, n)) { serialSendf("ERR,ARG"); return; }
  uint8_t who = cmdSrc;
  uint8_t need = cmdLevel(c);
  if (resBusy) {   
   static const char *const okBusy[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STOP", "STATUS", "TEL", "WATCH", "HB"};
   bool allowed = false;
   for (size_t i = 0; i < sizeof(okBusy) / sizeof(okBusy[0]); i++) if (!strcmp(c, okBusy[i])) allowed = true;
-  if (!allowed) { bleSendf("ERR,BUSY"); return; }
+  if (!allowed) { serialSendf("ERR,BUSY"); return; }
  }
  if (need > 0) {
-  if (!authOk(who, need)) { bleSendf(authLevel(who) ? "ERR,PERM" : "ERR,AUTH"); return; }
+  if (!authOk(who, need)) { serialSendf(authLevel(who) ? "ERR,PERM" : "ERR,AUTH"); return; }
   authTouch(who);
  }
  {  
@@ -293,90 +247,88 @@ void bleCmd(char *line) {
   for (int i = 1; i < n; i++) {
    if (!strcmp(c, "SET") && i == 1) continue; 
    if (textCommand) continue;
-   if (!parseLongStrict(t[i], numericArgs[i])) { bleSendf("ERR,ARG"); return; }
+   if (!parseLongStrict(t[i], numericArgs[i])) { serialSendf("ERR,ARG"); return; }
   }
   if (!strcmp(c, "SET") && n >= 3 && !parseLongStrict(t[2], numericArgs[2])) {
-   bleSendf("ERR,ARG"); return;
+   serialSendf("ERR,ARG"); return;
   }
  }
- if (!cmdNumericRangesValid(c, n, numericArgs)) { bleSendf("ERR,RANGE"); return; }
+ if (!cmdNumericRangesValid(c, n, numericArgs)) { serialSendf("ERR,RANGE"); return; }
  auto L = [&](int i) -> long { return (i >= 0 && i < n) ? numericArgs[i] : 0L; };
  if (!displayReady) {
   if (!strcmp(c, "STOP")) {
-   bleStopPending = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
-   resAbort = true; injStop(); injOn = false; bleCycleRemoteOwned = false;
-   bleSendf("OK"); return;
+   serialStopPending = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+   resAbort = true; injStop(); injOn = false; serialSendf("OK"); return;
   }
   static const char *const noDisplayAllowed[] = {"PING", "HELLO", "AUTH", "LOGOUT", "STATUS", "TEL", "WATCH", "HB", "GETCFG", "SENS", "ACK"};
   bool allowed = false;
   for (size_t i = 0; i < sizeof(noDisplayAllowed) / sizeof(noDisplayAllowed[0]); i++) if (!strcmp(c, noDisplayAllowed[i])) { allowed = true; break; }
-  if (!allowed) { bleSendf("ERR,DISPLAY"); return; }
+  if (!allowed) { serialSendf("ERR,DISPLAY"); return; }
  }
- if (!strcmp(c, "PING")) bleSendf("PONG");
- else if (!strcmp(c, "HELLO")) bleSendf("HI,%s,%u,%u,%u,%u,%u", FW_VER, cfg.cyl, pinIsSet(AUTH_TECH) ? 1 : 0, authLevel(who), pinIsSet(AUTH_OP) ? 1 : 0, PROTO_VER);
+ if (!strcmp(c, "PING")) serialSendf("PONG");
+ else if (!strcmp(c, "HELLO")) serialSendf("HI,%s,%u,%u,%u,%u,%u", FW_VER, cfg.cyl, pinIsSet(AUTH_TECH) ? 1 : 0, authLevel(who), pinIsSet(AUTH_OP) ? 1 : 0, PROTO_VER);
  else if (!strcmp(c, "AUTH") && n >= 2) {
-  if (!pinIsSet(AUTH_TECH)) { bleSendf("ERR,NOPIN"); return; }
-  if (bleCycleActive()) { bleSendf("ERR,BUSY"); return; }   // PIN hashing must never run while actuators are active
+  if (!pinIsSet(AUTH_TECH)) { serialSendf("ERR,NOPIN"); return; }
+  if (serialCycleActive()) { serialSendf("ERR,BUSY"); return; }   // PIN hashing must never run while actuators are active
   uint8_t lv = 0, r = pinTry(t[1], &lv);
-  if (r == 0) { authGrant(who, lv); if (who == AUTH_BLE) bleAuthedOnce = true; bleSendf("OK,AUTH,%u", lv); }
-  else if (r == 2) bleSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
-  else bleSendf("ERR,PIN");
+  if (r == 0) { authGrant(who, lv); serialSendf("OK,AUTH,%u", lv); }
+  else if (r == 2) serialSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
+  else serialSendf("ERR,PIN");
  }
- else if (!strcmp(c, "PINSET")) { bleSendf("ERR,LOCAL"); }   
+ else if (!strcmp(c, "PINSET")) { serialSendf("ERR,LOCAL"); }   
  else if (!strcmp(c, "PINCHG") && n >= 3) {   
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
   uint8_t lv = 0, r = pinTry(t[1], &lv);
-  if (r == 2) bleSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
-  else if (r != 0 || lv != AUTH_TECH) bleSendf("ERR,PIN");
-  else if (!pinValidFormat(t[2], PIN_MIN_TECH)) bleSendf("ERR,FMT");
-  else bleSendf(pinStore(t[2], AUTH_TECH) ? "OK" : "ERR,NVS");
+  if (r == 2) serialSendf("ERR,LOCK,%lu", (unsigned long)pinLockLeftSec());
+  else if (r != 0 || lv != AUTH_TECH) serialSendf("ERR,PIN");
+  else if (!pinValidFormat(t[2], PIN_MIN_TECH)) serialSendf("ERR,FMT");
+  else serialSendf(pinStore(t[2], AUTH_TECH) ? "OK" : "ERR,NVS");
  }
  else if (!strcmp(c, "OPPIN") && n >= 2) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (!pinValidFormat(t[1], PIN_MIN_OP)) bleSendf("ERR,FMT");
-  else bleSendf(pinStore(t[1], AUTH_OP) ? "OK" : "ERR,NVS");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  if (!pinValidFormat(t[1], PIN_MIN_OP)) serialSendf("ERR,FMT");
+  else serialSendf(pinStore(t[1], AUTH_OP) ? "OK" : "ERR,NVS");
  }   
  else if (!strcmp(c, "OPPINCLR")) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  bleSendf(pinClearOp() ? "OK" : "ERR,NVS");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  serialSendf(pinClearOp() ? "OK" : "ERR,NVS");
  }
- else if (!strcmp(c, "LOGOUT")) { authClear(who); bleSendf("OK"); }
- else if (!strcmp(c, "WATCH") && n >= 2) { stOn = atoi(t[1]) != 0; bleSendf("OK"); }
+ else if (!strcmp(c, "LOGOUT")) { authClear(who); serialSendf("OK"); }
+ else if (!strcmp(c, "WATCH") && n >= 2) { stOn = atoi(t[1]) != 0; serialSendf("OK"); }
  else if (!strcmp(c, "STATUS")) sendStatus();
  else if (!strcmp(c, "HB")) { phoneHbAt = millis(); }
- else if (!strcmp(c, "ACK")) { bleSendf(alarmAckOver() ? "OK" : "ERR,HOT"); }
+ else if (!strcmp(c, "ACK")) { serialSendf(alarmAckOver() ? "OK" : "ERR,HOT"); }
  else if (!strcmp(c, "GETCFG")) {
-  bleSendf("CFG,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", cfg.cyl, cfg.timeSec, man.rpm, man.pulse, man.timeSec,
+  serialSendf("CFG,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", cfg.cyl, cfg.timeSec, man.rpm, man.pulse, man.timeSec,
    sg.inj, sg.rpm, sg.pulse, sg.sec, ultraSec, pumpCtl ? 1 : 0);
-  bleSendf("SGMASK,%u", sg.mask);
-  bleSendf("RESRNG,%u,%u", (unsigned)resOkMinT, (unsigned)resOkMaxT);
+  serialSendf("SGMASK,%u", sg.mask);
+  serialSendf("RESRNG,%u,%u", (unsigned)resOkMinT, (unsigned)resOkMaxT);
  }
  else if (!strcmp(c, "SET") && n >= 3) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  bleSendf(bleSetKey(t[1], L(2)) ? "OK" : "ERR,KEY");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  serialSendf(serialSetKey(t[1], L(2)) ? "OK" : "ERR,KEY");
  }
  else if (!strcmp(c, "START") && n >= 2) {
-  if (alarmOverLatch) { bleSendf("ERR,HOT"); return; }
+  if (alarmOverLatch) { serialSendf("ERR,HOT"); return; }
   for (char *p = t[1]; *p; p++) *p = (char)toupper((unsigned char)*p);
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (!strcmp(t[1], "UMAX")) { bool accepted = umaxBegin(who == AUTH_BLE); bleSendf(accepted ? "OK" : "ERR,NOTRUN"); }
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  if (!strcmp(t[1], "UMAX")) { bool accepted = umaxBegin(); serialSendf(accepted ? "OK" : "ERR,NOTRUN"); }
   else if (!strcmp(t[1], "RES")) {
-   resFromWash = false; bleCycleRemoteOwned = (who == AUTH_BLE);
-   if (resStart(0x0F, RES_OWNER_MENU)) bleSendf("OK");
-   else { bleCycleRemoteOwned = false; bleSendf("ERR,BUSY"); }
+   resFromWash = false; if (resStart(0x0F, RES_OWNER_MENU)) serialSendf("OK");
+   else { serialSendf("ERR,BUSY"); }
   } else {
    int8_t tt = testByName(t[1]);
-   if (tt < 0) { bleSendf("ERR,TEST"); return; }
+   if (tt < 0) { serialSendf("ERR,TEST"); return; }
    curTest = tt;
    if (sg.inj > cfg.cyl) sg.inj = cfg.cyl;
     sg.mask &= (uint8_t)((1U << cfg.cyl) - 1U); if (!sg.mask) sg.mask = (uint8_t)(1U << (sg.inj - 1));
-   bool accepted = beginTest(who == AUTH_BLE);
-   if (accepted) bleSendf("OK"); else { bleCycleRemoteOwned = false; bleSendf("ERR,NOTRUN"); }
+   bool accepted = beginTest();
+   if (accepted) serialSendf("OK"); else { serialSendf("ERR,NOTRUN"); }
   }
  }
  else if (!strcmp(c, "STOP")) {   
-  bleStopPending = false;
-  if (washDrainActive) { bleSendf("OK"); return; }
+  serialStopPending = false;
+  if (washDrainActive) { serialSendf("OK"); return; }
   pumpHardOff();
   digitalWrite(PIN_RAIL, RELAY_OFF);
   if (screen == SCR_COIL) coilCancelRequested = true;
@@ -394,40 +346,40 @@ void bleCmd(char *line) {
   else if (screen == SCR_PAUSE) finishTest(false, lastEl);
   if (!washDrainActive) { injStop(); injOn = false; }
   pumpOfsLock = false;
-  bleSendf("OK");
+  serialSendf("OK");
  }
  else if (!strcmp(c, "LIVE") && n >= 3) {
   long r = L(1), p = L(2);
   if (screen == SCR_RUN && curTest == TST_MANUAL) { man.rpm = constrain(r, 300, 6500); man.pulse = constrain(p, 500, 20000); lastSig = 0xFFFFFFFF; }
-  else { bleSendf("ERR,NOTRUN"); return; }
-  bleSendf("OK");
+  else { serialSendf("ERR,NOTRUN"); return; }
+  serialSendf("OK");
  }
- else if (!strcmp(c, "NEXT")) { if (screen == SCR_UMAX) { umNext = true; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "NEXT")) { if (screen == SCR_UMAX) { umNext = true; serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "DIRTY") && n >= 2) {
-  if (screen == SCR_UMAX && umPhase == UP_ASK) { umDirty = (uint8_t)atoi(t[1]) & 0x0F; umGotDirty = true; bleSendf("OK"); }
-  else bleSendf("ERR,NOTRUN");
+  if (screen == SCR_UMAX && umPhase == UP_ASK) { umDirty = (uint8_t)atoi(t[1]) & 0x0F; umGotDirty = true; serialSendf("OK"); }
+  else serialSendf("ERR,NOTRUN");
  }
  else if (!strcmp(c, "PUMPOFS") && n >= 2) {
-  if ((screen == SCR_RUN || screen == SCR_UMAX) && !pumpOfsLock) { pumpOfs = (int8_t)constrain(atoi(t[1]), -(int)PUMP_OFS_MAX, (int)PUMP_OFS_MAX); lastSig = 0xFFFFFFFF; bleSendf("OK"); }
-  else bleSendf("ERR,NOTRUN");
+  if ((screen == SCR_RUN || screen == SCR_UMAX) && !pumpOfsLock) { pumpOfs = (int8_t)constrain(atoi(t[1]), -(int)PUMP_OFS_MAX, (int)PUMP_OFS_MAX); lastSig = 0xFFFFFFFF; serialSendf("OK"); }
+  else serialSendf("ERR,NOTRUN");
  }
  else if (!strcmp(c, "SENS")) {
-  bleSendf("SENS,%d,%u,%u,%d,%u", (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (unsigned)(pumpCur * 10.0f + 0.5f), (int)pumpOfs, (tblOk ? 3 : 0) | (pumpCtl ? 4 : 0) | (!ENABLE_VOLTAGE_SENSOR ? 8 : 0) | (!ENABLE_LIQUID_TEMP_SENSOR ? 16 : 0));
+  serialSendf("SENS,%d,%u,%u,%d,%u", (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f), (unsigned)(pumpCur * 10.0f + 0.5f), (int)pumpOfs, (tblOk ? 3 : 0) | (pumpCtl ? 4 : 0) | (!ENABLE_VOLTAGE_SENSOR ? 8 : 0) | (!ENABLE_LIQUID_TEMP_SENSOR ? 16 : 0));
  }
- else if (!strcmp(c, "TEL") && n >= 2) { telOn = atoi(t[1]) != 0; bleSendf("OK"); }
+ else if (!strcmp(c, "TEL") && n >= 2) { telOn = atoi(t[1]) != 0; serialSendf("OK"); }
  else if (!strcmp(c, "PUMPCTL") && n >= 2) {
-  if (!storageMutationAllowed()) bleSendf("ERR,BUSY");
+  if (!storageMutationAllowed()) serialSendf("ERR,BUSY");
   else {
    pumpCtl = L(1) != 0;
    pumpFallbackPct = PUMP_DEF_WORK; pumpOfs = 0;
-   if (saveCfg()) bleSendf("OK"); else bleSendf("ERR,NVS");
+   if (saveCfg()) serialSendf("OK"); else serialSendf("ERR,NVS");
    dirty = true;
   }
  }
  
  else if (!strcmp(c, "GETCS")) sendCset();
  else if (!strcmp(c, "SETCS") && n >= 19) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
   cset.qs = L(1) / 10.0f;
   for (int i = 0; i < 5; i++) cset.dead[i] = (uint16_t)constrain(L(2 + i), 0, 60000);
   cset.vref = L(7) / 10.0f; cset.tref = L(8) / 10.0f;
@@ -442,198 +394,190 @@ void bleCmd(char *line) {
   cset.pctMax = L(11) / 10.0f; cset.pctMinStart = L(12) / 10.0f; cset.deadheadSec = (uint16_t)constrain(L(13), 0, 60000);
   cset.pTarget = (uint16_t)constrain(L(14), 0, 60000); cset.qcTol = (uint16_t)constrain(L(15), 0, 60000); cset.leakLimit = (uint16_t)constrain(L(16), 0, 60000);
   cset.smooth = L(17) ? 1 : 0; cset.qcStep = (uint8_t)constrain(L(18), 0, 255);
-  calSaveSet(); calRebuildTable(); blobFlushTick(); bleSendf("OK"); sendCset();
+  calSaveSet(); calRebuildTable(); blobFlushTick(); serialSendf("OK"); sendCset();
  }
  else if (!strcmp(c, "VCAL") && n >= 2) {   
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
 #if ENABLE_VOLTAGE_SENSOR
   float meas = L(1) / 100.0f;
   float oldScale = sensorCal.voltageCalibrated ? sensorCal.voltageScale : cset.vk;
   float raw = supplyV / oldScale;
-  if (!voltOk || meas < 5.0f || meas > 20.0f || raw < 1.0f) bleSendf("ERR,SENSOR");
+  if (!voltOk || meas < 5.0f || meas > 20.0f || raw < 1.0f) serialSendf("ERR,SENSOR");
   else {
    sensorCal.voltageScale = constrain(meas / raw, 0.5f, 2.0f);
    sensorCal.voltageCalibrated = true;
    cset.vk = sensorCal.voltageScale;
    calSaveSet(); calSaveSensorCal(); blobFlushTick();
-   bleSendf("OK,%d", (int)(cset.vk * 1000.0f + 0.5f));
+   serialSendf("OK,%d", (int)(cset.vk * 1000.0f + 0.5f));
   }
 #else
-  bleSendf("ERR,SENSOR");
+  serialSendf("ERR,SENSOR");
 #endif
  }
  else if (!strcmp(c, "TCAL") && n >= 2) {   
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
 #if ENABLE_LIQUID_TEMP_SENSOR
   float referenceC = L(1) / 10.0f;
   float offset = referenceC - tempRawC;
-  if (!tempOk) bleSendf("ERR,SENSOR");
-  else if (!tempStable()) bleSendf("ERR,UNSTABLE");
-  else if (!isfinite(offset) || offset < -20.0f || offset > 20.0f) bleSendf("ERR,RANGE");
+  if (!tempOk) serialSendf("ERR,SENSOR");
+  else if (!tempStable()) serialSendf("ERR,UNSTABLE");
+  else if (!isfinite(offset) || offset < -20.0f || offset > 20.0f) serialSendf("ERR,RANGE");
   else {
    sensorCal.tempOffsetC = offset;
    sensorCal.tempCalibrated = true;
    calSaveSensorCal(); blobFlushTick();
    tempC = tempRawC + sensorCal.tempOffsetC;
-   bleSendf("OK,%d", (int)lroundf(sensorCal.tempOffsetC * 10.0f));
+   serialSendf("OK,%d", (int)lroundf(sensorCal.tempOffsetC * 10.0f));
   }
 #else
-  bleSendf("ERR,SENSOR");
+  serialSendf("ERR,SENSOR");
 #endif
  }
  
  else if (!strcmp(c, "CALSTART")) {
-  if (!(calIdle() || calSessActive())) { bleSendf("ERR,BUSY"); return; }
+  if (!(calIdle() || calSessActive())) { serialSendf("ERR,BUSY"); return; }
   if (calSessActive()) calSessStop();
-  bool started = calSessBegin(CM_MAIN, n >= 2 ? (uint8_t)L(1) : calCur, 0, 0, 1); bleCycleRemoteOwned = started && (who == AUTH_BLE); bleSendf(started ? "OK" : "ERR,NA");
+  bool started = calSessBegin(CM_MAIN, n >= 2 ? (uint8_t)L(1) : calCur, 0, 0, 1);  = started && (who == AUTH_SER); serialSendf(started ? "OK" : "ERR,NA");
  }
  else if (!strcmp(c, "CALGRID") && n >= 3) {
-  if (!(calIdle() || calSessActive())) { bleSendf("ERR,BUSY"); return; }
+  if (!(calIdle() || calSessActive())) { serialSendf("ERR,BUSY"); return; }
   if (calSessActive()) calSessStop();
-  bool started = calSessBegin(CM_GRID, 0, (uint8_t)L(1), (uint8_t)L(2), 1); bleCycleRemoteOwned = started && (who == AUTH_BLE); bleSendf(started ? "OK" : "ERR,NA");
+  bool started = calSessBegin(CM_GRID, 0, (uint8_t)L(1), (uint8_t)L(2), 1);  = started && (who == AUTH_SER); serialSendf(started ? "OK" : "ERR,NA");
  }
- else if (!strcmp(c, "CALSTOP")) { if (calSessActive() || calSessPending()) calSessStop(); bleSendf("OK"); }
- else if (!strcmp(c, "CALNEXT"))   bleSendf(calNext(1) ? "OK" : "ERR,NA");
- else if (!strcmp(c, "CALPREV"))   bleSendf(calPrev(1) ? "OK" : "ERR,NA");
- else if (!strcmp(c, "CALREPEAT")) bleSendf(calRepeat(1) ? "OK" : "ERR,NA");
- else if (!strcmp(c, "CALGOTO") && n >= 2) bleSendf(calJump((uint8_t)L(1), 1) ? "OK" : "ERR,NA");
+ else if (!strcmp(c, "CALSTOP")) { if (calSessActive() || calSessPending()) calSessStop(); serialSendf("OK"); }
+ else if (!strcmp(c, "CALNEXT"))   serialSendf(calNext(1) ? "OK" : "ERR,NA");
+ else if (!strcmp(c, "CALPREV"))   serialSendf(calPrev(1) ? "OK" : "ERR,NA");
+ else if (!strcmp(c, "CALREPEAT")) serialSendf(calRepeat(1) ? "OK" : "ERR,NA");
+ else if (!strcmp(c, "CALGOTO") && n >= 2) serialSendf(calJump((uint8_t)L(1), 1) ? "OK" : "ERR,NA");
  else if ((!strcmp(c, "CALPCT") || !strcmp(c, "CALADJ")) && n >= 2) {
-  if (!calSessActive()) { bleSendf("ERR,NOTRUN"); return; }
-  if (cs.paused) { bleSendf("ERR,PAUSED"); return; }   
+  if (!calSessActive()) { serialSendf("ERR,NOTRUN"); return; }
+  if (cs.paused) { serialSendf("ERR,PAUSED"); return; }   
   if (!strcmp(c, "CALPCT")) calSetAbs(L(1) / 10.0f, 1); else calAdjust(L(1) / 10.0f, 1);   
-  phoneHbAt = millis(); bleSendf("OK");
+  phoneHbAt = millis(); serialSendf("OK");
  }
  else if (!strcmp(c, "CALREC")) {
   uint8_t rc = calRecord(n >= 2 && L(1) != 0);
-  if (rc == RC_OK) bleSendf("OK"); else bleSendf("ERR,REC,%u", rc);
+  if (rc == RC_OK) serialSendf("OK"); else serialSendf("ERR,REC,%u", rc);
  }
  
  else if (!strcmp(c, "PTS")) {
-  for (uint8_t i = 0; i < calN; i++) bleSendf("PT,%u,%ld,%ld,%u,%u,%u,%u", i, lroundf(calPts[i].q * 100.0f), lroundf(calPts[i].pct * 100.0f), calPts[i].v10, calPts[i].step, calPts[i].w, calPts[i].n);
-  bleSendf("PTS_END,%u", calN);
+  for (uint8_t i = 0; i < calN; i++) serialSendf("PT,%u,%ld,%ld,%u,%u,%u,%u", i, lroundf(calPts[i].q * 100.0f), lroundf(calPts[i].pct * 100.0f), calPts[i].v10, calPts[i].step, calPts[i].w, calPts[i].n);
+  serialSendf("PTS_END,%u", calN);
  }
  else if (!strcmp(c, "TBLGET")) {
-  if (!tblOk) { bleSendf("TBL_END,0,0"); return; }
-  for (int i = 0; i < 64; i++) { int k = i * (TBL_N - 1) / 63; float q = tblQ0 + (tblQ1 - tblQ0) * k / (float)(TBL_N - 1); bleSendf("TB,%d,%ld,%ld", i, lroundf(q * 100.0f), lroundf(tblPct[k] * 100.0f)); }
-  bleSendf("TBL_END,64,1");
+  if (!tblOk) { serialSendf("TBL_END,0,0"); return; }
+  for (int i = 0; i < 64; i++) { int k = i * (TBL_N - 1) / 63; float q = tblQ0 + (tblQ1 - tblQ0) * k / (float)(TBL_N - 1); serialSendf("TB,%d,%ld,%ld", i, lroundf(q * 100.0f), lroundf(tblPct[k] * 100.0f)); }
+  serialSendf("TBL_END,64,1");
  }
  else if (!strcmp(c, "PTADD") && n >= 3) {   // PTADD,q×100,pct×100[,v10[,bulk]]
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
   float q = L(1) / 100.0f, p = L(2) / 100.0f;
-  if (q < 0 || q > 5000 || p < 0 || p > 100) { bleSendf("ERR,RANGE"); return; }
-  if (!calAddPoint(q, p, (uint8_t)(n >= 4 ? L(3) : 0), 255)) { bleSendf("ERR,FULL"); return; }
+  if (q < 0 || q > 5000 || p < 0 || p > 100) { serialSendf("ERR,RANGE"); return; }
+  if (!calAddPoint(q, p, (uint8_t)(n >= 4 ? L(3) : 0), 255)) { serialSendf("ERR,FULL"); return; }
   if (!(n >= 5 && L(4))) { calRebuildTable(); calSavePts(); }
-  bleSendf("OK");
+  serialSendf("OK");
  }
  else if (!strcmp(c, "PTSET") && n >= 4) {
   int i = (int)L(1);
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (i < 0 || i >= calN) { bleSendf("ERR,RANGE"); return; }
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  if (i < 0 || i >= calN) { serialSendf("ERR,RANGE"); return; }
   calPts[i].q = L(2) / 100.0f; calPts[i].pct = constrain(L(3) / 100.0f, 0.0f, 100.0f); calPts[i].w = 1; calPts[i].step = 255;
-  calCommitPoints(); bleSendf("OK");
+  calCommitPoints(); serialSendf("OK");
  }
  else if (!strcmp(c, "PTDEL") && n >= 2) {
   int i = (int)L(1);
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (i < 0 || i >= calN) { bleSendf("ERR,RANGE"); return; }
-  calDelPoint((uint8_t)i); calCommitPoints(); bleSendf("OK");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  if (i < 0 || i >= calN) { serialSendf("ERR,RANGE"); return; }
+  calDelPoint((uint8_t)i); calCommitPoints(); serialSendf("OK");
  }
  else if (!strcmp(c, "PTCLR")) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  calN = 0; memset(calDone, 0, sizeof(calDone)); calCommitPoints(); calSaveSteps(); bleSendf("OK");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  calN = 0; memset(calDone, 0, sizeof(calDone)); calCommitPoints(); calSaveSteps(); serialSendf("OK");
  }
  else if (!strcmp(c, "CALFIN")) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  calNormalize(); calRebuildTable(); calSavePts(); calSaveSteps(); calSaveGrid(); bleSendf("OK");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  calNormalize(); calRebuildTable(); calSavePts(); calSaveSteps(); calSaveGrid(); serialSendf("OK");
  }
  
  else if (!strcmp(c, "STP")) {
-  for (uint8_t i = 0; i < calNSteps; i++) bleSendf("SP,%u,%u,%u,%u,%u", i, calSteps[i].rpm, calSteps[i].pulse, calSteps[i].mask, calIsDone(i) ? 1 : 0);
-  bleSendf("STP_END,%u,%u", calNSteps, calCur);
+  for (uint8_t i = 0; i < calNSteps; i++) serialSendf("SP,%u,%u,%u,%u,%u", i, calSteps[i].rpm, calSteps[i].pulse, calSteps[i].mask, calIsDone(i) ? 1 : 0);
+  serialSendf("STP_END,%u,%u", calNSteps, calCur);
  }
  else if (!strcmp(c, "STPSET") && n >= 5) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (calStepSet((uint8_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint8_t)L(4))) { calSaveSteps(); bleSendf("OK"); } else bleSendf("ERR,RANGE");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  if (calStepSet((uint8_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint8_t)L(4))) { calSaveSteps(); serialSendf("OK"); } else serialSendf("ERR,RANGE");
  }
  else if (!strcmp(c, "STPADD") && n >= 4) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (calStepAdd((uint16_t)L(1), (uint16_t)L(2), (uint8_t)L(3))) { if (!(n >= 5 && L(4))) calSaveSteps(); bleSendf("OK"); } else bleSendf("ERR,FULL");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  if (calStepAdd((uint16_t)L(1), (uint16_t)L(2), (uint8_t)L(3))) { if (!(n >= 5 && L(4))) calSaveSteps(); serialSendf("OK"); } else serialSendf("ERR,FULL");
  }
  else if (!strcmp(c, "STPDEL") && n >= 2) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (calStepDel((uint8_t)L(1))) { calSaveSteps(); calSavePts(); calRebuildTable(); bleSendf("OK"); } else bleSendf("ERR,RANGE");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  if (calStepDel((uint8_t)L(1))) { calSaveSteps(); calSavePts(); calRebuildTable(); serialSendf("OK"); } else serialSendf("ERR,RANGE");
  }
  else if (!strcmp(c, "STPGEN") && n >= 6) {   
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (L(1) < 500 || L(2) > 20000 || L(1) >= L(2) || L(3) < 300 || L(4) > 6500 || L(3) > L(4) || L(5) < 2 || L(5) > CAL_MAXSTEPS - 1) { bleSendf("ERR,RANGE"); return; }
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  if (L(1) < 500 || L(2) > 20000 || L(1) >= L(2) || L(3) < 300 || L(4) > 6500 || L(3) > L(4) || L(5) < 2 || L(5) > CAL_MAXSTEPS - 1) { serialSendf("ERR,RANGE"); return; }
   calAutoGen((uint16_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint16_t)L(4), (uint8_t)L(5));
   for (uint8_t i = 0; i < calN; i++) calPts[i].step = 255;
-  calSaveSteps(); calSavePts(); bleSendf("OK,%u", calNSteps);
+  calSaveSteps(); calSavePts(); serialSendf("OK,%u", calNSteps);
  }
  
  else if (!strcmp(c, "GRID")) {
-  bleSendf("GA,%d,%d,%d,%d,%d,%d", (int)lroundf(grid.vAx[0] * 10), (int)lroundf(grid.vAx[1] * 10), (int)lroundf(grid.vAx[2] * 10), (int)lroundf(grid.tAx[0] * 10), (int)lroundf(grid.tAx[1] * 10), (int)lroundf(grid.tAx[2] * 10));
-  for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) bleSendf("GF,%d,%d,%ld,%d", i, j, lroundf(grid.f[i][j] * 1000.0f), (grid.filled >> (i * 3 + j)) & 1);
-  bleSendf("GRID_END");
+  serialSendf("GA,%d,%d,%d,%d,%d,%d", (int)lroundf(grid.vAx[0] * 10), (int)lroundf(grid.vAx[1] * 10), (int)lroundf(grid.vAx[2] * 10), (int)lroundf(grid.tAx[0] * 10), (int)lroundf(grid.tAx[1] * 10), (int)lroundf(grid.tAx[2] * 10));
+  for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) serialSendf("GF,%d,%d,%ld,%d", i, j, lroundf(grid.f[i][j] * 1000.0f), (grid.filled >> (i * 3 + j)) & 1);
+  serialSendf("GRID_END");
  }
  else if (!strcmp(c, "GRIDSET") && n >= 4) {
   int i = (int)L(1), j = (int)L(2);
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (i < 0 || i > 2 || j < 0 || j > 2 || L(3) < 500 || L(3) > 1500) { bleSendf("ERR,RANGE"); return; }
-  grid.f[i][j] = L(3) / 1000.0f; grid.filled |= (uint16_t)(1 << (i * 3 + j)); calSaveGrid(); bleSendf("OK");
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
+  if (i < 0 || i > 2 || j < 0 || j > 2 || L(3) < 500 || L(3) > 1500) { serialSendf("ERR,RANGE"); return; }
+  grid.f[i][j] = L(3) / 1000.0f; grid.filled |= (uint16_t)(1 << (i * 3 + j)); calSaveGrid(); serialSendf("OK");
  }
  else if (!strcmp(c, "GRIDAX") && n >= 7) {
-  if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
+  if (!storageMutationAllowed()) { serialSendf("ERR,BUSY"); return; }
   float v[3] = {L(1) / 10.0f, L(2) / 10.0f, L(3) / 10.0f}, tt[3] = {L(4) / 10.0f, L(5) / 10.0f, L(6) / 10.0f};
-  if (!(v[0] < v[1] && v[1] < v[2] && tt[0] < tt[1] && tt[1] < tt[2]) || v[0] < 5 || v[2] > 20 || tt[0] < -20 || tt[2] > 100) { bleSendf("ERR,RANGE"); return; }
+  if (!(v[0] < v[1] && v[1] < v[2] && tt[0] < tt[1] && tt[1] < tt[2]) || v[0] < 5 || v[2] > 20 || tt[0] < -20 || tt[2] > 100) { serialSendf("ERR,RANGE"); return; }
   for (int i = 0; i < 3; i++) { grid.vAx[i] = v[i]; grid.tAx[i] = tt[i]; }
-  calSaveGrid(); bleSendf("OK");
+  calSaveGrid(); serialSendf("OK");
  }
  else if (!strcmp(c, "CALFAC")) {   
-  if (!factoryResetAllowed()) bleSendf("ERR,BUSY");
+  if (!factoryResetAllowed()) serialSendf("ERR,BUSY");
   else {
-   bool cOk = calFactoryReset(); bool pOk = authFactoryClear(); bool bOk = bleClearBonds();
+   bool cOk = calFactoryReset(); bool pOk = authFactoryClear(); bool bOk = true;
    if (!cOk) calSettingsValid = false;
    if (!pOk) authStorageFault = true;
-   bleSendf((cOk && pOk && bOk) ? "OK" : "ERR,NVS");
+   serialSendf((cOk && pOk && bOk) ? "OK" : "ERR,NVS");
   }
  }
  
- else if (!strcmp(c, "LEAKGO") || !strcmp(c, "LEAKP1") || !strcmp(c, "LEAKP2")) bleSendf("ERR,DISABLED");
- else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_RUN && curTest == TST_LEAK) { blePressOK = true; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "LEAKX")) { if (screen == SCR_RUN && curTest == TST_LEAK) { finishTest(false, millis() - testStart); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "QCSTART")) { if (!calIdle()) bleSendf("ERR,BUSY"); else { bool started = qcBegin(); bleCycleRemoteOwned = started && (who == AUTH_BLE); bleSendf(started ? "OK" : "ERR,NOCAL"); } }
- else if (!strcmp(c, "QCP") && n >= 2) { if (screen == SCR_QC) { qcSetReading((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKGO") || !strcmp(c, "LEAKP1") || !strcmp(c, "LEAKP2")) serialSendf("ERR,DISABLED");
+ else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_RUN && curTest == TST_LEAK) { serialPressOK = true; serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKX")) { if (screen == SCR_RUN && curTest == TST_LEAK) { finishTest(false, millis() - testStart); serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "QCSTART")) { if (!calIdle()) serialSendf("ERR,BUSY"); else { bool started = qcBegin();  = started && (who == AUTH_SER); serialSendf(started ? "OK" : "ERR,NOCAL"); } }
+ else if (!strcmp(c, "QCP") && n >= 2) { if (screen == SCR_QC) { qcSetReading((int)L(1)); serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); serialSendf("OK"); } else serialSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "OK") || !strcmp(c, "BACK")) {   
   const uint16_t okScreens = (uint16_t)((1u << SCR_CONFIRM) | (1u << SCR_RES) | (1u << SCR_RUN) | (1u << SCR_PAUSE) | (1u << SCR_DONE) | (1u << SCR_UMAX) | (1u << SCR_QC) | (1u << SCR_LEAKT));
-  if (!((okScreens >> screen) & 1)) { bleSendf("ERR,SCREEN"); return; }
-  if (c[0] == 'O') blePressOK = true; else blePressBack = true;
-  bleSendf("OK");
+  if (!((okScreens >> screen) & 1)) { serialSendf("ERR,SCREEN"); return; }
+  if (c[0] == 'O') serialPressOK = true; else serialPressBack = true;
+  serialSendf("OK");
  }
 
- else bleSendf("ERR,CMD");
+ else serialSendf("ERR,CMD");
 }
-void bleTick() {
- bleTxService();
-#if ENABLE_BLE
- if (bleNeedAdv && millis() - bleDiscAt > 500) { bleNeedAdv = false; BLEDevice::startAdvertising(); }
- 
- if (bleConnected && !bleAuthedOnce && bleServer && millis() - bleConnAt > UNAUTH_CONN_MS) { bleServer->disconnect(bleServer->getConnId()); bleConnAt = millis(); }
-#endif
- if (!linkUp()) return;
- if (!authOk(AUTH_BLE, 1) && !authOk(AUTH_SER, 1)) return;   
+void serialTick() {
+ if (!linkUp() || !authOk(AUTH_SER, 1)) return;
  uint32_t now = millis();
  static uint32_t stLast = 0;
  if (stOn && now - stLast >= 500) { stLast = now; sendStatus(); }
  if (!telOn || now - telLastSend < 300) return;
  telLastSend = now;
  bool inj = (screen == SCR_RUN || screen == SCR_UMAX) && injOn;
- bleSendf("T,%u,%u,%u,%lu,%lu,%lu,%u,%u,%d,%d,%u", screen, curTest, umPhase,
+ serialSendf("T,%u,%u,%u,%lu,%lu,%lu,%u,%u,%d,%d,%u", screen, curTest, umPhase,
   (unsigned long)(inj ? g_rpm : 0), (unsigned long)(inj ? g_pulseUs : 0), (unsigned long)telRemain, g_mask,
   (unsigned)(pumpCur * 10.0f + 0.5f), (int)pumpOfs, (int)(tempC * 10.0f), (unsigned)(supplyV * 10.0f + 0.5f));
 }
-
 
 // ============================== MAIN / SETUP / LOOP =========================
 // ============================================================================
@@ -747,11 +691,6 @@ static void memoryDiagTick() {
    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
    (unsigned)stackWords, (unsigned long)g_loopMaxUs,
    (unsigned long)g_displayLastUs, (unsigned long)g_displayMaxUs,
-#if ENABLE_BLE
-   (unsigned)txDropped,
-#else
-   0U,
-#endif
    (int)esp_reset_reason(), cfgSaveFault ? 1U : 0U, blobSaveFault ? 1U : 0U, authStorageFault ? 1U : 0U);
  }
 #endif
@@ -826,7 +765,7 @@ void setup() {
  Wire.setClock(400000);
  Wire.setTimeOut(20);
  displayReady = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
- if (!displayReady) Serial.println("OLED not found; outputs locked OFF. BLE diagnostics and STOP remain available; actuator commands are rejected.");
+ if (!displayReady) Serial.println("OLED not found; outputs locked OFF; actuator commands are rejected.");
  if (displayReady) display.cp437(true);
  
  loadCfg();      feedLoopWDT();
@@ -847,7 +786,7 @@ void setup() {
  pumpInit();     feedLoopWDT();
  if (!injRmtInit()) Serial.println("RMT INIT FAILED: injector outputs will remain disabled");
  feedLoopWDT();
- bleInit();      feedLoopWDT();
+ feedLoopWDT();
  if (displayReady) {
   for (uint8_t f = 0; f < 16; f++) {
    display.clearDisplay(); drawInjV(34, f); drawInjV(94, f + 3); display.display();
@@ -891,14 +830,14 @@ void loop() {
  if (alarmOverLatch) { if (!overHandled) { overHandled = true; emergencyStop(); } } else overHandled = false;   
  oledHealthProbeTick();
  serialPoll();
- bleProcess();
+ serialProcess();
  if (!displayReady) {
   pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop(); injOn = false;
   if (resBusy) { resAbort = true; resTick(); }
-  bleTick(); feedLoopWDT(); delay(10); return;
+  serialTick(); feedLoopWDT(); delay(10); return;
  }
 
- calSafetyTick(ENABLE_BLE && bleConnected);
+ calSafetyTick(serialLink);
  lkTick();
  alarmBeepTick();
  static uint32_t washStopBeepAt = 0;
@@ -907,11 +846,11 @@ void loop() {
  bool nextStep = btnPressed(btnNext);
  bool prevStep = btnPressed(btnPrev);
  int d = (nextStep ? 1 : 0) - (prevStep ? 1 : 0);
- bool bleOkPress = blePressOK.exchange(false, std::memory_order_acq_rel);
- bool bleBackPress = blePressBack.exchange(false, std::memory_order_acq_rel);
- bool okBtn = btnPressed(btnOk) || bleOkPress;
+ bool serialOkPress = serialPressOK.exchange(false, std::memory_order_acq_rel);
+ bool serialBackPress = serialPressBack.exchange(false, std::memory_order_acq_rel);
+ bool okBtn = btnPressed(btnOk) || serialOkPress;
  bool ok = okBtn;
- bool back = btnPressed(btnBack) || bleBackPress;
+ bool back = btnPressed(btnBack) || serialBackPress;
  if (ok || back || d) authTouch(0);
  static uint32_t lastDraw = 0, lastAnim = 0;
  switch (screen) {
@@ -962,9 +901,9 @@ void loop() {
      for (uint8_t i = 0; i < cfg.cyl; i++) if (sg.mask & (1U << i)) { sg.inj = i + 1; break; }
      dirty = true;
     };
-    // BLE OK is a discrete tap. A physical press toggles on release;
+    // Bluetooth OK is a discrete tap. A physical press toggles on release;
     // holding OK for 800 ms advances without also toggling the selection.
-    if (bleOkPress) toggleSelectedInjector();
+    if (serialOkPress) toggleSelectedInjector();
     if (btnOk.state) {
      if (!sgHoldAt) sgHoldAt = now;
      else if (!sgHoldAdvanced && now - sgHoldAt >= 800U) {
@@ -1043,12 +982,11 @@ void loop() {
    const bool autoAllowed = WASH_AUTOSTART_IF_OK && allHealthy;
    const bool resultDelayDone = (uint32_t)(millis() - resShownAt) >= 1000U;
    if (back) {
-    resFromWash = false; bleCycleRemoteOwned = false;
-    beep(1500, 20); gotoScreen(SCR_MAIN, -1);
+    resFromWash = false; beep(1500, 20); gotoScreen(SCR_MAIN, -1);
    } else if (resFromWash && resultDelayDone && (autoAllowed || ok)) {
     resFromWash = false;
-    if (injEnMask) { if (!launchTest()) bleCycleRemoteOwned = false; }
-    else { bleCycleRemoteOwned = false; beep(600, 350); gotoScreen(SCR_MAIN, -1); }
+    if (injEnMask) { if (!launchTest()) }
+    else { beep(600, 350); gotoScreen(SCR_MAIN, -1); }
    } else if (resFromWash && resultDelayDone && (uint32_t)(millis() - lastDraw) >= 100U) {
     dirty = true; lastDraw = millis();
    }
@@ -1139,10 +1077,10 @@ void loop() {
     if ((uint32_t)(millis() - facHold) >= 2000U) {
      bool calOk = calFactoryReset();
      bool pinOk = authFactoryClear();
-     bool bondsOk = bleClearBonds();
+     bool bondsOk = true;
      if (!calOk) calSettingsValid = false;
      if (!pinOk) authStorageFault = true;
-     facMessageOk = calOk && pinOk && bondsOk;
+     facMessageOk = calOk && pinOk;
      beep(facMessageOk ? 2000 : 600, facMessageOk ? 80 : 350);
      facMessageActive = true; facMessageAt = millis();
      facHold = 0; facArmed = false; dirty = true;
@@ -1166,7 +1104,7 @@ void loop() {
   animF++;
   if (screen == SCR_MAIN || screen == SCR_SETTINGS || screen == SCR_PARAM || screen == SCR_PIN ||
     screen == SCR_PAUSE || screen == SCR_UMAX || screen == SCR_CAL || screen == SCR_FACTORY || screen == SCR_QC || screen == SCR_LEAKT) dirty = true;
-  else if ((alarmFlags && screen != SCR_RUN) || blePassKey) dirty = true;   
+  else if ((alarmFlags && screen != SCR_RUN)) dirty = true;   
  }
  if ((d || ok || back) && flipAnimActive) flipAnimActive = false;
  flipAnimateTick();
@@ -1187,7 +1125,7 @@ void loop() {
  blobFlushTick();
  pumpSaveLastTick();
  calCheckpointTick();
- bleTick();
+ serialTick();
  feedLoopWDT();
  delay(1);
  const uint32_t loopElapsedUs = micros() - loopStartUs;
