@@ -1059,7 +1059,6 @@ void resTick() {
  }
 }
 void renderCurrent() {
- if (passkeyActive()) { drawPasskey(); return; }
  switch (screen) {
   case SCR_MAIN:     drawMain();       break;
   case SCR_SETTINGS: drawSettings();   break;
