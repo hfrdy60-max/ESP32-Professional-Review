@@ -262,8 +262,7 @@ void calSessStop() {
   calStage = 0;
  }
  injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false; deadStart = 0;
- calZeroStepDeadhead = false; bleCycleRemoteOwned = false;
- cs.mode = CM_OFF; cs.paused = false; phoneLostFlag = false; calStage = 0; dirty = true;
+ calZeroStepDeadhead = false; cs.mode = CM_OFF; cs.paused = false; phoneLostFlag = false; calStage = 0; dirty = true;
  flipDir = -1;
 }
 static bool calSessActivate(uint8_t mode, uint8_t idx, uint8_t gv, uint8_t gt, uint8_t src) {
@@ -404,7 +403,7 @@ uint8_t calRecord(bool force) {
   { char b[80]; snprintf(b, sizeof(b), "[CAL] SAVED step %u -> q=%.1f pct=%.1f (points=%u)", (unsigned)i, q, cs.pct, (unsigned)calN); calSerialDebug(b); }
 #endif
   pumpLastDuty = cs.pct; pumpSaveLast();
-  bleSendf("CALSAVED,%u,%u,%u,%u", (unsigned)i, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f), (unsigned)v10);
+  serialSendf("CALSAVED,%u,%u,%u,%u", (unsigned)i, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f), (unsigned)v10);
   uint8_t nx = i + 1; calCur = (nx < calNSteps) ? nx : i;
   calCheckpointPtsQueued = calSavePts();
   calCheckpointCurQueued = calSaveCur();
@@ -421,7 +420,7 @@ uint8_t calRecord(bool force) {
   if (cs.gn >= 3) {
    grid.f[cs.gv][cs.gt] = constrain(cs.gsum / 3.0f, 0.5f, 1.5f); grid.filled |= (uint16_t)(1 << (cs.gv * 3 + cs.gt));
    calSaveGrid();
-   bleSendf("GRIDSAVED,%u,%u,%u", (unsigned)cs.gv, (unsigned)cs.gt, (unsigned)(grid.f[cs.gv][cs.gt] * 1000.0f + 0.5f));
+   serialSendf("GRIDSAVED,%u,%u,%u", (unsigned)cs.gv, (unsigned)cs.gt, (unsigned)(grid.f[cs.gv][cs.gt] * 1000.0f + 0.5f));
    calSessStop();
   } else calGoto(cs.gn);
  }
@@ -443,7 +442,7 @@ void calCheckpointTick() {
  } else { calDoneAt = millis(); calSessStop(); }
 }
 
-void calSafetyTick(bool linkBle) {
+void calSafetyTick(bool serialHost) {
  if (cs.mode == CM_OFF) return;
  uint32_t now = millis();
 #if CAL_DEBUG
@@ -457,7 +456,7 @@ void calSafetyTick(bool linkBle) {
  if (cs.paused) return;
  if (!pumpSensorCalibrationReady()) { beep(600, 300); calSessStop(); return; }
  if (now - max(cs.stepT0, cs.moveT) > CAL_MAX_STEP_MS) { beep(600, 300); calSessStop(); return; }
- if (cs.src == 1 && linkBle && now - phoneHbAt > PHONE_HB_TIMEOUT_MS) calPause();
+ if (cs.src == 1 && serialHost && now - phoneHbAt > PHONE_HB_TIMEOUT_MS) calPause();
 }
 
 enum { LK_OFF = 0, LK_TIMER = 1, LK_P2 = 2, LK_RES = 3 };
@@ -480,7 +479,7 @@ void lkSetP1(int v) { lk.p1 = constrain(v, 0, 1000); dirty = true; }
 void lkSetP2(int v) { lk.p2 = constrain(v, 0, 1000); dirty = true; }
 void lkOk() {
  if (lk.st == LK_P2) { int drop = lk.p1 - lk.p2; if (drop < 0) drop = 0; lk.pass = (drop <= (int)cset.leakLimit); lk.st = LK_RES; beep(lk.pass ? 2200 : 600, lk.pass ? 120 : 350); dirty = true;
-  bleSendf("LKRES,%d,%d,%d,%d", (int)lk.p1, (int)lk.p2, drop, lk.pass ? 1 : 0); }
+  serialSendf("LKRES,%d,%d,%d,%d", (int)lk.p1, (int)lk.p2, drop, lk.pass ? 1 : 0); }
  else if (lk.st == LK_RES) lkEnd();
 }
 
@@ -511,7 +510,7 @@ void qcOk() {
  else if (qc.st == QC_ENTER) {
   qc.diff = qc.reading - (int)cset.pTarget; qc.bad = abs(qc.diff) > (int)cset.qcTol;
   stopAll(); injOn = false; qc.st = QC_RES; beep(qc.bad ? 600 : 2200, qc.bad ? 350 : 120); dirty = true;
-  bleSendf("QCRES,%d,%d,%d,%d", (int)qc.reading, (int)cset.pTarget, (int)qc.diff, qc.bad ? 1 : 0);
+  serialSendf("QCRES,%d,%d,%d,%d", (int)qc.reading, (int)cset.pTarget, (int)qc.diff, qc.bad ? 1 : 0);
  } else if (qc.st == QC_RES) qcEnd();
 }
 
@@ -999,10 +998,9 @@ bool washDrainStart(uint8_t owner, bool result) {
 }
 void washDrainFinish(bool ok) {
  washDrainActive = false; washDrainTimingStarted = false; washDrainDrawAt = 0;
- bleCycleRemoteOwned = false;
  pumpHardOff(); injOn = false; injStop(); injPinsForceLow(); digitalWrite(PIN_RAIL, RELAY_OFF);
  doneOk = ok;
- if (washDrainOwner == PREP_OWNER_UMAX) { bleSendf("UM_END,%u", ok ? 1 : 0); umNeedsDrain = false; }
+ if (washDrainOwner == PREP_OWNER_UMAX) { serialSendf("UM_END,%u", ok ? 1 : 0); umNeedsDrain = false; }
  washDrainOwner = PREP_OWNER_NONE;
  testNeedsDrain = false;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
@@ -1200,8 +1198,8 @@ static void drawCoilProgress() {
 }
 static bool coilPulseTick() {
  if (!coilPulseActive) return true;
- bool back = btnPressed(btnBack) || blePressBack.exchange(false, std::memory_order_acq_rel);
- if (coilCancelRequested || bleStopPending || back || injRmtFault || (!g_run && !injStartPending) || !injOn ||
+ bool back = btnPressed(btnBack) || serialPressBack.exchange(false, std::memory_order_acq_rel);
+ if (coilCancelRequested || serialStopPending || back || injRmtFault || (!g_run && !injStartPending) || !injOn ||
      hardFault()) {
   coilPulseAborted = true; coilPulseActive = false;
   injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
@@ -1219,7 +1217,7 @@ static bool coilPulseTick() {
  return false;
 }
 static void coilTaskFail() {
- coilPulseActive = false; coilTaskActive = false; coilCancelRequested = false; bleStopPending = false;
+ coilPulseActive = false; coilTaskActive = false; coilCancelRequested = false; serialStopPending = false;
  injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
  resFromWash = false; gotoScreen(SCR_MAIN, -1); beep(700, 250);
 }
@@ -1273,7 +1271,7 @@ void coilHealthRun() {
 }
 void coilHealthTick() {
  if (!coilTaskActive) return;
- if (coilCancelRequested || bleStopPending || injRmtFault || alarmOverLatch ||
+ if (coilCancelRequested || serialStopPending || injRmtFault || alarmOverLatch ||
      voltageLowLatch || ntcFaultShutdown || deadTripped || voltageSensorFault) {
   if (resBusy && resCurrentOwner() == RES_OWNER_COIL) { resAbort = true; return; }
   coilTaskFail();
