@@ -17,7 +17,7 @@
 volatile uint32_t g_loopBeatMs = 0;
 volatile bool g_loopWatchdogTrip = false;
 #ifndef ENABLE_VOLTAGE_SENSOR
-#define ENABLE_VOLTAGE_SENSOR 1
+#define ENABLE_VOLTAGE_SENSOR 0
 #endif
 #ifndef ENABLE_LIQUID_TEMP_SENSOR
 #define ENABLE_LIQUID_TEMP_SENSOR 0
