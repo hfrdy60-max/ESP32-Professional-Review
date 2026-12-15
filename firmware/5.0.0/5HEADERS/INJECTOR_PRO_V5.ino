@@ -1486,7 +1486,6 @@ int x = 100; drawNum(x, 2, dn); drawSmall(x + numWidth(dn) + 1, 2, "/"); drawNum
 drawCardChrome(calMenu, 4); drawCardTitle(NC_CALMENU);
 } else if (calMenu == 1) { drawCardIcon(ACT_FULL, f); drawCardChrome(calMenu, 4); drawCardTitle(NC_QCHK); }
 else { drawCardIcon(ACT_LEAK, f); drawCardChrome(calMenu, 4); drawCardTitle(FA_T_LEAK); }
-if ((calMenu == 0 || calMenu == 1) && !pumpSensorCalibrationReady())
 
 }
 void drawCalRun() {
@@ -1498,13 +1497,14 @@ display.drawFastHLine(0, 15, 128, WHITE);
 int xl = 2;
 uint8_t cur = si + 1, tot = calNSteps;
 drawNum(xl, 0, cur); xl += numWidth(cur); drawSmall(xl + 1, 0, "/"); xl += 8; drawNum(xl, 0, tot); xl += numWidth(tot);
-if (!grid && calIsDone(si)) drawSmall(xl + 2, 0, "*");
+if (calIsDone(si)) drawSmall(xl + 2, 0, "*");
 
 uint16_t d10 = (uint16_t)(cs.pct * 10.0f + 0.5f);
 drawFa(UM_C_DUTY, 124, 16); drawNum1(4, 16, d10); drawSmall(4 + num1Width(d10) + 3, 16, "%");
 int ax = 4 + num1Width(d10) + 14;
 if (cs.lastDir > 0) display.fillTriangle(ax, 27, ax + 8, 27, ax + 4, 19, WHITE);
 else if (cs.lastDir < 0) display.fillTriangle(ax, 19, ax + 8, 19, ax + 4, 27, WHITE);
+char sb[32];
 float q = calStepQ(st, supplyV);
 uint8_t nAct = (uint8_t)__builtin_popcount(calEffMask(st));
 if (q < 100) snprintf(sb, sizeof(sb), "Q%d.%d n%u", (int)q, (int)(q * 10.0f) % 10, nAct); else snprintf(sb, sizeof(sb), "Q%d n%u", (int)q, nAct);
@@ -2141,8 +2141,7 @@ drawCalRun();
 void resTick() {
 if (!resBusy) return;
 const uint32_t now = millis();
-if (resAbort || voltageLowLatch || ntcFaultShutdown ||
-deadTripped || alarmOverLatch || injRmtFault) {
+if (resAbort || deadTripped || alarmOverLatch || injRmtFault) {
 resComplete(false);
 return;
 }
@@ -2409,7 +2408,7 @@ const uint32_t loopStartUs = micros();
 g_loopBeatMs = millis();
 feedLoopWDT();
 
-static bool ntcStopHandled = false, deadStopHandled = false, injFaultHandled = false;
+static bool deadStopHandled = false, injFaultHandled = false;
 pumpTick();
 beepTick();
 injRmtUpdate();
