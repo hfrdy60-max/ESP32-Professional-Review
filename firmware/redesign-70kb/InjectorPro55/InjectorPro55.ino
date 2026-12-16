@@ -187,6 +187,18 @@ static void pulseStart(uint8_t mask, uint32_t rpm, uint32_t pulse) {
   pulseEngineEnabled = true;
   portEXIT_CRITICAL(&pulseMux);
 }
+static void injectorsHoldOpen(uint8_t mask) {
+  portENTER_CRITICAL(&pulseMux);
+  pulseEngineEnabled = false;
+  activeInjectorMask = 0;
+  pulseHighMask = 0;
+  for (uint8_t i=0;i<4;i++) {
+    bool on = (mask & (1U<<i)) != 0;
+    gpio_set_level((gpio_num_t)PIN_INJ[i], on ? 1 : 0);
+    pulseOffAt[i] = 0;
+  }
+  portEXIT_CRITICAL(&pulseMux);
+}
 static void pumpWrite(uint8_t pct) {
   if (!pumpPWMOK || outputsLocked) pct = 0;
   if (pct != 100) pct = min(pct, cfg.pumpMaxDuty);
@@ -326,6 +338,9 @@ static uint8_t stage = 0, operationMask = 0, eligibleMask = 0;
 static uint8_t selectedInjector = 0;
 static uint16_t activeRPM = 1500, activePulse = 3000;
 static bool operationFailed = false, needsDrain = false;
+static uint8_t umPhase = 0, umMask = 0, umDirty = 0, umSelected = 0;
+static uint32_t umPhaseAt = 0;
+static bool umWaitingResistance = false;
 static uint32_t pauseAt = 0;
 static bool pumpCalMode = false;
 static bool uiDirty = true;
@@ -359,6 +374,12 @@ static void beginOperation(Operation op) {
     operationDuration = LEAK_PUMP_MS + LEAK_HOLD_MS;
     stage=10; stageAt=millis(); pumpSet(PUMP_LEAK,cfg.pumpCalibrationDuty);
     needsDrain=true;
+  } else if (op == OP_UMAX) {
+    if (!cfg.pumpCalibrationValid || cfg.pumpCalibrationDuty > cfg.pumpMaxDuty) { operationFailed=true; screen=SCR_DONE; uiDirty=true; return; }
+    umMask=(uint8_t)((1U<<cfg.cylinders)-1U); umDirty=0; umPhase=0;
+    umWaitingResistance=true; resistanceBegin(umMask);
+    operationDuration=8UL*UM_STAGE_MS+3UL*15000UL+10000UL+1000UL;
+    screen=SCR_UMAX; uiDirty=true; return;
   } else {
     if (!resistanceKnown || !eligibleMask) { screen=SCR_RES; resistanceBegin((1U<<cfg.cylinders)-1U); uiDirty=true; return; }
     operationMask = eligibleMask;
@@ -386,14 +407,71 @@ static void stopOperation(bool success) {
   screen=SCR_DONE;
   uiDirty=true;
 }
+static void umaxTick() {
+  uint32_t now=millis();
+  if (umPhase==0) {
+    if (resState==RES_ERROR) { stopOperation(false); return; }
+    if (resState!=RES_DONE) return;
+    umMask &= resResultMask;
+    if (!umMask) { stopOperation(false); return; }
+    umPhase=1; umPhaseAt=now; pumpOff(); return;
+  }
+  if (umWaitingResistance) {
+    if (resState==RES_ERROR) { stopOperation(false); return; }
+    if (resState!=RES_DONE) return;
+    if (umPhase==6) { umMask &= resResultMask; if(!umMask){stopOperation(false);return;} umPhase=7; }
+    else if (umPhase==13) { if(umDirty) umDirty &= resResultMask; else umMask &= resResultMask; if(!umMask){stopOperation(false);return;} umPhase=14; }
+    umWaitingResistance=false; umPhaseAt=now; pumpOff(); return;
+  }
+  uint32_t el=now-umPhaseAt;
+  if (umPhase==1) { if(el>=1000){umPhase=2;umPhaseAt=now;stage=1;stageAt=now;pumpSet(PUMP_WORK,100);needsDrain=true;} return; }
+  if (umPhase==2 && (stage==1 || stage==2)) {
+    if(stage==1 && now-stageAt>=RAIL_PRIME_MS){injectorsHoldOpen(umMask);stage=2;stageAt=now;return;}
+    if(stage==2 && now-stageAt>=RAIL_PURGE_MS){allInjectorsOff();pumpSet(PUMP_LEAK,cfg.pumpCalibrationDuty);stage=0;umPhaseAt=now;return;}
+    return;
+  }
+  uint32_t duration=0,rpm=0,pulse=0; bool inject=true; uint8_t mask=umMask;
+  switch(umPhase) {
+    case 2: duration=10000; inject=false; if(el<duration)pumpSet(PUMP_LEAK,cfg.pumpCalibrationDuty); else pumpOff(); break;
+    case 3: duration=15000; {uint8_t k=min((uint32_t)4,el/3000UL);rpm=flowTable[k].rpm;pulse=flowTable[k].pulse;} break;
+    case 4: duration=UM_STAGE_MS; {uint8_t k=min((uint32_t)5,el/(UM_STAGE_MS/6));rpm=cleanTable[k*2].rpm;pulse=cleanTable[k*2].pulse;} break;
+    case 5: duration=UM_STAGE_MS; {uint32_t t=el%7500UL;if(t<1000){rpm=1000;pulse=2000;}else if(t<5000){uint32_t q=t-1000;rpm=1000+4000UL*q/4000UL;pulse=2000+13000UL*q/4000UL;}else if(t<6000){rpm=5000;pulse=500;}else{uint32_t q=t-6000;rpm=5000-4000UL*q/1500UL;pulse=500;}} break;
+    case 6:
+      pumpOff(); resistanceBegin(umMask); umWaitingResistance=true; return;
+    case 7: duration=UM_STAGE_MS; {uint32_t quarter=UM_STAGE_MS/4;uint8_t k=min((uint32_t)3,el/quarter);uint32_t t=el-k*quarter;rpm=1000U*(k+1);pulse=1000U+14000UL*t/quarter;} break;
+    case 8: pumpOff(); inject=false; if(hit(3)){umPhase=9;umPhaseAt=now;} return;
+    case 9: duration=15000; {uint8_t k=min((uint32_t)4,el/3000UL);rpm=flowTable[k].rpm;pulse=flowTable[k].pulse;} break;
+    case 10:
+      pumpOff(); inject=false;
+      if(hit(0)) umSelected=(umSelected+1)%cfg.cylinders;
+      if(hit(1)) umSelected=(umSelected+cfg.cylinders-1)%cfg.cylinders;
+      if(hit(3)){umDirty ^= (1U<<umSelected); if(umDirty) {umPhase=11;} else {umPhase=13;} umPhaseAt=now;}
+      return;
+    case 11: duration=UM_STAGE_MS; mask=umDirty; {uint32_t t=el%7500UL;if(t<1000){rpm=1000;pulse=2000;}else if(t<5000){uint32_t q=t-1000;rpm=1000+4000UL*q/4000UL;pulse=2000+13000UL*q/4000UL;}else if(t<6000){rpm=5000;pulse=500;}else{uint32_t q=t-6000;rpm=5000-4000UL*q/1500UL;pulse=500;}} break;
+    case 12: duration=UM_STAGE_MS; mask=umDirty; {uint32_t quarter=UM_STAGE_MS/4;uint8_t k=min((uint32_t)3,el/quarter);uint32_t t=el-k*quarter;rpm=1000U*(k+1);pulse=1000U+14000UL*t/quarter;} break;
+    case 13:
+      pumpOff(); resistanceBegin(umDirty?umDirty:umMask); umWaitingResistance=true; return;
+    case 14: pumpOff(); inject=false; if(hit(3)){umPhase=15;umPhaseAt=now;} return;
+    case 15: duration=15000; mask=umDirty?umDirty:umMask; {uint8_t k=min((uint32_t)4,el/3000UL);rpm=flowTable[k].rpm;pulse=flowTable[k].pulse;} break;
+    default: stopOperation(true); return;
+  }
+  if(duration && el>=duration) {
+    allInjectorsOff(); pumpOff(); umPhase++; umPhaseAt=now;
+    if(umPhase==6 || umPhase==13){resistanceBegin(umPhase==6?umMask:(umDirty?umDirty:umMask));umWaitingResistance=true;}
+    return;
+  }
+  if(inject && mask){activeRPM=rpm;activePulse=pulse;pulseStart(mask,rpm,pulse);pumpSet(PUMP_WORK,cfg.pumpDuty);}
+  else allInjectorsOff();
+}
 static void operationTick() {
+  if(operation==OP_UMAX){umaxTick();return;}
   if (operation==OP_NONE || screen==SCR_DONE || screen==SCR_PAUSE) return;
   if (outputsLocked || pumpFault) { stopOperation(false); return; }
   uint32_t now=millis();
   if (stage==1) {
     if (now-stageAt < RAIL_PRIME_MS) { pumpSet(PUMP_WORK,100); return; }
     stage=2; stageAt=now;
-    pulseStart(operationMask,1000,2000);
+    injectorsHoldOpen(operationMask);
     return;
   }
   if (stage==2) {
@@ -406,7 +484,7 @@ static void operationTick() {
   }
   if (stage==90) {
     pumpOff(); pumpMode=PUMP_OFF;
-    pulseStart(operationMask,1000,2000);
+    injectorsHoldOpen(operationMask);
     stage=91; stageAt=now; return;
   }
   if (stage==91) {
