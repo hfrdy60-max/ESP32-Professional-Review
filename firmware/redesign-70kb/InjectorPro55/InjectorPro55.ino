@@ -356,6 +356,7 @@ enum Operation : uint8_t { OP_NONE, OP_AUTO, OP_MANUAL, OP_ULTRA, OP_LEAK, OP_FL
 static Screen screen = SCR_MENU;
 static uint8_t menuIndex = 0, settingIndex = 0;
 static Operation operation = OP_NONE;
+static Operation pendingOperation = OP_NONE;
 static uint32_t operationAt = 0, operationDuration = 0, lastDisplayAt = 0;
 static uint32_t stageAt = 0, operationElapsed = 0;
 static uint8_t stage = 0, operationMask = 0, eligibleMask = 0;
@@ -401,7 +402,12 @@ static void beginOperation(uint8_t opValue) {
   if (op == OP_LEAK) {
     if (!cfg.pumpCalibrationValid || cfg.pumpCalibrationDuty > cfg.pumpMaxDuty) { operationFailed=true; screen=SCR_DONE; uiDirty=true; return; }
     if(!resistanceKnown || !eligibleMask){
-      operation=OP_NONE;screen=SCR_RES;resistanceBegin((1U<<cfg.cylinders)-1U);uiDirty=true;return;
+      pendingOperation = op;
+      operation = OP_NONE;
+      screen=SCR_RES;
+      resistanceBegin((1U<<cfg.cylinders)-1U);
+      uiDirty=true;
+      return;
     }
     operationMask=eligibleMask;
     operationDuration=LEAK_PUMP_MS+LEAK_HOLD_MS;
@@ -418,7 +424,14 @@ static void beginOperation(uint8_t opValue) {
     operationDuration=8UL*UM_STAGE_MS+3UL*15000UL+10000UL+1000UL;
     screen=SCR_UMAX; uiDirty=true; return;
   } else {
-    if (!resistanceKnown || !eligibleMask) { screen=SCR_RES; resistanceBegin((1U<<cfg.cylinders)-1U); uiDirty=true; return; }
+    if (!resistanceKnown || !eligibleMask) {
+      pendingOperation = op;
+      operation = OP_NONE;
+      screen=SCR_RES;
+      resistanceBegin((1U<<cfg.cylinders)-1U);
+      uiDirty=true;
+      return;
+    }
     operationMask = (op==OP_SINGLE) ? ((uint8_t)(1U<<selectedInjector) & eligibleMask) : eligibleMask;
     if(!operationMask){operationFailed=true;screen=SCR_DONE;uiDirty=true;return;}
     startRailPreparation(operationMask,PUMP_WORK);
@@ -542,7 +555,7 @@ static void operationTick() {
   if(screen==SCR_LEAK_RESULT)return;
   if(operation==OP_COIL){coilTick();return;}
   if(operation==OP_UMAX){umaxTick();return;}
-  if (operation==OP_NONE || screen==SCR_DONE || screen==SCR_PAUSE) return;
+  if (operation==OP_NONE || screen!=SCR_RUN) return;
   if (outputsLocked || pumpFault) { stopOperation(false); return; }
   uint32_t now=millis();
   if (stage==1) {
@@ -790,7 +803,7 @@ static void inputTick() {
   if(hit(2)) {
     if(screen==SCR_RUN || screen==SCR_PAUSE || screen==SCR_UMAX || screen==SCR_COIL) {
       stopOperation(false);
-    } else if(screen==SCR_RES) {resState=RES_IDLE;screen=SCR_MENU;}
+    } else if(screen==SCR_RES) {pendingOperation=OP_NONE;operation=OP_NONE;resState=RES_IDLE;screen=SCR_MENU;}
     else if(screen==SCR_PUMPCAL){pumpOff();pumpMode=PUMP_OFF;pumpCalMode=false;screen=SCR_SETTINGS;}
     else if(screen==SCR_RESET_CONFIRM){screen=SCR_SETTINGS;}
     else if(screen==SCR_SETTINGS){saveConfig();screen=SCR_MENU;}
@@ -894,6 +907,18 @@ void loop() {
     return;
   }
   resistanceTick();
+  if (pendingOperation != OP_NONE && resState == RES_DONE) {
+    Operation resume = pendingOperation;
+    pendingOperation = OP_NONE;
+    if (resistanceKnown && resResultMask != 0) {
+      beginOperation((uint8_t)resume);
+    } else {
+      operation = OP_NONE;
+      operationFailed = true;
+      screen = SCR_DONE;
+      uiDirty = true;
+    }
+  }
   pumpTick();
   operationTick();
   inputTick();
