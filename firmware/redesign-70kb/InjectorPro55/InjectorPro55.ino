@@ -216,6 +216,7 @@ static void emergencyStop() {
 
 // ---------------------------- Buttons ----------------------------
 struct Button {
+  explicit Button(uint8_t p) : pin(p) {}
   uint8_t pin;
   bool stable = true, raw = true, pressed = false;
   uint32_t changedAt = 0;
@@ -301,9 +302,9 @@ static PumpMode pumpMode = PUMP_OFF;
 static uint8_t pumpCurrentPct = 0;
 static uint32_t pumpDeadheadAt = 0;
 static bool pumpFault = false;
-static void pumpSet(PumpMode mode, uint8_t pct) {
+static void pumpSet(uint8_t mode, uint8_t pct) {
   if (outputsLocked) return;
-  pumpMode = mode;
+  pumpMode = (PumpMode)mode;
   pumpCurrentPct = (pct == 100) ? 100 : min(pct, cfg.pumpMaxDuty);
   if (mode == PUMP_OFF) { pumpCurrentPct=0; pumpDeadheadAt=0; pumpOff(); }
   else {
@@ -357,7 +358,8 @@ static void startRailPreparation(uint8_t mask, PumpMode mode) {
   needsDrain = true;
   (void)mode;
 }
-static void beginOperation(Operation op) {
+static void beginOperation(uint8_t opValue) {
+  Operation op=(Operation)opValue;
   if (outputsLocked || !displayOK || pumpFault) return;
   hardStop();
   operation = op;
