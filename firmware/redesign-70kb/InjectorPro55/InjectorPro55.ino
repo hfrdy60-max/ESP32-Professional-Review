@@ -435,12 +435,12 @@ static void umaxTick() {
   uint32_t duration=0,rpm=0,pulse=0; bool inject=true; uint8_t mask=umMask;
   switch(umPhase) {
     case 2: duration=10000; inject=false; if(el<duration)pumpSet(PUMP_LEAK,cfg.pumpCalibrationDuty); else pumpOff(); break;
-    case 3: duration=15000; {uint8_t k=min((uint32_t)4,el/3000UL);rpm=flowTable[k].rpm;pulse=flowTable[k].pulse;} break;
-    case 4: duration=UM_STAGE_MS; {uint8_t k=min((uint32_t)5,el/(UM_STAGE_MS/6));rpm=cleanTable[k*2].rpm;pulse=cleanTable[k*2].pulse;} break;
+    case 3: duration=15000; {uint8_t k=min((uint32_t)4,(uint32_t)(el/3000UL));rpm=flowTable[k].rpm;pulse=flowTable[k].pulse;} break;
+    case 4: duration=UM_STAGE_MS; {uint8_t k=min((uint32_t)5,(uint32_t)(el/(UM_STAGE_MS/6)));rpm=cleanTable[k*2].rpm;pulse=cleanTable[k*2].pulse;} break;
     case 5: duration=UM_STAGE_MS; {uint32_t t=el%7500UL;if(t<1000){rpm=1000;pulse=2000;}else if(t<5000){uint32_t q=t-1000;rpm=1000+4000UL*q/4000UL;pulse=2000+13000UL*q/4000UL;}else if(t<6000){rpm=5000;pulse=500;}else{uint32_t q=t-6000;rpm=5000-4000UL*q/1500UL;pulse=500;}} break;
     case 6:
       pumpOff(); resistanceBegin(umMask); umWaitingResistance=true; return;
-    case 7: duration=UM_STAGE_MS; {uint32_t quarter=UM_STAGE_MS/4;uint8_t k=min((uint32_t)3,el/quarter);uint32_t t=el-k*quarter;rpm=1000U*(k+1);pulse=1000U+14000UL*t/quarter;} break;
+    case 7: duration=UM_STAGE_MS; {uint32_t quarter=UM_STAGE_MS/4;uint8_t k=min((uint32_t)3,(uint32_t)(el/quarter));uint32_t t=el-k*quarter;rpm=1000U*(k+1);pulse=1000U+14000UL*t/quarter;} break;
     case 8: pumpOff(); inject=false; if(hit(3)){umPhase=9;umPhaseAt=now;} return;
     case 9: duration=15000; {uint8_t k=min((uint32_t)4,el/3000UL);rpm=flowTable[k].rpm;pulse=flowTable[k].pulse;} break;
     case 10:
@@ -507,7 +507,7 @@ static void operationTick() {
     case OP_SINGLE: rpm=cfg.singleRPM; pulse=cfg.singlePulseUs; operationMask=(1U<<selectedInjector)&eligibleMask; break;
     case OP_ULTRA: rpm=200; pulse=20000; break;
     case OP_FLOW: {
-      uint8_t k=min((uint32_t)4,operationElapsed/15000UL);
+      uint8_t k=min((uint32_t)4,(uint32_t)(operationElapsed/15000UL));
       rpm=flowTable[k].rpm; pulse=flowTable[k].pulse;
     } break;
     case OP_LEAK:
