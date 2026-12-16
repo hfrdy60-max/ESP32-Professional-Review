@@ -383,6 +383,7 @@ static void beginOperation(uint8_t opValue) {
   if (outputsLocked || !displayOK || pumpFault) return;
   hardStop();
   operation = op;
+  pumpOffset=0;
   operationFailed = false;
   operationAt = millis();
   operationElapsed = 0;
@@ -425,6 +426,7 @@ static void beginOperation(uint8_t opValue) {
 }
 static void stopOperation(bool success) {
   operationFailed=!success;
+  pumpOffset=0;
   allInjectorsOff();
   pumpOff(); pumpMode=PUMP_OFF;
   beep(success?1900:650,success?180:250);
@@ -492,7 +494,7 @@ static void umaxTick() {
     if(umPhase==6 || umPhase==13){resistanceBegin(umPhase==6?umMask:(umDirty?umDirty:umMask));umWaitingResistance=true;}
     return;
   }
-  if(inject && mask){activeRPM=rpm;activePulse=pulse;pulseStart(mask,rpm,pulse);pumpSet(PUMP_WORK,cfg.pumpDuty);}
+  if(inject && mask){activeRPM=rpm;activePulse=pulse;pulseStart(mask,rpm,pulse);pumpSet(PUMP_WORK,effectivePumpDuty());}
   else allInjectorsOff();
 }
 static void coilTick() {
@@ -598,7 +600,7 @@ static void operationTick() {
   if (inject && operationMask) {
     activeRPM=(uint16_t)rpm; activePulse=(uint16_t)pulse;
     pulseStart(operationMask,rpm,pulse);
-    if (operation!=OP_LEAK) pumpSet(PUMP_WORK,cfg.pumpDuty);
+    if (operation!=OP_LEAK) pumpSet(PUMP_WORK,effectivePumpDuty());
   } else allInjectorsOff();
 }
 
@@ -873,8 +875,8 @@ void loop() {
   displayTick();
   bool pumpAdjustAllowed=(screen==SCR_RUN && (operation==OP_AUTO || operation==OP_MANUAL || operation==OP_FLOW || operation==OP_SINGLE)) ||
       (screen==SCR_UMAX && operation==OP_UMAX && umPhase>=3 && umPhase<=15 && umPhase!=8 && umPhase!=10 && umPhase!=14);
-  if(hit(4) && pumpAdjustAllowed){cfg.pumpDuty=constrain((int)cfg.pumpDuty+1,0,(int)cfg.pumpMaxDuty);pumpSet(PUMP_MANUAL,cfg.pumpDuty);}
-  if(hit(5) && pumpAdjustAllowed){cfg.pumpDuty=cfg.pumpDuty?cfg.pumpDuty-1:0;pumpSet(PUMP_MANUAL,cfg.pumpDuty);}
+  if(hit(4) && pumpAdjustAllowed){pumpOffset=constrain((int)pumpOffset+3,-30,30);pumpSet(PUMP_MANUAL,effectivePumpDuty());}
+  if(hit(5) && pumpAdjustAllowed){pumpOffset=constrain((int)pumpOffset-3,-30,30);pumpSet(PUMP_MANUAL,effectivePumpDuty());}
   if(resState==RES_DONE && screen==SCR_RES) {uiDirty=true;}
   delay(1);
 }
