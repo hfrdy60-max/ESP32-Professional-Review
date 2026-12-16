@@ -1,0 +1,22 @@
+name: INJECTOR PRO 5.5 build
+on:
+  push:
+    branches:
+      - "نسخه-۵.۵"
+    paths:
+      - "firmware/redesign-70kb/InjectorPro55/**"
+      - "platformio.ini"
+      - ".github/workflows/build-v55.yml"
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Compile ESP32 firmware
+        run: pio run -e esp32dev
