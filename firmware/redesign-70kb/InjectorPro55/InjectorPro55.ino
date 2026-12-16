@@ -512,7 +512,7 @@ static void coilTick() {
     coilMask &= resResultMask;
     if(!coilMask){stopOperation(false);return;}
     coilWaitingResistance=false;coilSettling=false;
-    if(coilPhase>=4){operation=OP_NONE;screen=SCR_DONE;operationFailed=false;uiDirty=true;return;}
+    if(coilPhase>=4){operation=OP_NONE;screen=SCR_RES;operationFailed=false;resistanceKnown=true;resState=RES_DONE;uiDirty=true;return;}
     coilPhaseAt=now;
     if(coilPhase==2){activeRPM=4000;activePulse=18000;pulseStart(coilMask,4000,18000);}
     else if(coilPhase==3){activeRPM=5000;activePulse=19200;pulseStart(coilMask,5000,19200);}
