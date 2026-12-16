@@ -55,7 +55,18 @@ static constexpr uint32_t MAX_TEST_MS = 30UL * 60UL * 1000UL;
 
 Adafruit_SSD1306 display(128, 64, &Wire, -1);
 Preferences nv;
-static bool displayOK = false, pumpPWMOK = false;
+static bool displayOK = false, pumpPWMOK = false, buzzerOK = false;
+static uint32_t beepUntil = 0;
+static void beep(uint16_t hz, uint16_t durationMs) {
+  if(!buzzerOK || !hz || !durationMs) return;
+  ledcWriteTone(PIN_BUZZER,hz);
+  beepUntil=millis()+durationMs;
+}
+static void beepTick() {
+  if(buzzerOK && beepUntil && (int32_t)(millis()-beepUntil)>=0) {
+    ledcWriteTone(PIN_BUZZER,0); beepUntil=0;
+  }
+}
 static bool outputsLocked = true;
 
 // ---------------------------- Configuration ----------------------------
@@ -411,6 +422,7 @@ static void stopOperation(bool success) {
   operationFailed=!success;
   allInjectorsOff();
   pumpOff(); pumpMode=PUMP_OFF;
+  beep(success?1900:650,success?180:250);
   if (needsDrain && !outputsLocked) {
     stage=90; stageAt=millis(); screen=SCR_RUN; uiDirty=true; return;
   }
@@ -754,9 +766,9 @@ static void inputTick() {
     uiDirty=true; return;
   }
   if(screen==SCR_MENU){
-    if(hit(0)){menuIndex=(menuIndex+1)%MENU_COUNT;uiDirty=true;}
-    if(hit(1)){menuIndex=(menuIndex+MENU_COUNT-1)%MENU_COUNT;uiDirty=true;}
-    if(hit(3)) menuSelect();
+    if(hit(0)){menuIndex=(menuIndex+1)%MENU_COUNT;beep(1100,18);uiDirty=true;}
+    if(hit(1)){menuIndex=(menuIndex+MENU_COUNT-1)%MENU_COUNT;beep(1100,18);uiDirty=true;}
+    if(hit(3)){beep(1700,35);menuSelect();}
   } else if(screen==SCR_SETTINGS){
     if(hit(0)){settingIndex=(settingIndex+1)%7;uiDirty=true;}
     if(hit(1)){settingIndex=(settingIndex+6)%7;uiDirty=true;}
@@ -823,6 +835,8 @@ void setup() {
   loadConfig();
   pumpPWMOK=ledcAttach(PIN_PUMP,PUMP_PWM_HZ,PUMP_PWM_BITS);
   if(pumpPWMOK) ledcWrite(PIN_PUMP,0);
+  buzzerOK=ledcAttach(PIN_BUZZER,2000,8);
+  if(buzzerOK) ledcWriteTone(PIN_BUZZER,0);
   pulseTimer=timerBegin(1000000);
   if(pulseTimer){
     timerAttachInterrupt(pulseTimer,&pulseTimerISR);
@@ -835,6 +849,7 @@ void setup() {
 
 void loop() {
   buttonsTick();
+  beepTick();
   if(!displayOK || !pumpPWMOK || !pulseTimer) {
     hardStop();
     if(displayOK){drawHeader("HARDWARE FAULT");drawTextCentered("OUTPUTS LOCKED",28,1);display.display();}
