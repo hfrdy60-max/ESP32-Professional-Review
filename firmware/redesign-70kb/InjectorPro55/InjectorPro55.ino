@@ -83,7 +83,6 @@ struct Config {
   uint8_t pumpDuty = 35;
   uint8_t pumpMaxDuty = 80;
   uint8_t leakDuty = 15;
-  uint8_t pumpOffset = 0;
   uint8_t coilDuty = 40;
   uint16_t deadheadSeconds = 30;
   uint8_t brightness = 255;
@@ -226,6 +225,11 @@ static PumpMode pumpMode = PUMP_OFF;
 static uint8_t pumpCurrentPct = 0;
 static uint32_t pumpDeadheadAt = 0;
 static bool pumpFault = false;
+static int8_t pumpOffset = 0;
+static uint8_t effectivePumpDuty() {
+  int value=(int)cfg.pumpDuty+(int)pumpOffset;
+  return (uint8_t)constrain(value,0,(int)cfg.pumpMaxDuty);
+}
 static void pumpOff() { pumpWrite(0); digitalWrite(PIN_RAIL, RELAY_OFF); pumpMode=PUMP_OFF; pumpCurrentPct=0; pumpDeadheadAt=0; }
 static void hardStop() {
   allInjectorsOff();
