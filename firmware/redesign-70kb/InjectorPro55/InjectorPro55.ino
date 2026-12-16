@@ -216,7 +216,7 @@ static void emergencyStop() {
 
 // ---------------------------- Buttons ----------------------------
 struct Button {
-  explicit Button(uint8_t p) : pin(p) {}
+  Button(uint8_t p) : pin(p) {}
   uint8_t pin;
   bool stable = true, raw = true, pressed = false;
   uint32_t changedAt = 0;
