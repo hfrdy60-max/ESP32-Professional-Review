@@ -452,7 +452,7 @@ static void umaxTick() {
     if (resState==RES_ERROR) { stopOperation(false); return; }
     if (resState!=RES_DONE) return;
     if (umPhase==6) { umMask &= resResultMask; if(!umMask){stopOperation(false);return;} umPhase=7; }
-    else if (umPhase==13) { if(umDirty) umDirty &= resResultMask; else umMask &= resResultMask; if(!umMask){stopOperation(false);return;} umPhase=14; }
+    else if (umPhase==13) { bool dirtyCheck=(umDirty!=0); if(dirtyCheck){umDirty &= resResultMask; if(!umDirty){stopOperation(false);return;}} else {umMask &= resResultMask; if(!umMask){stopOperation(false);return;}} umPhase=14; }
     umWaitingResistance=false; umPhaseAt=now; pumpOff(); return;
   }
   uint32_t el=now-umPhaseAt;
@@ -477,7 +477,7 @@ static void umaxTick() {
       pumpOff(); inject=false;
       if(hit(0)) umSelected=(umSelected+1)%cfg.cylinders;
       if(hit(1)) umSelected=(umSelected+cfg.cylinders-1)%cfg.cylinders;
-      if(hit(3)){umDirty ^= (1U<<umSelected); if(umDirty) {umPhase=11;} else {umPhase=13;} umPhaseAt=now;}
+      if(hit(3)){if(umMask&(1U<<umSelected)) umDirty ^= (1U<<umSelected); if(umDirty) {umPhase=11;} else {umPhase=13;} umPhaseAt=now;}
       return;
     case 11: duration=UM_STAGE_MS; mask=umDirty; {uint32_t t=el%7500UL;if(t<1000){rpm=1000;pulse=2000;}else if(t<5000){uint32_t q=t-1000;rpm=1000+4000UL*q/4000UL;pulse=2000+13000UL*q/4000UL;}else if(t<6000){rpm=5000;pulse=500;}else{uint32_t q=t-6000;rpm=5000-4000UL*q/1500UL;pulse=500;}} break;
     case 12: duration=UM_STAGE_MS; mask=umDirty; {uint32_t quarter=UM_STAGE_MS/4;uint8_t k=min((uint32_t)3,el/quarter);uint32_t t=el-k*quarter;rpm=1000U*(k+1);pulse=1000U+14000UL*t/quarter;} break;
