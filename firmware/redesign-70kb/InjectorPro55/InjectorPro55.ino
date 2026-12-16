@@ -337,7 +337,7 @@ static void pumpSet(uint8_t mode, uint8_t pct) {
 static void pumpTick() {
   if (pumpMode == PUMP_OFF) return;
   if (!displayOK || outputsLocked || !pumpPWMOK) { hardStop(); pumpFault=true; return; }
-  if (pumpDeadheadAt && millis()-pumpDeadheadAt > (uint32_t)cfg.deadheadSeconds*1000UL &&
+  if (pumpMode!=PUMP_LEAK && pumpDeadheadAt && millis()-pumpDeadheadAt > (uint32_t)cfg.deadheadSeconds*1000UL &&
       activeInjectorMask == 0) {
     hardStop(); pumpMode=PUMP_OFF; pumpFault=true;
   }
