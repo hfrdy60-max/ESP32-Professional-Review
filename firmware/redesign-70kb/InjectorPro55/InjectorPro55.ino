@@ -409,6 +409,8 @@ static void stopOperation(bool success) {
 }
 static void umaxTick() {
   uint32_t now=millis();
+  if(stage==90){pumpOff();injectorsHoldOpen(umMask);stage=91;stageAt=now;uiDirty=true;return;}
+  if(stage==91){if(now-stageAt>=RAIL_PURGE_MS){allInjectorsOff();operation=OP_NONE;needsDrain=false;screen=SCR_DONE;uiDirty=true;}return;}
   if (umPhase==0) {
     if (resState==RES_ERROR) { stopOperation(false); return; }
     if (resState!=RES_DONE) return;
@@ -576,12 +578,26 @@ static void drawResistance() {
   display.display();
 }
 static void drawRun() {
+  if(screen==SCR_UMAX && umPhase==10){
+    drawHeader("SELECT DIRTY INJ");
+    display.setCursor(0,20);display.print("INJECTOR ");display.print(umSelected+1);
+    display.setCursor(0,34);display.print("DIRTY MASK ");
+    for(uint8_t i=0;i<cfg.cylinders;i++){display.print((umDirty&(1U<<i))?"X":"-");}
+    display.setCursor(0,50);display.print("NEXT/PREV  OK=TOGGLE");
+    display.display();return;
+  }
+  if(screen==SCR_UMAX && (umPhase==8 || umPhase==14)){
+    drawHeader("VALVE CHANGE");
+    drawTextCentered(umPhase==8?"CHANGE VALVE":"FINAL VALVE",23,2);
+    drawTextCentered("PRESS OK TO CONTINUE",51,1);
+    display.display();return;
+  }
   drawHeader(operation==OP_LEAK?"LEAK TEST":operation==OP_AUTO?"AUTO WASH":
     operation==OP_FLOW?"FLOW TEST":operation==OP_UMAX?"ULTRA MAX":
     operation==OP_ULTRA?"ULTRA WASH":operation==OP_MANUAL?"MANUAL WASH":
     operation==OP_SINGLE?"SINGLE INJECTOR":"COIL TEST");
   uint32_t rem=(operationDuration>operationElapsed)?(operationDuration-operationElapsed)/1000:0;
-  display.setCursor(0,15); display.print("TIME "); display.print(rem); display.print(" s");
+  display.setCursor(0,15); display.print(screen==SCR_UMAX?"PHASE ":"TIME "); if(screen==SCR_UMAX) display.print(umPhase); else {display.print(rem);display.print(" s");}
   display.setCursor(0,28); display.print("RPM "); display.print(activeRPM);
   display.setCursor(0,40); display.print("PULSE "); display.print(activePulse); display.print(" us");
   display.drawRect(0,54,128,8,SSD1306_WHITE);
