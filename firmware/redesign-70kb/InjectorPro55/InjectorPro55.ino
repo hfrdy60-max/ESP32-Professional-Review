@@ -190,6 +190,11 @@ static void pulseStart(uint8_t mask, uint32_t rpm, uint32_t pulse) {
   uint32_t period = safePeriod(rpm);
   uint32_t width = safePulse(rpm, pulse);
   portENTER_CRITICAL(&pulseMux);
+  if(pulseEngineEnabled && activeInjectorMask==mask &&
+     pulsePeriodUs==period && pulseWidthUs==width) {
+    portEXIT_CRITICAL(&pulseMux);
+    return;
+  }
   pulsePeriodUs = period;
   pulseWidthUs = width;
   activeInjectorMask = mask;
