@@ -310,7 +310,7 @@ static void pumpTick() {
 }
 
 // ---------------------------- UI / operation state ----------------------------
-enum Screen : uint8_t { SCR_MENU, SCR_PARAMS, SCR_RUN, SCR_PAUSE, SCR_RES, SCR_SETTINGS, SCR_DONE, SCR_UMAX, SCR_COIL };
+enum Screen : uint8_t { SCR_MENU, SCR_PARAMS, SCR_RUN, SCR_PAUSE, SCR_RES, SCR_SETTINGS, SCR_DONE, SCR_UMAX, SCR_COIL, SCR_PUMPCAL };
 enum MenuItem : uint8_t { MENU_AUTO, MENU_MANUAL, MENU_ULTRA, MENU_RES, MENU_LEAK, MENU_FLOW, MENU_UMAX, MENU_SINGLE, MENU_COIL, MENU_SETTINGS, MENU_COUNT };
 static const char *menuLabels[MENU_COUNT] = {
   "شستشوی خودکار","شستشوی دستی","شستشوی Ultra","تست مقاومت","تست نشتی",
@@ -512,10 +512,10 @@ static void drawRun() {
 }
 static void drawSettings() {
   drawHeader("SETTINGS");
-  const char *labels[]={"CYLINDERS","PUMP DUTY","PUMP LIMIT","LEAK DUTY","DEADHEAD SEC","SAVE"};
-  int vals[]={cfg.cylinders,cfg.pumpDuty,cfg.pumpMaxDuty,cfg.leakDuty,cfg.deadheadSeconds,0};
-  for(uint8_t i=0;i<6;i++){
-    int y=14+i*8;
+  const char *labels[]={"CYLINDERS","PUMP DUTY","PUMP LIMIT","LEAK DUTY","DEADHEAD SEC","5 BAR CAL","SAVE"};
+  int vals[]={cfg.cylinders,cfg.pumpDuty,cfg.pumpMaxDuty,cfg.leakDuty,cfg.deadheadSeconds,0,0};
+  for(uint8_t i=0;i<7;i++){
+    int y=12+i*7;
     if(i==settingIndex) display.fillRect(0,y-1,128,8,SSD1306_WHITE);
     display.setTextColor(i==settingIndex?SSD1306_BLACK:SSD1306_WHITE);
     display.setCursor(2,y); display.print(labels[i]);
@@ -539,6 +539,12 @@ static void displayTick() {
     case SCR_MENU: drawMenu(); break;
     case SCR_RES: drawResistance(); break;
     case SCR_SETTINGS: drawSettings(); break;
+    case SCR_PUMPCAL:
+      drawHeader("5 BAR PUMP CAL");
+      display.setCursor(0,18); display.print("DUTY "); display.print(cfg.leakDuty); display.print("%");
+      display.setCursor(0,32); display.print("ADJUST TO 5 BAR");
+      display.setCursor(0,49); display.print("OK SAVE / BACK");
+      display.display(); break;
     case SCR_DONE: drawDone(); break;
     case SCR_RUN: case SCR_PAUSE: case SCR_UMAX: case SCR_COIL: drawRun(); break;
     case SCR_PARAMS:
@@ -581,7 +587,9 @@ static void inputTick() {
     if(screen==SCR_RUN || screen==SCR_UMAX || screen==SCR_COIL) {
       stopOperation(false);
     } else if(screen==SCR_RES) {resState=RES_IDLE;screen=SCR_MENU;}
-    else if(screen==SCR_SETTINGS || screen==SCR_PARAMS || screen==SCR_DONE) screen=SCR_MENU;
+    else if(screen==SCR_PUMPCAL){pumpOff();pumpMode=PUMP_OFF;pumpCalMode=false;screen=SCR_SETTINGS;}
+    else if(screen==SCR_SETTINGS){saveConfig();screen=SCR_MENU;}
+    else if(screen==SCR_PARAMS || screen==SCR_DONE) screen=SCR_MENU;
     uiDirty=true; return;
   }
   if(screen==SCR_MENU){
@@ -589,10 +597,18 @@ static void inputTick() {
     if(hit(1)){menuIndex=(menuIndex+MENU_COUNT-1)%MENU_COUNT;uiDirty=true;}
     if(hit(3)) menuSelect();
   } else if(screen==SCR_SETTINGS){
-    if(hit(0)){settingIndex=(settingIndex+1)%6;uiDirty=true;}
-    if(hit(1)){settingIndex=(settingIndex+5)%6;uiDirty=true;}
-    if(hit(4)||hit(5)){settingsAdjust(hit(4)?1:-1);uiDirty=true;}
-    if(hit(3)){if(settingIndex==5){saveConfig();screen=SCR_MENU;}else settingsAdjust(1);uiDirty=true;}
+    if(hit(0)){settingIndex=(settingIndex+1)%7;uiDirty=true;}
+    if(hit(1)){settingIndex=(settingIndex+6)%7;uiDirty=true;}
+    if((hit(4)||hit(5)) && settingIndex<5){settingsAdjust(hit(4)?1:-1);uiDirty=true;}
+    if(hit(3)){
+      if(settingIndex==5){pumpCalMode=true;pumpSet(PUMP_MANUAL,cfg.leakDuty);screen=SCR_PUMPCAL;}
+      else if(settingIndex==6){saveConfig();screen=SCR_MENU;}
+      else settingsAdjust(1);
+      uiDirty=true;
+    }
+  } else if(screen==SCR_PUMPCAL){
+    if(hit(4)||hit(5)){int d=hit(4)?1:-1;cfg.leakDuty=constrain((int)cfg.leakDuty+d,0,(int)cfg.pumpMaxDuty);pumpSet(PUMP_MANUAL,cfg.leakDuty);uiDirty=true;}
+    if(hit(3)){cfg.pumpCalibrationDuty=cfg.leakDuty;cfg.pumpCalibrationValid=true;pumpOff();pumpMode=PUMP_OFF;pumpCalMode=false;saveConfig();screen=SCR_SETTINGS;uiDirty=true;}
   } else if(screen==SCR_PARAMS){
     if(hit(4)||hit(5)){
       int d=hit(4)?1:-1;
