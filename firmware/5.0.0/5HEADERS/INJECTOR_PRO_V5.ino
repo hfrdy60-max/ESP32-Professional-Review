@@ -693,24 +693,8 @@ drawNum(x + 3, y, t % 10, col);
 void drawSmall(int16_t x, int16_t y, const char *s, uint16_t col = WHITE) {
 display.setTextSize(1); display.setTextColor(col); display.setCursor(x, y + 4); display.print(s);
 }
-uint32_t animF = 0;
 const float DEG = 0.0174533f;
 
-void drawInjV(int cx, int f) {
-display.fillRect(cx - 5, 0, 3, 3, WHITE); display.fillRect(cx + 2, 0, 3, 3, WHITE);
-display.drawRect(cx - 8, 3, 16, 7, WHITE);
-display.drawRoundRect(cx - 10, 10, 20, 26, 3, WHITE);
-for (int y = 14; y <= 32; y += 4) display.drawFastHLine(cx - 7, y, 14, WHITE);
-display.drawFastHLine(cx - 9, 38, 18, WHITE); display.drawFastHLine(cx - 9, 40, 18, WHITE);
-display.drawRect(cx - 5, 42, 10, 5, WHITE);
-display.drawLine(cx - 5, 47, cx - 2, 51, WHITE); display.drawLine(cx + 5, 47, cx + 2, 51, WHITE);
-display.drawFastHLine(cx - 2, 51, 5, WHITE);
-int ln = 2 + (f % 6) * 2;
-const int8_t dxs[5] = {-9, -4, 0, 4, 9};
-for (int k = 0; k < 5; k++)
-for (int t = 2; t <= ln; t += 2)
-display.drawPixel(cx + dxs[k] * t / 12, 53 + t, WHITE);
-}
 
 void drawDropShape(int x, int y) {
 display.fillCircle(x,y,3,WHITE);
@@ -727,36 +711,7 @@ else if(act==ACT_UMAX||act==ACT_FULL){for(int i=0;i<3;i++){int x=50+i*12;display
 else if(act==ACT_SETTINGS){display.drawCircle(64,28,12,WHITE);display.drawCircle(64,28,4,WHITE);for(int i=0;i<8;i++){float a=i*0.785398f;display.drawLine(64+(int)(13*cosf(a)),28+(int)(13*sinf(a)),64+(int)(19*cosf(a)),28+(int)(19*sinf(a)),WHITE);}}
 else{display.drawCircle(64,28,13,WHITE);display.drawLine(64,28,75,18,WHITE);display.fillCircle(64,28,2,WHITE);}
 }
-static uint8_t bufOld[1024], bufNew[1024];
-static bool flipAnimActive = false;
-static int8_t flipAnimDir = 1;
-static uint8_t flipAnimFrame = 0;
-static uint32_t flipAnimLastAt = 0;
-void flipAnimate(int8_t dir) {
-flipAnimDir = dir; flipAnimFrame = 0; flipAnimLastAt = 0; flipAnimActive = true;
-}
-void flipAnimateTick() {
-if (!flipAnimActive) return;
-if ((uint32_t)(millis() - flipAnimLastAt) < 18U) return;
-flipAnimLastAt = millis();
-uint8_t *b = display.getBuffer();
-if (!b) { flipAnimActive = false; flipDir = 0; dirty = true; return; }
-if (flipAnimFrame >= 3) {
-memcpy(b, bufNew, 1024); displayFlushMeasured(); flipAnimActive = false; return;
-}
-int s = 40 * (flipAnimFrame + 1);
-for (int pg = 0; pg < 8; pg++) {
-const uint8_t *o = bufOld + pg * 128, *n = bufNew + pg * 128;
-uint8_t *dst = b + pg * 128;
-for (int x = 0; x < 128; x++) {
-if (flipAnimDir > 0) { int sx = x + s; dst[x] = (sx < 128) ? o[sx] : n[sx - 128]; }
-else { int sx = x - s; dst[x] = (sx >= 0) ? o[sx] : n[sx + 128]; }
-}
-}
-int edge = (flipAnimDir > 0) ? 128 - s : s;
-if (edge >= 0 && edge < 128) for (int pg = 0; pg < 8; pg++) b[pg * 128 + edge] = 0xFF;
-displayFlushMeasured(); flipAnimFrame++;
-}
+
 enum TestId : uint8_t { TST_FULL, TST_LEAK, TST_CLEAN, TST_MANUAL, TST_ULTRA, TST_SINGLE, TST_UMAX, TST_COUNT };
 const FaImg *testNames[TST_COUNT] = {
 &FA_T_FULL, &FA_T_LEAK, &FA_T_CLEAN, &FA_T_MANUAL, &FA_C_ULTRA, &FA_T_SINGLE, &FA_C_ULTRA
@@ -1726,11 +1681,7 @@ drawSmall(4, 0, drain ? "PRESSURE DRAIN" : "AIR PURGE");
 display.drawFastHLine(4, 15, 120, WHITE);
 drawSmall(4, 21, drain ? "PUMP OFF / RAIL BLEED" : (testPrepStage == 1 ? "PUMP FULL DUTY" : "INJECTORS OPEN"));
 display.drawFastHLine(12, 51, 104, WHITE);
-for (uint8_t i = 0; i < 6; i++) {
-int x = 14 + ((animF * 3 + i * 19) % 100);
-int y = 44 - (int)((animF + i * 3) % 18);
-display.drawCircle(x, y, 2 + (i % 2), WHITE);
-}
+// Animated bubbles removed; keep static progress bar.
 uint32_t elapsed = drain ? (washDrainTimingStarted ? min((uint32_t)2000U, (uint32_t)(millis() - washDrainAt)) : 0UL) : min((uint32_t)(millis() - testPrepAt), TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS);
 uint32_t total = drain ? 2000UL : TEST_PREP_PUMP_MS + TEST_PREP_OPEN_MS;
 display.drawRect(4, 56, 120, 6, WHITE);
@@ -2375,14 +2326,7 @@ pumpInit();     feedLoopWDT();
 if (!injRmtInit()) { injRmtFault = true; }
 feedLoopWDT();
 feedLoopWDT();
-if (displayReady) {
-for (uint8_t f = 0; f < 16; f++) {
-display.clearDisplay(); drawInjV(34, f); drawInjV(94, f + 3); display.display();
-if (f == 0) beep(2000, 60);
-beepTick(); feedLoopWDT();
-delay(20);
-}
-}
+if (displayReady) { display.clearDisplay(); display.display(); }
 screen = SCR_MAIN;
 flipDir = 0;
 dirty = true;
@@ -2595,7 +2539,7 @@ telRemain = remain;
 uint32_t rpmShown = (rpm + 5) / 10 * 10, pulseShown = usToTenthsMs(pulse);
 stepInfo(el);
 uint32_t sig = remain * 2654435761UL ^ rpmShown * 40503UL ^ pulseShown * 97UL ^ (leakPhase ? 1 : 0) ^ ((uint32_t)runStepNo << 20) ^ ((uint32_t)(pumpOfs + 64) << 12)
-^ ((uint32_t)(pumpCur + 0.5f) << 4) ^ ((uint32_t)alarmFlags << 16) ^ ((uint32_t)((animF / 12) & 1) << 30);
+^ ((uint32_t)(pumpCur + 0.5f) << 4) ^ ((uint32_t)alarmFlags << 16);
 if (sig != lastSig && millis() - lastDraw >= 150) {
 drawRun(el, rpmShown, pulseShown, remain, leakPhase);
 drawAlarmOverlay();
@@ -2662,13 +2606,9 @@ if (screen != SCR_RUN && screen != SCR_PAUSE && screen != SCR_UMAX && screen != 
 pumpMode = PM_OFF;
 digitalWrite(PIN_RAIL, RELAY_OFF);
 }
-if ((testPrepActive || washDrainActive) && (uint32_t)(millis() - lastAnim) >= 60U) {
-lastAnim = millis();
-animF++;
-}
-// Fast UI mode: skip full-frame page-flip animation.
-flipAnimActive = false;
-flipDir = 0;
+
+// Static UI mode: all visual animations are disabled.
+ flipDir = 0;
 if (dirty && screen != SCR_RUN) {
 renderCurrent();
 displayFlushMeasured();
