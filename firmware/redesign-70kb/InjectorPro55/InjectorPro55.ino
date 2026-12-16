@@ -384,7 +384,8 @@ static void beginOperation(uint8_t opValue) {
     screen=SCR_UMAX; uiDirty=true; return;
   } else {
     if (!resistanceKnown || !eligibleMask) { screen=SCR_RES; resistanceBegin((1U<<cfg.cylinders)-1U); uiDirty=true; return; }
-    operationMask = eligibleMask;
+    operationMask = (op==OP_SINGLE) ? ((uint8_t)(1U<<selectedInjector) & eligibleMask) : eligibleMask;
+    if(!operationMask){operationFailed=true;screen=SCR_DONE;uiDirty=true;return;}
     startRailPreparation(operationMask,PUMP_WORK);
     if (op == OP_MANUAL) operationDuration=(uint32_t)cfg.manualSeconds*1000UL;
     else if (op == OP_SINGLE) operationDuration=(uint32_t)cfg.singleSeconds*1000UL;
@@ -645,9 +646,17 @@ static void displayTick() {
     case SCR_RUN: case SCR_PAUSE: case SCR_UMAX: case SCR_COIL: drawRun(); break;
     case SCR_PARAMS:
       drawHeader("PARAMETERS");
-      display.setCursor(0,18); display.print("RPM: "); display.print(cfg.manualRPM);
-      display.setCursor(0,31); display.print("PULSE: "); display.print(cfg.manualPulseUs);
-      display.setCursor(0,48); display.print("OK START  BACK");
+      if(operation==OP_SINGLE){
+        display.setCursor(0,15);display.print("INJECTOR: ");display.print(selectedInjector+1);
+        display.setCursor(0,27);display.print("RPM: ");display.print(cfg.singleRPM);
+        display.setCursor(0,39);display.print("PULSE: ");display.print(cfg.singlePulseUs);
+        display.setCursor(0,51);display.print("TIME: ");display.print(cfg.singleSeconds);display.print("s");
+      }else{
+        display.setCursor(0,15);display.print("RPM: ");display.print(cfg.manualRPM);
+        display.setCursor(0,27);display.print("PULSE: ");display.print(cfg.manualPulseUs);
+        display.setCursor(0,39);display.print("TIME: ");display.print(cfg.manualSeconds);display.print("s");
+        display.setCursor(0,52);display.print("OK START / +/- EDIT");
+      }
       display.display(); break;
   }
 }
@@ -708,12 +717,22 @@ static void inputTick() {
   } else if(screen==SCR_PARAMS){
     if(hit(4)||hit(5)){
       int d=hit(4)?1:-1;
-      if(operation==OP_SINGLE) selectedInjector=constrain((int)selectedInjector+d,0,(int)cfg.cylinders-1);
-      else if(paramIndex==0) cfg.manualRPM=constrain((int)cfg.manualRPM+d*100,100,6000);
-      else cfg.manualPulseUs=constrain((int)cfg.manualPulseUs+d*100,200,20000);
+      if(operation==OP_SINGLE){
+        if(paramIndex==0) selectedInjector=constrain((int)selectedInjector+d,0,(int)cfg.cylinders-1);
+        else if(paramIndex==1) cfg.singleRPM=constrain((int)cfg.singleRPM+d*100,100,6000);
+        else if(paramIndex==2) cfg.singlePulseUs=constrain((int)cfg.singlePulseUs+d*100,200,20000);
+        else cfg.singleSeconds=constrain((int)cfg.singleSeconds+d,1,600);
+      }else{
+        if(paramIndex==0) cfg.manualRPM=constrain((int)cfg.manualRPM+d*100,100,6000);
+        else if(paramIndex==1) cfg.manualPulseUs=constrain((int)cfg.manualPulseUs+d*100,200,20000);
+        else cfg.manualSeconds=constrain((int)cfg.manualSeconds+d,1,600);
+      }
       uiDirty=true;
     }
-    if(hit(0)||hit(1)){paramIndex^=1;uiDirty=true;}
+    if(hit(0)||hit(1)){
+      uint8_t count=(operation==OP_SINGLE)?4:3;
+      paramIndex=(paramIndex+(hit(0)?1:count-1))%count;uiDirty=true;
+    }
     if(hit(3)){
       if(operation==OP_MANUAL) beginOperation(OP_MANUAL);
       else if(operation==OP_SINGLE) {
