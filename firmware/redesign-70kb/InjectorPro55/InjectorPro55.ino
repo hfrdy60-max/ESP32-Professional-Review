@@ -544,8 +544,8 @@ static void operationTick() {
     if (now-stageAt < RAIL_PURGE_MS) return;
     allInjectorsOff();
     stage=3; stageAt=now; operationAt=now;
-    pumpSet((operation==OP_LEAK)?PUMP_LEAK:PUMP_WORK,
-            operation==OP_LEAK?cfg.pumpCalibrationDuty:cfg.pumpDuty);
+    pumpSet((operation==OP_ULTRA)?PUMP_OFF:PUMP_WORK,
+            operation==OP_ULTRA?0:cfg.pumpDuty);
     return;
   }
   if (stage==90) {
@@ -806,7 +806,7 @@ static void inputTick() {
       }
       uiDirty=true;
     }
-    if(hit(0)||hit(1)){
+    if(operation!=OP_ULTRA && (hit(0)||hit(1))){
       uint8_t count=(operation==OP_SINGLE)?4:3;
       paramIndex=(paramIndex+(hit(0)?1:count-1))%count;uiDirty=true;
     }
