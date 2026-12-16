@@ -1,0 +1,663 @@
+/*
+  INJECTOR PRO 5.5 — Independent firmware redesign
+  Target: ESP32-WROOM-32 / Arduino-ESP32 Core 3.0.7
+  Display: SSD1306 128x64 I2C 0x3C
+  No BLE, no Wi-Fi, no animation, no serial command interpreter.
+
+  IMPORTANT:
+  - Bench-test with injector drivers disconnected first.
+  - GPIO outputs must drive proper MOSFET/driver stages, never 12V loads directly.
+  - Pressure is open-loop from a mechanical gauge; the firmware cannot verify 5 bar.
+  - Resistance divider must match the documented 3.3V--100R--sense-node--injector-to-GND
+    topology, with 1k series from sense node to GPIO34.
+*/
+#include <Arduino.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <Preferences.h>
+#include <math.h>
+#include "driver/gpio.h"
+
+// ---------------------------- Hardware ----------------------------
+static constexpr uint8_t PIN_INJ[4] = {25, 26, 27, 14};
+static constexpr uint8_t PIN_PUMP = 32;
+static constexpr uint8_t PIN_RAIL = 23;
+static constexpr uint8_t PIN_RES = 34;
+static constexpr uint8_t PIN_BUZZER = 13;
+static constexpr uint8_t PIN_SDA = 21, PIN_SCL = 22;
+static constexpr uint8_t PIN_NEXT = 18, PIN_PREV = 19;
+static constexpr uint8_t PIN_BACK = 33, PIN_OK = 4;
+static constexpr uint8_t PIN_PUMP_UP = 16, PIN_PUMP_DN = 17;
+static constexpr uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
+static constexpr uint32_t PUMP_PWM_HZ = 20000;
+static constexpr uint8_t PUMP_PWM_BITS = 10;
+static constexpr uint16_t PUMP_PWM_MAX = (1U << PUMP_PWM_BITS) - 1U;
+static constexpr uint32_t RES_SAMPLE_MS = 5;
+static constexpr uint32_t RES_CHANNEL_MS = 100;
+static constexpr uint32_t LEAK_PUMP_MS = 10000;
+static constexpr uint32_t LEAK_HOLD_MS = 60000;
+static constexpr uint32_t RAIL_PRIME_MS = 1000;
+static constexpr uint32_t RAIL_PURGE_MS = 2000;
+static constexpr uint32_t CLEAN_PRELEAK_MS = 10000;
+static constexpr uint32_t CLEAN_STEP_MS = 20000;
+static constexpr uint8_t CLEAN_STEPS = 12;
+static constexpr uint32_t ULTRA_MS = 120000;
+static constexpr uint32_t UM_STAGE_MS = 120000;
+static constexpr uint32_t COIL_STAGE_MS = 10000;
+static constexpr float RES_MIN_OHM = 9.0f, RES_MAX_OHM = 17.0f;
+static constexpr float RES_DIVIDER_OHM = 100.0f;
+static constexpr float ADC_REFERENCE_MV = 3300.0f;
+static constexpr uint32_t LOOP_UI_MIN_MS = 25;
+static constexpr uint32_t DISPLAY_MIN_MS = 80;
+static constexpr uint32_t MAX_TEST_MS = 30UL * 60UL * 1000UL;
+
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+Preferences nv;
+static bool displayOK = false, pumpPWMOK = false;
+static bool outputsLocked = true;
+
+// ---------------------------- Configuration ----------------------------
+struct Config {
+  uint8_t cylinders = 4;
+  uint16_t manualRPM = 1500;
+  uint16_t manualPulseUs = 3000;
+  uint16_t manualSeconds = 60;
+  uint8_t singleMask = 1;
+  uint16_t singleRPM = 1500;
+  uint16_t singlePulseUs = 3000;
+  uint16_t singleSeconds = 30;
+  uint16_t ultraSeconds = 120;
+  uint8_t pumpDuty = 35;
+  uint8_t pumpMaxDuty = 80;
+  uint8_t leakDuty = 15;
+  uint8_t pumpOffset = 0;
+  uint8_t coilDuty = 40;
+  uint16_t deadheadSeconds = 30;
+  uint8_t brightness = 255;
+  bool pumpCalibrationValid = false;
+  uint8_t pumpCalibrationDuty = 15;
+  uint32_t signature = 0x35550001UL;
+} cfg;
+
+struct Step { uint16_t rpm; uint16_t pulse; };
+static const Step cleanTable[CLEAN_STEPS] = {
+  {800,2500},{1500,3000},{2500,3800},{3500,4600},
+  {4500,5400},{3000,4200},{2000,3400},{1200,2800},
+  {4000,5000},{2800,4000},{1800,3200},{1000,2600}
+};
+static const Step flowTable[5] = {
+  {2000,3000},{3000,5000},{4000,7000},{5000,9000},{6000,10000}
+};
+
+static bool saveConfig() {
+  if (!nv.begin("inj55", false)) return false;
+  size_t n = nv.putBytes("cfg", &cfg, sizeof(cfg));
+  nv.end();
+  return n == sizeof(cfg);
+}
+static void loadConfig() {
+  if (!nv.begin("inj55", true)) return;
+  if (nv.getBytesLength("cfg") == sizeof(cfg)) {
+    Config temp;
+    if (nv.getBytes("cfg", &temp, sizeof(temp)) == sizeof(temp) &&
+        temp.signature == 0x35550001UL &&
+        temp.cylinders >= 1 && temp.cylinders <= 4 &&
+        temp.pumpMaxDuty <= 90 && temp.pumpDuty <= temp.pumpMaxDuty &&
+        temp.manualRPM >= 100 && temp.manualRPM <= 6000 &&
+        temp.manualPulseUs <= 20000) cfg = temp;
+  }
+  nv.end();
+}
+
+// ---------------------------- Output safety ----------------------------
+static volatile uint8_t activeInjectorMask = 0;
+static volatile bool pulseEngineEnabled = false;
+static volatile uint32_t pulsePeriodUs = 150000;
+static volatile uint32_t pulseWidthUs = 2000;
+static volatile uint32_t nextPulseUs = 0;
+static volatile uint32_t pulseOffAt[4] = {0,0,0,0};
+static volatile uint8_t pulseHighMask = 0;
+static hw_timer_t *pulseTimer = nullptr;
+static portMUX_TYPE pulseMux = portMUX_INITIALIZER_UNLOCKED;
+
+static uint32_t safePeriod(uint32_t rpm) {
+  rpm = constrain(rpm, 100U, 6000U);
+  return 120000000UL / rpm;
+}
+static uint32_t safePulse(uint32_t rpm, uint32_t pulse) {
+  uint32_t period = safePeriod(rpm);
+  uint32_t cap = (period * 8U) / 10U;
+  if (cap > 20000U) cap = 20000U;
+  if (pulse > cap) pulse = cap;
+  if (pulse < 200U) pulse = 200U;
+  return pulse;
+}
+static void IRAM_ATTR pulseTimerISR() {
+  const uint32_t now = micros();
+  portENTER_CRITICAL_ISR(&pulseMux);
+  uint8_t high = pulseHighMask;
+  for (uint8_t i=0; i<4; ++i) {
+    uint8_t bit = (uint8_t)(1U<<i);
+    if ((high & bit) && (int32_t)(now - pulseOffAt[i]) >= 0) {
+      gpio_set_level((gpio_num_t)PIN_INJ[i], 0);
+      high &= (uint8_t)~bit;
+    }
+  }
+  if (pulseEngineEnabled && (int32_t)(now - nextPulseUs) >= 0) {
+    uint8_t mask = activeInjectorMask;
+    for (uint8_t i=0; i<4; ++i) {
+      uint8_t bit = (uint8_t)(1U<<i);
+      if (mask & bit) {
+        gpio_set_level((gpio_num_t)PIN_INJ[i], 1);
+        high |= bit;
+        pulseOffAt[i] = now + pulseWidthUs;
+      }
+    }
+    nextPulseUs = now + pulsePeriodUs;
+  }
+  pulseHighMask = high;
+  portEXIT_CRITICAL_ISR(&pulseMux);
+}
+static void allInjectorsOff() {
+  portENTER_CRITICAL(&pulseMux);
+  pulseEngineEnabled = false;
+  activeInjectorMask = 0;
+  pulseHighMask = 0;
+  for (uint8_t i=0;i<4;i++) {
+    gpio_set_level((gpio_num_t)PIN_INJ[i], 0);
+    pulseOffAt[i] = 0;
+  }
+  portEXIT_CRITICAL(&pulseMux);
+}
+static void pulseStart(uint8_t mask, uint32_t rpm, uint32_t pulse) {
+  if (outputsLocked || !displayOK) return;
+  uint8_t valid = (uint8_t)((1U << cfg.cylinders) - 1U);
+  mask &= valid;
+  if (!mask) { allInjectorsOff(); return; }
+  uint32_t period = safePeriod(rpm);
+  uint32_t width = safePulse(rpm, pulse);
+  portENTER_CRITICAL(&pulseMux);
+  pulsePeriodUs = period;
+  pulseWidthUs = width;
+  activeInjectorMask = mask;
+  pulseHighMask = 0;
+  for (uint8_t i=0;i<4;i++) gpio_set_level((gpio_num_t)PIN_INJ[i], 0);
+  nextPulseUs = micros() + 1000U;
+  pulseEngineEnabled = true;
+  portEXIT_CRITICAL(&pulseMux);
+}
+static void pumpWrite(uint8_t pct) {
+  if (!pumpPWMOK || outputsLocked) pct = 0;
+  pct = min(pct, cfg.pumpMaxDuty);
+  ledcWrite(PIN_PUMP, (uint32_t)pct * PUMP_PWM_MAX / 100U);
+}
+static void pumpOff() { pumpWrite(0); digitalWrite(PIN_RAIL, RELAY_OFF); }
+static void hardStop() {
+  allInjectorsOff();
+  pumpOff();
+}
+static void emergencyStop() {
+  outputsLocked = true;
+  hardStop();
+}
+
+// ---------------------------- Buttons ----------------------------
+struct Button {
+  uint8_t pin;
+  bool stable = true, raw = true, pressed = false;
+  uint32_t changedAt = 0;
+};
+static Button buttons[6] = {
+  {PIN_NEXT},{PIN_PREV},{PIN_BACK},{PIN_OK},{PIN_PUMP_UP},{PIN_PUMP_DN}
+};
+static void buttonsTick() {
+  uint32_t now = millis();
+  for (auto &b : buttons) {
+    bool v = digitalRead(b.pin);
+    b.pressed = false;
+    if (v != b.raw) { b.raw = v; b.changedAt = now; }
+    if ((uint32_t)(now-b.changedAt) >= 22 && b.stable != b.raw) {
+      b.stable = b.raw;
+      if (!b.stable) b.pressed = true;
+    }
+  }
+}
+static bool hit(uint8_t index) { return buttons[index].pressed; }
+
+// ---------------------------- Resistance test ----------------------------
+enum ResState : uint8_t { RES_IDLE, RES_SETTLE, RES_SAMPLE, RES_DONE, RES_ERROR };
+static ResState resState = RES_IDLE;
+static uint8_t resMask = 0, resChannel = 0, resResultMask = 0;
+static uint32_t resAt = 0, resSampleAt = 0, resSumMv = 0;
+static uint16_t resSamples = 0;
+static float resOhms[4] = {0,0,0,0};
+static bool resFault[4] = {false,false,false,false};
+static bool resistanceKnown = false;
+
+static float resistanceFromMv(uint32_t mv) {
+  if (mv < 5) return 0.0f;
+  if (mv >= 3290) return 999.0f;
+  float v = (float)mv / 1000.0f;
+  float r = RES_DIVIDER_OHM * v / (3.3f - v);
+  if (!isfinite(r) || r > 999.0f) r = 999.0f;
+  return r;
+}
+static void resistanceBegin(uint8_t mask) {
+  hardStop();
+  resMask = mask & (uint8_t)((1U<<cfg.cylinders)-1U);
+  resChannel = 0; resResultMask = 0; resState = RES_SETTLE;
+  resAt = millis(); resSampleAt = 0; resSumMv = 0; resSamples = 0;
+  resistanceKnown = false;
+  for (uint8_t i=0;i<4;i++) { resOhms[i]=0; resFault[i]=false; }
+}
+static void resistanceTick() {
+  if (resState == RES_IDLE || resState == RES_DONE || resState == RES_ERROR) return;
+  if (outputsLocked) { resState = RES_ERROR; return; }
+  uint32_t now = millis();
+  while (resChannel < cfg.cylinders && !(resMask & (1U<<resChannel))) resChannel++;
+  if (resChannel >= cfg.cylinders) {
+    resState = RES_DONE; resistanceKnown = true; return;
+  }
+  if (resState == RES_SETTLE) {
+    if (now - resAt >= 10) {
+      resState = RES_SAMPLE; resAt = now; resSampleAt = 0; resSumMv = 0; resSamples = 0;
+    }
+    return;
+  }
+  if (resState == RES_SAMPLE) {
+    if (!resSampleAt || now-resSampleAt >= RES_SAMPLE_MS) {
+      resSampleAt = now;
+      resSumMv += analogReadMilliVolts(PIN_RES);
+      resSamples++;
+    }
+    if (now-resAt >= RES_CHANNEL_MS) {
+      uint32_t avg = resSamples ? resSumMv/resSamples : 0;
+      float ohms = resistanceFromMv(avg);
+      resOhms[resChannel] = ohms;
+      resFault[resChannel] = !(ohms >= RES_MIN_OHM && ohms <= RES_MAX_OHM);
+      if (!resFault[resChannel]) resResultMask |= (1U<<resChannel);
+      resChannel++;
+      resAt = now; resState = RES_SETTLE;
+    }
+  }
+}
+
+// ---------------------------- Pump operating modes ----------------------------
+enum PumpMode : uint8_t { PUMP_OFF, PUMP_WORK, PUMP_LEAK, PUMP_MANUAL };
+static PumpMode pumpMode = PUMP_OFF;
+static uint8_t pumpCurrentPct = 0;
+static uint32_t pumpDeadheadAt = 0;
+static bool pumpFault = false;
+static void pumpSet(PumpMode mode, uint8_t pct) {
+  if (outputsLocked) return;
+  pumpMode = mode;
+  pumpCurrentPct = min(pct, cfg.pumpMaxDuty);
+  if (mode == PUMP_OFF) { pumpCurrentPct=0; pumpDeadheadAt=0; pumpOff(); }
+  else {
+    digitalWrite(PIN_RAIL, RELAY_ON);
+    pumpWrite(pumpCurrentPct);
+    if (!pumpDeadheadAt) pumpDeadheadAt = millis();
+  }
+}
+static void pumpTick() {
+  if (pumpMode == PUMP_OFF) return;
+  if (!displayOK || outputsLocked || !pumpPWMOK) { hardStop(); pumpFault=true; return; }
+  if (pumpDeadheadAt && millis()-pumpDeadheadAt > (uint32_t)cfg.deadheadSeconds*1000UL &&
+      pulseHighMask == 0) {
+    hardStop(); pumpMode=PUMP_OFF; pumpFault=true;
+  }
+}
+
+// ---------------------------- UI / operation state ----------------------------
+enum Screen : uint8_t { SCR_MENU, SCR_PARAMS, SCR_RUN, SCR_PAUSE, SCR_RES, SCR_SETTINGS, SCR_DONE, SCR_UMAX, SCR_COIL };
+enum MenuItem : uint8_t { MENU_AUTO, MENU_MANUAL, MENU_ULTRA, MENU_RES, MENU_LEAK, MENU_FLOW, MENU_UMAX, MENU_SINGLE, MENU_COIL, MENU_SETTINGS, MENU_COUNT };
+static const char *menuLabels[MENU_COUNT] = {
+  "شستشوی خودکار","شستشوی دستی","شستشوی Ultra","تست مقاومت","تست نشتی",
+  "تست دبی","Ultra Max","تک انژکتور","تست کویل","تنظیمات"
+};
+enum Operation : uint8_t { OP_NONE, OP_AUTO, OP_MANUAL, OP_ULTRA, OP_LEAK, OP_FLOW, OP_SINGLE, OP_UMAX, OP_COIL };
+static Screen screen = SCR_MENU;
+static uint8_t menuIndex = 0, settingIndex = 0;
+static Operation operation = OP_NONE;
+static uint32_t operationAt = 0, operationDuration = 0, lastDisplayAt = 0;
+static uint32_t stageAt = 0, operationElapsed = 0;
+static uint8_t stage = 0, operationMask = 0, eligibleMask = 0;
+static uint8_t selectedInjector = 0;
+static uint16_t activeRPM = 1500, activePulse = 3000;
+static bool operationFailed = false, needsDrain = false;
+static bool uiDirty = true;
+static int8_t paramIndex = 0;
+static bool parameterEditing = false;
+
+static void startRailPreparation(uint8_t mask, PumpMode mode) {
+  eligibleMask = mask;
+  operationMask = mask;
+  stage = 1;
+  stageAt = millis();
+  pumpSet(PUMP_WORK, 100);
+  allInjectorsOff();
+  needsDrain = true;
+  (void)mode;
+}
+static void beginOperation(Operation op) {
+  if (outputsLocked || !displayOK || pumpFault) return;
+  hardStop();
+  operation = op;
+  operationFailed = false;
+  operationAt = millis();
+  operationElapsed = 0;
+  needsDrain = false;
+  stage = 0;
+  operationDuration = 0;
+  eligibleMask = resistanceKnown ? resResultMask : 0;
+  if (op == OP_LEAK) {
+    if (!cfg.pumpCalibrationValid || cfg.pumpCalibrationDuty > cfg.pumpMaxDuty) { operationFailed=true; screen=SCR_DONE; uiDirty=true; return; }
+    operationMask = 0;
+    operationDuration = LEAK_PUMP_MS + LEAK_HOLD_MS;
+    stage=10; stageAt=millis(); pumpSet(PUMP_LEAK,cfg.pumpCalibrationDuty);
+    needsDrain=true;
+  } else {
+    if (!resistanceKnown || !eligibleMask) { screen=SCR_RES; resistanceBegin((1U<<cfg.cylinders)-1U); uiDirty=true; return; }
+    operationMask = eligibleMask;
+    startRailPreparation(operationMask,PUMP_WORK);
+    if (op == OP_MANUAL) operationDuration=(uint32_t)cfg.manualSeconds*1000UL;
+    else if (op == OP_SINGLE) operationDuration=(uint32_t)cfg.singleSeconds*1000UL;
+    else if (op == OP_ULTRA) operationDuration=(uint32_t)cfg.ultraSeconds*1000UL;
+    else if (op == OP_AUTO) operationDuration=CLEAN_PRELEAK_MS+(uint32_t)CLEAN_STEPS*CLEAN_STEP_MS;
+    else if (op == OP_FLOW) operationDuration=5UL*15000UL;
+    else if (op == OP_UMAX) operationDuration=6UL*UM_STAGE_MS;
+    else if (op == OP_COIL) operationDuration=2UL*COIL_STAGE_MS;
+  }
+  screen = (op==OP_UMAX)?SCR_UMAX:((op==OP_COIL)?SCR_COIL:SCR_RUN);
+  uiDirty=true;
+}
+static void stopOperation(bool success) {
+  allInjectorsOff();
+  pumpOff(); pumpMode=PUMP_OFF;
+  if (needsDrain && success && !outputsLocked) {
+    stage=90; stageAt=millis(); screen=SCR_RUN; uiDirty=true; return;
+  }
+  operationFailed=!success;
+  operation=OP_NONE;
+  needsDrain=false;
+  screen=SCR_DONE;
+  uiDirty=true;
+}
+static void operationTick() {
+  if (operation==OP_NONE || screen==SCR_DONE || screen==SCR_PAUSE) return;
+  if (outputsLocked || pumpFault) { stopOperation(false); return; }
+  uint32_t now=millis();
+  if (stage==1) {
+    if (now-stageAt < RAIL_PRIME_MS) { pumpSet(PUMP_WORK,100); return; }
+    stage=2; stageAt=now;
+    pulseStart(operationMask,1000,2000);
+    return;
+  }
+  if (stage==2) {
+    if (now-stageAt < RAIL_PURGE_MS) return;
+    allInjectorsOff();
+    stage=3; stageAt=now; operationAt=now;
+    pumpSet((operation==OP_LEAK)?PUMP_LEAK:PUMP_WORK,
+            operation==OP_LEAK?cfg.pumpCalibrationDuty:cfg.pumpDuty);
+    return;
+  }
+  if (stage==90) {
+    pumpOff(); pumpMode=PUMP_OFF;
+    pulseStart(operationMask,1000,2000);
+    stage=91; stageAt=now; return;
+  }
+  if (stage==91) {
+    if (now-stageAt>=RAIL_PURGE_MS) { allInjectorsOff(); operation=OP_NONE; needsDrain=false; screen=SCR_DONE; uiDirty=true; }
+    return;
+  }
+  operationElapsed=now-operationAt;
+  if (operationElapsed>=operationDuration || operationElapsed>=MAX_TEST_MS) { stopOperation(true); return; }
+
+  uint32_t rpm=cfg.manualRPM, pulse=cfg.manualPulseUs;
+  bool inject=true;
+  switch(operation) {
+    case OP_AUTO:
+      if (operationElapsed<CLEAN_PRELEAK_MS) { inject=false; }
+      else { uint8_t k=min((uint32_t)(CLEAN_STEPS-1),(operationElapsed-CLEAN_PRELEAK_MS)/CLEAN_STEP_MS); rpm=cleanTable[k].rpm; pulse=cleanTable[k].pulse; }
+      break;
+    case OP_MANUAL: rpm=cfg.manualRPM; pulse=cfg.manualPulseUs; break;
+    case OP_SINGLE: rpm=cfg.singleRPM; pulse=cfg.singlePulseUs; operationMask=(1U<<selectedInjector)&eligibleMask; break;
+    case OP_ULTRA: rpm=200; pulse=20000; break;
+    case OP_FLOW: {
+      uint8_t k=min((uint32_t)4,operationElapsed/15000UL);
+      rpm=flowTable[k].rpm; pulse=flowTable[k].pulse;
+    } break;
+    case OP_LEAK:
+      inject=false;
+      if (operationElapsed<LEAK_PUMP_MS) pumpSet(PUMP_LEAK,cfg.pumpCalibrationDuty);
+      else pumpOff();
+      break;
+    case OP_UMAX: {
+      uint8_t phase=min((uint32_t)5,operationElapsed/UM_STAGE_MS);
+      if (phase==0) {rpm=2000;pulse=3000;}
+      else if (phase==1) {rpm=3000;pulse=5000;}
+      else if (phase==2) {rpm=4000;pulse=7000;}
+      else if (phase==3) {rpm=1000;pulse=2000;}
+      else if (phase==4) {rpm=3000;pulse=8000;}
+      else {rpm=1500;pulse=3000;}
+    } break;
+    case OP_COIL: {
+      uint8_t phase=(operationElapsed<COIL_STAGE_MS)?0:1;
+      rpm=1000; pulse=phase?8000:5000;
+    } break;
+    default: inject=false; break;
+  }
+  if (operation==OP_LEAK && operationElapsed>=LEAK_PUMP_MS) pumpOff();
+  if (inject && operationMask) {
+    pulseStart(operationMask,rpm,pulse);
+    if (operation!=OP_LEAK) pumpSet(PUMP_WORK,cfg.pumpDuty);
+  } else allInjectorsOff();
+}
+
+// ---------------------------- Display ----------------------------
+static void drawTextCentered(const char *s, int16_t y, uint8_t size=1) {
+  display.setTextSize(size); display.setTextColor(SSD1306_WHITE);
+  int16_t x1,y1; uint16_t w,h; display.getTextBounds(s,0,y,&x1,&y1,&w,&h);
+  display.setCursor((128-(int)w)/2,y); display.print(s);
+}
+static void drawHeader(const char *title) {
+  display.clearDisplay();
+  display.setTextSize(1); display.setTextColor(SSD1306_WHITE);
+  display.setCursor(0,0); display.print(title);
+  display.drawFastHLine(0,10,128,SSD1306_WHITE);
+}
+static void drawMenu() {
+  drawHeader("INJECTOR PRO 5.5");
+  for (uint8_t row=0;row<4;row++) {
+    uint8_t idx=(menuIndex/4)*4+row;
+    if (idx>=MENU_COUNT) break;
+    int y=14+row*12;
+    if (idx==menuIndex) display.fillRect(0,y-1,128,11,SSD1306_WHITE);
+    display.setTextColor(idx==menuIndex?SSD1306_BLACK:SSD1306_WHITE);
+    display.setCursor(3,y); display.print(idx+1); display.print(". ");
+    display.print(menuLabels[idx]);
+  }
+  display.setTextColor(SSD1306_WHITE);
+  display.display();
+}
+static void drawResistance() {
+  drawHeader("TEST RESISTANCE");
+  for(uint8_t i=0;i<cfg.cylinders;i++){
+    display.setCursor(0,14+i*11); display.print("INJ "); display.print(i+1); display.print(": ");
+    if(resState==RES_DONE || resistanceKnown) {
+      if(resFault[i]) display.print("FAULT");
+      else { display.print(resOhms[i],1); display.print(" ohm"); }
+    } else if(i<resChannel) display.print("DONE");
+    else if(i==resChannel) display.print("MEASURING");
+    else display.print("WAIT");
+  }
+  display.display();
+}
+static void drawRun() {
+  drawHeader(operation==OP_LEAK?"LEAK TEST":operation==OP_AUTO?"AUTO WASH":
+    operation==OP_FLOW?"FLOW TEST":operation==OP_UMAX?"ULTRA MAX":
+    operation==OP_ULTRA?"ULTRA WASH":operation==OP_MANUAL?"MANUAL WASH":
+    operation==OP_SINGLE?"SINGLE INJECTOR":"COIL TEST");
+  uint32_t rem=(operationDuration>operationElapsed)?(operationDuration-operationElapsed)/1000:0;
+  display.setCursor(0,15); display.print("TIME "); display.print(rem); display.print(" s");
+  display.setCursor(0,28); display.print("RPM "); display.print(activeRPM);
+  display.setCursor(0,40); display.print("PULSE "); display.print(activePulse); display.print(" us");
+  display.drawRect(0,54,128,8,SSD1306_WHITE);
+  if(operationDuration) display.fillRect(1,55,(uint8_t)(126UL*min(operationElapsed,operationDuration)/operationDuration),6,SSD1306_WHITE);
+  display.display();
+}
+static void drawSettings() {
+  drawHeader("SETTINGS");
+  const char *labels[]={"CYLINDERS","PUMP DUTY","PUMP LIMIT","LEAK DUTY","DEADHEAD SEC","SAVE"};
+  int vals[]={cfg.cylinders,cfg.pumpDuty,cfg.pumpMaxDuty,cfg.leakDuty,cfg.deadheadSeconds,0};
+  for(uint8_t i=0;i<6;i++){
+    int y=14+i*8;
+    if(i==settingIndex) display.fillRect(0,y-1,128,8,SSD1306_WHITE);
+    display.setTextColor(i==settingIndex?SSD1306_BLACK:SSD1306_WHITE);
+    display.setCursor(2,y); display.print(labels[i]);
+    if(i<5){display.setCursor(100,y);display.print(vals[i]);}
+  }
+  display.setTextColor(SSD1306_WHITE); display.display();
+}
+static void drawDone() {
+  drawHeader("OPERATION FINISHED");
+  drawTextCentered(operationFailed?"FAILED":"COMPLETED",24,2);
+  drawTextCentered("OK = MENU",50,1);
+  display.display();
+}
+static void displayTick() {
+  uint32_t now=millis();
+  if(!uiDirty && now-lastDisplayAt<DISPLAY_MIN_MS) return;
+  if(!uiDirty && screen!=SCR_RUN && screen!=SCR_RES) return;
+  lastDisplayAt=now; uiDirty=false;
+  if(!displayOK) return;
+  switch(screen){
+    case SCR_MENU: drawMenu(); break;
+    case SCR_RES: drawResistance(); break;
+    case SCR_SETTINGS: drawSettings(); break;
+    case SCR_DONE: drawDone(); break;
+    case SCR_RUN: case SCR_PAUSE: case SCR_UMAX: case SCR_COIL: drawRun(); break;
+    case SCR_PARAMS:
+      drawHeader("PARAMETERS");
+      display.setCursor(0,18); display.print("RPM: "); display.print(cfg.manualRPM);
+      display.setCursor(0,31); display.print("PULSE: "); display.print(cfg.manualPulseUs);
+      display.setCursor(0,48); display.print("OK START  BACK");
+      display.display(); break;
+  }
+}
+
+// ---------------------------- User interaction ----------------------------
+static void menuSelect() {
+  switch(menuIndex){
+    case MENU_AUTO: beginOperation(OP_AUTO); break;
+    case MENU_MANUAL: screen=SCR_PARAMS; operation=OP_MANUAL; uiDirty=true; break;
+    case MENU_ULTRA: beginOperation(OP_ULTRA); break;
+    case MENU_RES: screen=SCR_RES; resistanceBegin((1U<<cfg.cylinders)-1U); uiDirty=true; break;
+    case MENU_LEAK: beginOperation(OP_LEAK); break;
+    case MENU_FLOW: beginOperation(OP_FLOW); break;
+    case MENU_UMAX: beginOperation(OP_UMAX); break;
+    case MENU_SINGLE:
+      selectedInjector=0; screen=SCR_PARAMS; operation=OP_SINGLE; uiDirty=true; break;
+    case MENU_COIL: beginOperation(OP_COIL); break;
+    case MENU_SETTINGS: screen=SCR_SETTINGS; settingIndex=0; uiDirty=true; break;
+  }
+}
+static void settingsAdjust(int d) {
+  switch(settingIndex){
+    case 0: cfg.cylinders=constrain((int)cfg.cylinders+d,1,4); cfg.singleMask=(1U<<cfg.cylinders)-1U; break;
+    case 1: cfg.pumpDuty=constrain((int)cfg.pumpDuty+d,0,(int)cfg.pumpMaxDuty); break;
+    case 2: cfg.pumpMaxDuty=constrain((int)cfg.pumpMaxDuty+d,10,90); cfg.pumpDuty=min(cfg.pumpDuty,cfg.pumpMaxDuty); break;
+    case 3: cfg.leakDuty=constrain((int)cfg.leakDuty+d,0,(int)cfg.pumpMaxDuty); break;
+    case 4: cfg.deadheadSeconds=constrain((int)cfg.deadheadSeconds+d,5,60); break;
+    default: break;
+  }
+}
+static void inputTick() {
+  if(hit(2)) {
+    if(screen==SCR_RUN || screen==SCR_UMAX || screen==SCR_COIL) {
+      stopOperation(false);
+    } else if(screen==SCR_RES) {resState=RES_IDLE;screen=SCR_MENU;}
+    else if(screen==SCR_SETTINGS || screen==SCR_PARAMS || screen==SCR_DONE) screen=SCR_MENU;
+    uiDirty=true; return;
+  }
+  if(screen==SCR_MENU){
+    if(hit(0)){menuIndex=(menuIndex+1)%MENU_COUNT;uiDirty=true;}
+    if(hit(1)){menuIndex=(menuIndex+MENU_COUNT-1)%MENU_COUNT;uiDirty=true;}
+    if(hit(3)) menuSelect();
+  } else if(screen==SCR_SETTINGS){
+    if(hit(0)){settingIndex=(settingIndex+1)%6;uiDirty=true;}
+    if(hit(1)){settingIndex=(settingIndex+5)%6;uiDirty=true;}
+    if(hit(4)||hit(5)){settingsAdjust(hit(4)?1:-1);uiDirty=true;}
+    if(hit(3)){if(settingIndex==5){saveConfig();screen=SCR_MENU;}else settingsAdjust(1);uiDirty=true;}
+  } else if(screen==SCR_PARAMS){
+    if(hit(4)||hit(5)){
+      int d=hit(4)?1:-1;
+      if(operation==OP_SINGLE) selectedInjector=constrain((int)selectedInjector+d,0,(int)cfg.cylinders-1);
+      else if(paramIndex==0) cfg.manualRPM=constrain((int)cfg.manualRPM+d*100,100,6000);
+      else cfg.manualPulseUs=constrain((int)cfg.manualPulseUs+d*100,200,20000);
+      uiDirty=true;
+    }
+    if(hit(0)||hit(1)){paramIndex^=1;uiDirty=true;}
+    if(hit(3)){
+      if(operation==OP_MANUAL) beginOperation(OP_MANUAL);
+      else if(operation==OP_SINGLE) {
+        if(!resistanceKnown){screen=SCR_RES;resistanceBegin((1U<<cfg.cylinders)-1U);}
+        else {operationMask=(1U<<selectedInjector);beginOperation(OP_SINGLE);}
+      }
+      uiDirty=true;
+    }
+  } else if(screen==SCR_DONE && hit(3)){screen=SCR_MENU;uiDirty=true;}
+  if(screen==SCR_RUN && hit(3)){screen=SCR_PAUSE;allInjectorsOff();pumpOff();uiDirty=true;}
+  else if(screen==SCR_PAUSE && hit(3)){screen=SCR_RUN;operationAt+=millis()-stageAt;uiDirty=true;}
+}
+
+// ---------------------------- Setup and main loop ----------------------------
+void setup() {
+  // All actuator pins are forced low before peripheral initialization.
+  for(uint8_t i=0;i<4;i++){pinMode(PIN_INJ[i],OUTPUT);digitalWrite(PIN_INJ[i],LOW);}
+  pinMode(PIN_PUMP,OUTPUT);digitalWrite(PIN_PUMP,LOW);
+  pinMode(PIN_RAIL,OUTPUT);digitalWrite(PIN_RAIL,RELAY_OFF);
+  pinMode(PIN_BUZZER,OUTPUT);digitalWrite(PIN_BUZZER,LOW);
+  for(auto &b:buttons) pinMode(b.pin,INPUT_PULLUP);
+  pinMode(PIN_RES,INPUT);
+  analogReadResolution(12);
+  analogSetPinAttenuation(PIN_RES,ADC_11db);
+
+  Wire.begin(PIN_SDA,PIN_SCL);
+  Wire.setClock(400000);
+  Wire.setTimeOut(20);
+  displayOK=display.begin(SSD1306_SWITCHCAPVCC,0x3C);
+  if(displayOK){display.clearDisplay();display.display();}
+
+  loadConfig();
+  pumpPWMOK=ledcAttach(PIN_PUMP,PUMP_PWM_HZ,PUMP_PWM_BITS);
+  if(pumpPWMOK) ledcWrite(PIN_PUMP,0);
+  pulseTimer=timerBegin(1000000);
+  if(pulseTimer){
+    timerAttachInterrupt(pulseTimer,&pulseTimerISR);
+    timerAlarm(pulseTimer,50,true,0);
+  }
+  outputsLocked=!(displayOK && pumpPWMOK && pulseTimer);
+  if(!displayOK || !pumpPWMOK || !pulseTimer) hardStop();
+  screen=SCR_MENU; uiDirty=true;
+}
+
+void loop() {
+  buttonsTick();
+  if(!displayOK || !pumpPWMOK || !pulseTimer) {
+    hardStop();
+    if(displayOK){drawHeader("HARDWARE FAULT");drawTextCentered("OUTPUTS LOCKED",28,1);display.display();}
+    delay(10);
+    return;
+  }
+  resistanceTick();
+  pumpTick();
+  operationTick();
+  inputTick();
+  displayTick();
+  if(hit(4) && screen==SCR_RUN && operation==OP_MANUAL) pumpSet(PUMP_MANUAL,min((int)cfg.pumpDuty+1,(int)cfg.pumpMaxDuty));
+  if(hit(5) && screen==SCR_RUN && operation==OP_MANUAL) pumpSet(PUMP_MANUAL,cfg.pumpDuty?cfg.pumpDuty-1:0);
+  if(resState==RES_DONE && screen==SCR_RES) {uiDirty=true;}
+  delay(1);
+}
