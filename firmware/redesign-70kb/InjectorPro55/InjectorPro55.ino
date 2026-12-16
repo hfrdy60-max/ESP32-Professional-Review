@@ -344,7 +344,7 @@ static void pumpTick() {
 }
 
 // ---------------------------- UI / operation state ----------------------------
-enum Screen : uint8_t { SCR_MENU, SCR_PARAMS, SCR_RUN, SCR_PAUSE, SCR_RES, SCR_SETTINGS, SCR_DONE, SCR_UMAX, SCR_COIL, SCR_PUMPCAL, SCR_LEAK_RESULT };
+enum Screen : uint8_t { SCR_MENU, SCR_PARAMS, SCR_RUN, SCR_PAUSE, SCR_RES, SCR_SETTINGS, SCR_DONE, SCR_UMAX, SCR_COIL, SCR_PUMPCAL, SCR_LEAK_RESULT, SCR_RESET_CONFIRM };
 enum MenuItem : uint8_t { MENU_AUTO, MENU_MANUAL, MENU_ULTRA, MENU_RES, MENU_LEAK, MENU_FLOW, MENU_UMAX, MENU_SINGLE, MENU_COIL, MENU_SETTINGS, MENU_COUNT };
 static const char *menuLabels[MENU_COUNT] = {
   "شستشوی خودکار","شستشوی دستی","شستشوی Ultra","تست مقاومت","تست نشتی",
@@ -676,16 +676,20 @@ static void drawRun() {
 }
 static void drawSettings() {
   drawHeader("SETTINGS");
-  const char *labels[]={"CYLINDERS","PUMP DUTY","PUMP LIMIT","LEAK DUTY","DEADHEAD SEC","5 BAR CAL","SAVE"};
-  int vals[]={cfg.cylinders,cfg.pumpDuty,cfg.pumpMaxDuty,cfg.leakDuty,cfg.deadheadSeconds,0,0};
-  for(uint8_t i=0;i<7;i++){
-    int y=12+i*7;
-    if(i==settingIndex) display.fillRect(0,y-1,128,8,SSD1306_WHITE);
+  const char *labels[]={"CYLINDERS","PUMP DUTY","PUMP LIMIT","LEAK DUTY","DEADHEAD SEC","5 BAR CAL","SAVE","FACTORY RESET"};
+  int vals[]={cfg.cylinders,cfg.pumpDuty,cfg.pumpMaxDuty,cfg.leakDuty,cfg.deadheadSeconds,0,0,0};
+  uint8_t page=(settingIndex/4);
+  for(uint8_t row=0;row<4;row++){
+    uint8_t i=page*4+row; int y=14+row*12;
+    if(i>=8)break;
+    if(i==settingIndex) display.fillRect(0,y-1,128,11,SSD1306_WHITE);
     display.setTextColor(i==settingIndex?SSD1306_BLACK:SSD1306_WHITE);
     display.setCursor(2,y); display.print(labels[i]);
     if(i<5){display.setCursor(100,y);display.print(vals[i]);}
   }
-  display.setTextColor(SSD1306_WHITE); display.display();
+  display.setTextColor(SSD1306_WHITE);
+  display.setCursor(108,55);display.print(page+1);display.print("/2");
+  display.display();
 }
 static void drawLeakResult() {
   drawHeader("LEAK TEST RESULT");
@@ -710,6 +714,12 @@ static void displayTick() {
     case SCR_MENU: drawMenu(); break;
     case SCR_RES: drawResistance(); break;
     case SCR_SETTINGS: drawSettings(); break;
+    case SCR_RESET_CONFIRM:
+      drawHeader("FACTORY RESET");
+      drawTextCentered("RESET SETTINGS?",22,2);
+      drawTextCentered("OK = CONFIRM",42,1);
+      drawTextCentered("BACK = CANCEL",54,1);
+      display.display(); break;
     case SCR_PUMPCAL:
       drawHeader("5 BAR PUMP CAL");
       display.setCursor(0,18); display.print("DUTY "); display.print(cfg.leakDuty); display.print("%");
@@ -775,6 +785,7 @@ static void inputTick() {
       stopOperation(false);
     } else if(screen==SCR_RES) {resState=RES_IDLE;screen=SCR_MENU;}
     else if(screen==SCR_PUMPCAL){pumpOff();pumpMode=PUMP_OFF;pumpCalMode=false;screen=SCR_SETTINGS;}
+    else if(screen==SCR_RESET_CONFIRM){screen=SCR_SETTINGS;}
     else if(screen==SCR_SETTINGS){saveConfig();screen=SCR_MENU;}
     else if(screen==SCR_PARAMS || screen==SCR_DONE) screen=SCR_MENU;
     uiDirty=true; return;
@@ -784,15 +795,18 @@ static void inputTick() {
     if(hit(1)){menuIndex=(menuIndex+MENU_COUNT-1)%MENU_COUNT;beep(1100,18);uiDirty=true;}
     if(hit(3)){beep(1700,35);menuSelect();}
   } else if(screen==SCR_SETTINGS){
-    if(hit(0)){settingIndex=(settingIndex+1)%7;uiDirty=true;}
-    if(hit(1)){settingIndex=(settingIndex+6)%7;uiDirty=true;}
+    if(hit(0)){settingIndex=(settingIndex+1)%8;uiDirty=true;}
+    if(hit(1)){settingIndex=(settingIndex+7)%8;uiDirty=true;}
     if((hit(4)||hit(5)) && settingIndex<5){settingsAdjust(hit(4)?1:-1);uiDirty=true;}
     if(hit(3)){
       if(settingIndex==5){pumpCalMode=true;pumpSet(PUMP_MANUAL,cfg.leakDuty);screen=SCR_PUMPCAL;}
       else if(settingIndex==6){saveConfig();screen=SCR_MENU;}
+      else if(settingIndex==7){screen=SCR_RESET_CONFIRM;}
       else settingsAdjust(1);
       uiDirty=true;
     }
+  } else if(screen==SCR_RESET_CONFIRM){
+    if(hit(3)){cfg=Config();pumpOffset=0;resistanceKnown=false;resState=RES_IDLE;saveConfig();screen=SCR_SETTINGS;beep(800,180);uiDirty=true;}
   } else if(screen==SCR_PUMPCAL){
     if(hit(4)||hit(5)){int d=hit(4)?1:-1;cfg.leakDuty=constrain((int)cfg.leakDuty+d,0,(int)cfg.pumpMaxDuty);pumpSet(PUMP_MANUAL,cfg.leakDuty);uiDirty=true;}
     if(hit(3)){cfg.pumpCalibrationDuty=cfg.leakDuty;cfg.pumpCalibrationValid=true;pumpOff();pumpMode=PUMP_OFF;pumpCalMode=false;saveConfig();screen=SCR_SETTINGS;uiDirty=true;}
