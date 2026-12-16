@@ -423,6 +423,7 @@ static void umaxTick() {
   uint32_t now=millis();
   if(stage==90){pumpOff();injectorsHoldOpen(umMask);stage=91;stageAt=now;uiDirty=true;return;}
   if(stage==91){if(now-stageAt>=RAIL_PURGE_MS){allInjectorsOff();operation=OP_NONE;needsDrain=false;screen=SCR_DONE;uiDirty=true;}return;}
+  if(outputsLocked || pumpFault){stopOperation(false);return;}
   if (umPhase==0) {
     if (resState==RES_ERROR) { stopOperation(false); return; }
     if (resState!=RES_DONE) return;
@@ -478,6 +479,7 @@ static void umaxTick() {
   else allInjectorsOff();
 }
 static void coilTick() {
+  if(outputsLocked || pumpFault){stopOperation(false);return;}
   uint32_t now=millis();
   if(coilPhase==0 && coilWaitingResistance){
     if(resState==RES_ERROR){stopOperation(false);return;}
@@ -503,6 +505,7 @@ static void coilTick() {
     if(now-coilPhaseAt<250)return;
     resistanceBegin(coilMask);coilWaitingResistance=true;return;
   }
+  operationElapsed=(uint32_t)(coilPhase?((coilPhase-1U)*COIL_STAGE_MS):0U)+min((uint32_t)COIL_STAGE_MS,(uint32_t)(now-coilPhaseAt));
   if(coilPhase==1 || coilPhase==2 || coilPhase==3){
     if(now-coilPhaseAt>=COIL_STAGE_MS){allInjectorsOff();coilPhase++;coilPhaseAt=now;coilSettling=true;}
   }
