@@ -784,7 +784,7 @@ static void inputTick() {
     if(hit(1)||hit(2)){stopOperation(false);return;}
   }
   if(hit(2)) {
-    if(screen==SCR_RUN || screen==SCR_UMAX || screen==SCR_COIL) {
+    if(screen==SCR_RUN || screen==SCR_PAUSE || screen==SCR_UMAX || screen==SCR_COIL) {
       stopOperation(false);
     } else if(screen==SCR_RES) {resState=RES_IDLE;screen=SCR_MENU;}
     else if(screen==SCR_PUMPCAL){pumpOff();pumpMode=PUMP_OFF;pumpCalMode=false;screen=SCR_SETTINGS;}
