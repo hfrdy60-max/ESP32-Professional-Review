@@ -2251,11 +2251,27 @@ lastProbeAt = now;
 if (!displayReady) {
 if (!lostSince) lostSince = now;
 Wire.beginTransmission(0x3C);
-if (Wire.endTransmission() == 0) ackStreak++; else ackStreak = 0;
-if (ackStreak >= 3 && (uint32_t)(now - lostSince) >= 10000U) {
-pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop();
-delay(50);
-ESP.restart();
+if (Wire.endTransmission() == 0) {
+if (ackStreak < 3) ackStreak++;
+} else {
+ackStreak = 0;
+}
+if (ackStreak >= 3) {
+pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop(); injOn = false;
+Wire.begin(PIN_SDA, PIN_SCL);
+Wire.setClock(400000);
+Wire.setTimeOut(20);
+if (display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+display.cp437(true);
+displayReady = true;
+dirty = true;
+nackStreak = 0;
+ackStreak = 0;
+lostSince = 0;
+} else {
+ackStreak = 0;
+lostSince = now;
+}
 }
 return;
 }
