@@ -344,7 +344,7 @@ enum Screen : uint8_t { SCR_MENU, SCR_PARAMS, SCR_RUN, SCR_PAUSE, SCR_RES, SCR_S
 enum MenuItem : uint8_t { MENU_AUTO, MENU_MANUAL, MENU_ULTRA, MENU_RES, MENU_LEAK, MENU_FLOW, MENU_UMAX, MENU_SINGLE, MENU_COIL, MENU_SETTINGS, MENU_COUNT };
 static const char *menuLabels[MENU_COUNT] = {
   "شستشوی خودکار","شستشوی دستی","شستشوی Ultra","تست مقاومت","تست نشتی",
-  "تست دبی","Ultra Max","تک انژکتور","تست کویل","تنظیمات"
+  "تست دبی","شستشوی حرفه‌ای","تک انژکتور","تست کویل","تنظیمات"
 };
 enum Operation : uint8_t { OP_NONE, OP_AUTO, OP_MANUAL, OP_ULTRA, OP_LEAK, OP_FLOW, OP_SINGLE, OP_UMAX, OP_COIL };
 static Screen screen = SCR_MENU;
@@ -657,7 +657,7 @@ static void drawRun() {
     display.display();return;
   }
   drawHeader(operation==OP_LEAK?"LEAK TEST":operation==OP_AUTO?"AUTO WASH":
-    operation==OP_FLOW?"FLOW TEST":operation==OP_UMAX?"ULTRA MAX":
+    operation==OP_FLOW?"FLOW TEST":operation==OP_UMAX?"PRO WASH":
     operation==OP_ULTRA?"ULTRA WASH":operation==OP_MANUAL?"MANUAL WASH":
     operation==OP_SINGLE?"SINGLE INJECTOR":"COIL TEST");
   uint32_t rem=(operationDuration>operationElapsed)?(operationDuration-operationElapsed)/1000:0;
