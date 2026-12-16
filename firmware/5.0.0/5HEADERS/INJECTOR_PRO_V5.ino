@@ -2666,23 +2666,12 @@ if ((testPrepActive || washDrainActive) && (uint32_t)(millis() - lastAnim) >= 60
 lastAnim = millis();
 animF++;
 }
-if ((d || ok || back) && flipAnimActive) {
+// Fast UI mode: skip full-frame page-flip animation.
 flipAnimActive = false;
 flipDir = 0;
-dirty = true;
-}
-flipAnimateTick();
-if (dirty && screen != SCR_RUN && !flipAnimActive) {
-if (flipDir != 0) {
-memcpy(bufOld, display.getBuffer(), 1024);
-renderCurrent();
-memcpy(bufNew, display.getBuffer(), 1024);
-flipAnimate(flipDir);
-flipDir = 0;
-} else {
+if (dirty && screen != SCR_RUN) {
 renderCurrent();
 displayFlushMeasured();
-}
 dirty = false;
 }
 if (cfgPending && storageCanWriteNow() && millis() - cfgPendingAt > 2000 && screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) { cfgPending = false; saveCfg(); }
