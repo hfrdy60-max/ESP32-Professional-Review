@@ -189,7 +189,7 @@ static void pulseStart(uint8_t mask, uint32_t rpm, uint32_t pulse) {
 }
 static void pumpWrite(uint8_t pct) {
   if (!pumpPWMOK || outputsLocked) pct = 0;
-  pct = min(pct, cfg.pumpMaxDuty);
+  if (pct != 100) pct = min(pct, cfg.pumpMaxDuty);
   ledcWrite(PIN_PUMP, (uint32_t)pct * PUMP_PWM_MAX / 100U);
 }
 static void pumpOff() { pumpWrite(0); digitalWrite(PIN_RAIL, RELAY_OFF); }
@@ -292,7 +292,7 @@ static bool pumpFault = false;
 static void pumpSet(PumpMode mode, uint8_t pct) {
   if (outputsLocked) return;
   pumpMode = mode;
-  pumpCurrentPct = min(pct, cfg.pumpMaxDuty);
+  pumpCurrentPct = (pct == 100) ? 100 : min(pct, cfg.pumpMaxDuty);
   if (mode == PUMP_OFF) { pumpCurrentPct=0; pumpDeadheadAt=0; pumpOff(); }
   else {
     digitalWrite(PIN_RAIL, RELAY_ON);
@@ -304,7 +304,7 @@ static void pumpTick() {
   if (pumpMode == PUMP_OFF) return;
   if (!displayOK || outputsLocked || !pumpPWMOK) { hardStop(); pumpFault=true; return; }
   if (pumpDeadheadAt && millis()-pumpDeadheadAt > (uint32_t)cfg.deadheadSeconds*1000UL &&
-      pulseHighMask == 0) {
+      activeInjectorMask == 0) {
     hardStop(); pumpMode=PUMP_OFF; pumpFault=true;
   }
 }
@@ -326,6 +326,8 @@ static uint8_t stage = 0, operationMask = 0, eligibleMask = 0;
 static uint8_t selectedInjector = 0;
 static uint16_t activeRPM = 1500, activePulse = 3000;
 static bool operationFailed = false, needsDrain = false;
+static uint32_t pauseAt = 0;
+static bool pumpCalMode = false;
 static bool uiDirty = true;
 static int8_t paramIndex = 0;
 static bool parameterEditing = false;
@@ -375,7 +377,7 @@ static void beginOperation(Operation op) {
 static void stopOperation(bool success) {
   allInjectorsOff();
   pumpOff(); pumpMode=PUMP_OFF;
-  if (needsDrain && success && !outputsLocked) {
+  if (needsDrain && !outputsLocked) {
     stage=90; stageAt=millis(); screen=SCR_RUN; uiDirty=true; return;
   }
   operationFailed=!success;
@@ -450,6 +452,7 @@ static void operationTick() {
   }
   if (operation==OP_LEAK && operationElapsed>=LEAK_PUMP_MS) pumpOff();
   if (inject && operationMask) {
+    activeRPM=(uint16_t)rpm; activePulse=(uint16_t)pulse;
     pulseStart(operationMask,rpm,pulse);
     if (operation!=OP_LEAK) pumpSet(PUMP_WORK,cfg.pumpDuty);
   } else allInjectorsOff();
@@ -608,8 +611,8 @@ static void inputTick() {
       uiDirty=true;
     }
   } else if(screen==SCR_DONE && hit(3)){screen=SCR_MENU;uiDirty=true;}
-  if(screen==SCR_RUN && hit(3)){screen=SCR_PAUSE;allInjectorsOff();pumpOff();uiDirty=true;}
-  else if(screen==SCR_PAUSE && hit(3)){screen=SCR_RUN;operationAt+=millis()-stageAt;uiDirty=true;}
+  if(screen==SCR_RUN && hit(3)){screen=SCR_PAUSE;pauseAt=millis();allInjectorsOff();pumpOff();uiDirty=true;}
+  else if(screen==SCR_PAUSE && hit(3)){screen=SCR_RUN;operationAt+=millis()-pauseAt;stageAt+=millis()-pauseAt;uiDirty=true;}
 }
 
 // ---------------------------- Setup and main loop ----------------------------
