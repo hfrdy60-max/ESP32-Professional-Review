@@ -2370,7 +2370,7 @@ int d = (nextStep ? 1 : 0) - (prevStep ? 1 : 0);
 bool okBtn = btnPressed(btnOk);
 bool ok = okBtn;
 bool back = btnPressed(btnBack);
-static uint32_t lastDraw = 0, lastAnim = 0;
+static uint32_t lastDraw = 0;
 switch (screen) {
 case SCR_MAIN: {
 static uint32_t rmtFaultHoldAt = 0;
