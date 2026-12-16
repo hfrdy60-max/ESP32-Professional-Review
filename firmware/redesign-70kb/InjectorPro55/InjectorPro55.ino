@@ -397,10 +397,12 @@ static void beginOperation(uint8_t opValue) {
   eligibleMask = resistanceKnown ? resResultMask : 0;
   if (op == OP_LEAK) {
     if (!cfg.pumpCalibrationValid || cfg.pumpCalibrationDuty > cfg.pumpMaxDuty) { operationFailed=true; screen=SCR_DONE; uiDirty=true; return; }
-    operationMask = 0;
-    operationDuration = LEAK_PUMP_MS + LEAK_HOLD_MS;
-    stage=10; stageAt=millis(); pumpSet(PUMP_LEAK,cfg.pumpCalibrationDuty);
-    needsDrain=true;
+    if(!resistanceKnown || !eligibleMask){
+      operation=OP_NONE;screen=SCR_RES;resistanceBegin((1U<<cfg.cylinders)-1U);uiDirty=true;return;
+    }
+    operationMask=eligibleMask;
+    operationDuration=LEAK_PUMP_MS+LEAK_HOLD_MS;
+    startRailPreparation(operationMask,PUMP_LEAK);
   } else if (op == OP_COIL) {
     coilPhase=0; coilMask=(uint8_t)((1U<<cfg.cylinders)-1U);
     coilWaitingResistance=true; coilSettling=false; resistanceBegin(coilMask);
@@ -550,8 +552,9 @@ static void operationTick() {
     if (now-stageAt < RAIL_PURGE_MS) return;
     allInjectorsOff();
     stage=3; stageAt=now; operationAt=now;
-    pumpSet((operation==OP_ULTRA)?PUMP_OFF:PUMP_WORK,
-            operation==OP_ULTRA?0:cfg.pumpDuty);
+    if(operation==OP_ULTRA) pumpSet(PUMP_OFF,0);
+    else if(operation==OP_LEAK) pumpSet(PUMP_LEAK,cfg.pumpCalibrationDuty);
+    else pumpSet(PUMP_WORK,effectivePumpDuty());
     return;
   }
   if (stage==90) {
