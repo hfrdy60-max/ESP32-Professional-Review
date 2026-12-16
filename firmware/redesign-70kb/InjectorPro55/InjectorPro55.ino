@@ -629,7 +629,7 @@ static void drawDone() {
 static void displayTick() {
   uint32_t now=millis();
   if(!uiDirty && now-lastDisplayAt<DISPLAY_MIN_MS) return;
-  if(!uiDirty && screen!=SCR_RUN && screen!=SCR_RES) return;
+  if(!uiDirty && screen!=SCR_RUN && screen!=SCR_RES && screen!=SCR_UMAX) return;
   lastDisplayAt=now; uiDirty=false;
   if(!displayOK) return;
   switch(screen){
@@ -742,7 +742,7 @@ static void inputTick() {
       uiDirty=true;
     }
   } else if(screen==SCR_DONE && hit(3)){screen=SCR_MENU;uiDirty=true;}
-  if(screen==SCR_RUN && hit(3)){screen=SCR_PAUSE;pauseAt=millis();allInjectorsOff();pumpOff();uiDirty=true;}
+  if(screen==SCR_RUN && hit(3)){screen=SCR_PAUSE;pauseAt=millis();allInjectorsOff();pumpOff();pumpMode=PUMP_OFF;pumpDeadheadAt=0;uiDirty=true;}
   else if(screen==SCR_PAUSE && hit(3)){screen=SCR_RUN;operationAt+=millis()-pauseAt;stageAt+=millis()-pauseAt;uiDirty=true;}
 }
 
