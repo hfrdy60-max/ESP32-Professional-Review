@@ -204,7 +204,7 @@ static void pumpWrite(uint8_t pct) {
   if (pct != 100) pct = min(pct, cfg.pumpMaxDuty);
   ledcWrite(PIN_PUMP, (uint32_t)pct * PUMP_PWM_MAX / 100U);
 }
-static void pumpOff() { pumpWrite(0); digitalWrite(PIN_RAIL, RELAY_OFF); }
+static void pumpOff() { pumpWrite(0); digitalWrite(PIN_RAIL, RELAY_OFF); pumpMode=PUMP_OFF; pumpCurrentPct=0; pumpDeadheadAt=0; }
 static void hardStop() {
   allInjectorsOff();
   pumpOff();
