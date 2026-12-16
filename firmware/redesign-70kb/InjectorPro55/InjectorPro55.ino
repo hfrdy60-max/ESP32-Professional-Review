@@ -205,6 +205,11 @@ static void pumpWrite(uint8_t pct) {
   if (pct != 100) pct = min(pct, cfg.pumpMaxDuty);
   ledcWrite(PIN_PUMP, (uint32_t)pct * PUMP_PWM_MAX / 100U);
 }
+enum PumpMode : uint8_t { PUMP_OFF, PUMP_WORK, PUMP_LEAK, PUMP_MANUAL };
+static PumpMode pumpMode = PUMP_OFF;
+static uint8_t pumpCurrentPct = 0;
+static uint32_t pumpDeadheadAt = 0;
+static bool pumpFault = false;
 static void pumpOff() { pumpWrite(0); digitalWrite(PIN_RAIL, RELAY_OFF); pumpMode=PUMP_OFF; pumpCurrentPct=0; pumpDeadheadAt=0; }
 static void hardStop() {
   allInjectorsOff();
@@ -298,11 +303,6 @@ static void resistanceTick() {
 }
 
 // ---------------------------- Pump operating modes ----------------------------
-enum PumpMode : uint8_t { PUMP_OFF, PUMP_WORK, PUMP_LEAK, PUMP_MANUAL };
-static PumpMode pumpMode = PUMP_OFF;
-static uint8_t pumpCurrentPct = 0;
-static uint32_t pumpDeadheadAt = 0;
-static bool pumpFault = false;
 static void pumpSet(uint8_t mode, uint8_t pct) {
   if (outputsLocked) return;
   pumpMode = (PumpMode)mode;
