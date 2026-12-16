@@ -304,7 +304,7 @@ static void resistanceTick() {
 
 // ---------------------------- Pump operating modes ----------------------------
 static void pumpSet(uint8_t mode, uint8_t pct) {
-  if (outputsLocked) return;
+  if (outputsLocked || pumpFault) return;
   pumpMode = (PumpMode)mode;
   pumpCurrentPct = (pct == 100) ? 100 : min(pct, cfg.pumpMaxDuty);
   if (mode == PUMP_OFF) { pumpCurrentPct=0; pumpDeadheadAt=0; pumpOff(); }
