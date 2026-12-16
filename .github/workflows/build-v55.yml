@@ -8,6 +8,10 @@ on:
       - "platformio.ini"
       - ".github/workflows/build-v55.yml"
   workflow_dispatch:
+concurrency:
+  group: injector-pro-v55-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
