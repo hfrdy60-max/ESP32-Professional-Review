@@ -1,5 +1,6 @@
 /*
   INJECTOR PRO 5.5 — Independent firmware redesign
+  Build profile: Core 3.0.7, no radio stack, no animation
   Target: ESP32-WROOM-32 / Arduino-ESP32 Core 3.0.7
   Display: SSD1306 128x64 I2C 0x3C
   No BLE, no Wi-Fi, no animation, no serial command interpreter.
