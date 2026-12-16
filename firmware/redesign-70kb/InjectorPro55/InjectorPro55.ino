@@ -675,8 +675,9 @@ static void drawRun() {
   display.setCursor(0,15); display.print(screen==SCR_UMAX?"PHASE ":"TIME "); if(screen==SCR_UMAX) display.print(umPhase); else {display.print(rem);display.print(" s");}
   display.setCursor(0,28); display.print("RPM "); display.print(activeRPM);
   display.setCursor(0,40); display.print("PULSE "); display.print(activePulse); display.print(" us");
-  display.drawRect(0,54,128,8,SSD1306_WHITE);
-  if(operationDuration) display.fillRect(1,55,(uint8_t)(126UL*min(operationElapsed,operationDuration)/operationDuration),6,SSD1306_WHITE);
+  display.setCursor(0,50); display.print("PUMP "); display.print(pumpCurrentPct); display.print("%");
+  display.drawRect(0,56,128,7,SSD1306_WHITE);
+  if(operationDuration) display.fillRect(1,57,(uint8_t)(126UL*min(operationElapsed,operationDuration)/operationDuration),5,SSD1306_WHITE);
   display.display();
 }
 static void drawSettings() {
