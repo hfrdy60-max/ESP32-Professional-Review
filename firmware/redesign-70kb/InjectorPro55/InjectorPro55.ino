@@ -720,6 +720,9 @@ static void displayTick() {
         display.setCursor(0,27);display.print("RPM: ");display.print(cfg.singleRPM);
         display.setCursor(0,39);display.print("PULSE: ");display.print(cfg.singlePulseUs);
         display.setCursor(0,51);display.print("TIME: ");display.print(cfg.singleSeconds);display.print("s");
+      }else if(operation==OP_ULTRA){
+        display.setCursor(0,22);display.print("ULTRA TIME: ");display.print(cfg.ultraSeconds);display.print("s");
+        display.setCursor(0,50);display.print("OK START / +/- EDIT");
       }else{
         display.setCursor(0,15);display.print("RPM: ");display.print(cfg.manualRPM);
         display.setCursor(0,27);display.print("PULSE: ");display.print(cfg.manualPulseUs);
@@ -734,14 +737,14 @@ static void displayTick() {
 static void menuSelect() {
   switch(menuIndex){
     case MENU_AUTO: beginOperation(OP_AUTO); break;
-    case MENU_MANUAL: screen=SCR_PARAMS; operation=OP_MANUAL; uiDirty=true; break;
-    case MENU_ULTRA: beginOperation(OP_ULTRA); break;
+    case MENU_MANUAL: screen=SCR_PARAMS; operation=OP_MANUAL; paramIndex=0; uiDirty=true; break;
+    case MENU_ULTRA: screen=SCR_PARAMS; operation=OP_ULTRA; paramIndex=0; uiDirty=true; break;
     case MENU_RES: screen=SCR_RES; resistanceBegin((1U<<cfg.cylinders)-1U); uiDirty=true; break;
     case MENU_LEAK: beginOperation(OP_LEAK); break;
     case MENU_FLOW: beginOperation(OP_FLOW); break;
     case MENU_UMAX: beginOperation(OP_UMAX); break;
     case MENU_SINGLE:
-      selectedInjector=0; screen=SCR_PARAMS; operation=OP_SINGLE; uiDirty=true; break;
+      selectedInjector=0; paramIndex=0; screen=SCR_PARAMS; operation=OP_SINGLE; uiDirty=true; break;
     case MENU_COIL: beginOperation(OP_COIL); break;
     case MENU_SETTINGS: screen=SCR_SETTINGS; settingIndex=0; uiDirty=true; break;
   }
@@ -790,7 +793,8 @@ static void inputTick() {
   } else if(screen==SCR_PARAMS){
     if(hit(4)||hit(5)){
       int d=hit(4)?1:-1;
-      if(operation==OP_SINGLE){
+      if(operation==OP_ULTRA){cfg.ultraSeconds=constrain((int)cfg.ultraSeconds+d,1,600);}
+      else if(operation==OP_SINGLE){
         if(paramIndex==0) selectedInjector=constrain((int)selectedInjector+d,0,(int)cfg.cylinders-1);
         else if(paramIndex==1) cfg.singleRPM=constrain((int)cfg.singleRPM+d*100,100,6000);
         else if(paramIndex==2) cfg.singlePulseUs=constrain((int)cfg.singlePulseUs+d*100,200,20000);
@@ -808,6 +812,7 @@ static void inputTick() {
     }
     if(hit(3)){
       if(operation==OP_MANUAL) beginOperation(OP_MANUAL);
+      else if(operation==OP_ULTRA) beginOperation(OP_ULTRA);
       else if(operation==OP_SINGLE) {
         if(!resistanceKnown){screen=SCR_RES;resistanceBegin((1U<<cfg.cylinders)-1U);}
         else {operationMask=(1U<<selectedInjector);beginOperation(OP_SINGLE);}
