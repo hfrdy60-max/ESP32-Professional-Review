@@ -871,8 +871,10 @@ void loop() {
   operationTick();
   inputTick();
   displayTick();
-  if(hit(4) && screen==SCR_RUN && operation==OP_MANUAL){cfg.pumpDuty=constrain((int)cfg.pumpDuty+1,0,(int)cfg.pumpMaxDuty);pumpSet(PUMP_MANUAL,cfg.pumpDuty);}
-  if(hit(5) && screen==SCR_RUN && operation==OP_MANUAL){cfg.pumpDuty=cfg.pumpDuty?cfg.pumpDuty-1:0;pumpSet(PUMP_MANUAL,cfg.pumpDuty);}
+  bool pumpAdjustAllowed=(screen==SCR_RUN && (operation==OP_AUTO || operation==OP_MANUAL || operation==OP_FLOW || operation==OP_SINGLE)) ||
+      (screen==SCR_UMAX && operation==OP_UMAX && umPhase>=3 && umPhase<=15 && umPhase!=8 && umPhase!=10 && umPhase!=14);
+  if(hit(4) && pumpAdjustAllowed){cfg.pumpDuty=constrain((int)cfg.pumpDuty+1,0,(int)cfg.pumpMaxDuty);pumpSet(PUMP_MANUAL,cfg.pumpDuty);}
+  if(hit(5) && pumpAdjustAllowed){cfg.pumpDuty=cfg.pumpDuty?cfg.pumpDuty-1:0;pumpSet(PUMP_MANUAL,cfg.pumpDuty);}
   if(resState==RES_DONE && screen==SCR_RES) {uiDirty=true;}
   delay(1);
 }
