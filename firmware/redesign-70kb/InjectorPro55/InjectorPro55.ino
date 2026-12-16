@@ -342,6 +342,9 @@ static bool operationFailed = false, needsDrain = false;
 static uint8_t umPhase = 0, umMask = 0, umDirty = 0, umSelected = 0;
 static uint32_t umPhaseAt = 0;
 static bool umWaitingResistance = false;
+static uint8_t coilPhase = 0, coilMask = 0;
+static uint32_t coilPhaseAt = 0;
+static bool coilWaitingResistance = false, coilSettling = false;
 static uint32_t pauseAt = 0;
 static bool pumpCalMode = false;
 static bool uiDirty = true;
@@ -376,6 +379,11 @@ static void beginOperation(uint8_t opValue) {
     operationDuration = LEAK_PUMP_MS + LEAK_HOLD_MS;
     stage=10; stageAt=millis(); pumpSet(PUMP_LEAK,cfg.pumpCalibrationDuty);
     needsDrain=true;
+  } else if (op == OP_COIL) {
+    coilPhase=0; coilMask=(uint8_t)((1U<<cfg.cylinders)-1U);
+    coilWaitingResistance=true; coilSettling=false; resistanceBegin(coilMask);
+    operationDuration=3UL*COIL_STAGE_MS+1000UL;
+    screen=SCR_COIL; uiDirty=true; return;
   } else if (op == OP_UMAX) {
     if (!cfg.pumpCalibrationValid || cfg.pumpCalibrationDuty > cfg.pumpMaxDuty) { operationFailed=true; screen=SCR_DONE; uiDirty=true; return; }
     umMask=(uint8_t)((1U<<cfg.cylinders)-1U); umDirty=0; umPhase=0;
@@ -468,7 +476,38 @@ static void umaxTick() {
   if(inject && mask){activeRPM=rpm;activePulse=pulse;pulseStart(mask,rpm,pulse);pumpSet(PUMP_WORK,cfg.pumpDuty);}
   else allInjectorsOff();
 }
+static void coilTick() {
+  uint32_t now=millis();
+  if(coilPhase==0 && coilWaitingResistance){
+    if(resState==RES_ERROR){stopOperation(false);return;}
+    if(resState!=RES_DONE)return;
+    coilMask &= resResultMask;
+    if(!coilMask){stopOperation(false);return;}
+    coilWaitingResistance=false;coilPhase=1;coilPhaseAt=now;
+    activeRPM=3000;activePulse=16000;pulseStart(coilMask,3000,16000);return;
+  }
+  if(coilWaitingResistance){
+    if(resState==RES_ERROR){stopOperation(false);return;}
+    if(resState!=RES_DONE)return;
+    coilMask &= resResultMask;
+    if(!coilMask){stopOperation(false);return;}
+    coilWaitingResistance=false;coilSettling=false;
+    if(coilPhase>=4){operation=OP_NONE;screen=SCR_DONE;operationFailed=false;uiDirty=true;return;}
+    coilPhaseAt=now;
+    if(coilPhase==2){activeRPM=4000;activePulse=18000;pulseStart(coilMask,4000,18000);}
+    else if(coilPhase==3){activeRPM=5000;activePulse=19200;pulseStart(coilMask,5000,19200);}
+    return;
+  }
+  if(coilSettling){
+    if(now-coilPhaseAt<250)return;
+    resistanceBegin(coilMask);coilWaitingResistance=true;return;
+  }
+  if(coilPhase==1 || coilPhase==2 || coilPhase==3){
+    if(now-coilPhaseAt>=COIL_STAGE_MS){allInjectorsOff();coilPhase++;coilPhaseAt=now;coilSettling=true;}
+  }
+}
 static void operationTick() {
+  if(operation==OP_COIL){coilTick();return;}
   if(operation==OP_UMAX){umaxTick();return;}
   if (operation==OP_NONE || screen==SCR_DONE || screen==SCR_PAUSE) return;
   if (outputsLocked || pumpFault) { stopOperation(false); return; }
