@@ -348,7 +348,7 @@ static bool uiDirty = true;
 static int8_t paramIndex = 0;
 static bool parameterEditing = false;
 
-static void startRailPreparation(uint8_t mask, PumpMode mode) {
+static void startRailPreparation(uint8_t mask, uint8_t mode) {
   eligibleMask = mask;
   operationMask = mask;
   stage = 1;
@@ -399,12 +399,12 @@ static void beginOperation(uint8_t opValue) {
   uiDirty=true;
 }
 static void stopOperation(bool success) {
+  operationFailed=!success;
   allInjectorsOff();
   pumpOff(); pumpMode=PUMP_OFF;
   if (needsDrain && !outputsLocked) {
     stage=90; stageAt=millis(); screen=SCR_RUN; uiDirty=true; return;
   }
-  operationFailed=!success;
   operation=OP_NONE;
   needsDrain=false;
   screen=SCR_DONE;
