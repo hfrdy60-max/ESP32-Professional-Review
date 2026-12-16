@@ -324,7 +324,7 @@ static void pumpTick() {
 }
 
 // ---------------------------- UI / operation state ----------------------------
-enum Screen : uint8_t { SCR_MENU, SCR_PARAMS, SCR_RUN, SCR_PAUSE, SCR_RES, SCR_SETTINGS, SCR_DONE, SCR_UMAX, SCR_COIL, SCR_PUMPCAL };
+enum Screen : uint8_t { SCR_MENU, SCR_PARAMS, SCR_RUN, SCR_PAUSE, SCR_RES, SCR_SETTINGS, SCR_DONE, SCR_UMAX, SCR_COIL, SCR_PUMPCAL, SCR_LEAK_RESULT };
 enum MenuItem : uint8_t { MENU_AUTO, MENU_MANUAL, MENU_ULTRA, MENU_RES, MENU_LEAK, MENU_FLOW, MENU_UMAX, MENU_SINGLE, MENU_COIL, MENU_SETTINGS, MENU_COUNT };
 static const char *menuLabels[MENU_COUNT] = {
   "شستشوی خودکار","شستشوی دستی","شستشوی Ultra","تست مقاومت","تست نشتی",
@@ -511,6 +511,7 @@ static void coilTick() {
   }
 }
 static void operationTick() {
+  if(screen==SCR_LEAK_RESULT)return;
   if(operation==OP_COIL){coilTick();return;}
   if(operation==OP_UMAX){umaxTick();return;}
   if (operation==OP_NONE || screen==SCR_DONE || screen==SCR_PAUSE) return;
@@ -663,6 +664,13 @@ static void drawSettings() {
   }
   display.setTextColor(SSD1306_WHITE); display.display();
 }
+static void drawLeakResult() {
+  drawHeader("LEAK TEST RESULT");
+  drawTextCentered("CHECK PRESSURE GAUGE",20,1);
+  drawTextCentered("OK = PASS",36,1);
+  drawTextCentered("BACK = FAIL",49,1);
+  display.display();
+}
 static void drawDone() {
   drawHeader("OPERATION FINISHED");
   drawTextCentered(operationFailed?"FAILED":"COMPLETED",24,2);
@@ -686,6 +694,7 @@ static void displayTick() {
       display.setCursor(0,49); display.print("OK SAVE / BACK");
       display.display(); break;
     case SCR_DONE: drawDone(); break;
+    case SCR_LEAK_RESULT: drawLeakResult(); break;
     case SCR_RUN: case SCR_PAUSE: case SCR_UMAX: case SCR_COIL: drawRun(); break;
     case SCR_PARAMS:
       drawHeader("PARAMETERS");
@@ -731,6 +740,10 @@ static void settingsAdjust(int d) {
   }
 }
 static void inputTick() {
+  if(screen==SCR_LEAK_RESULT){
+    if(hit(3)){stopOperation(true);return;}
+    if(hit(1)||hit(2)){stopOperation(false);return;}
+  }
   if(hit(2)) {
     if(screen==SCR_RUN || screen==SCR_UMAX || screen==SCR_COIL) {
       stopOperation(false);
