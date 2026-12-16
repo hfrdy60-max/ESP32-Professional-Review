@@ -204,6 +204,7 @@ static void pulseStart(uint8_t mask, uint32_t rpm, uint32_t pulse) {
   portEXIT_CRITICAL(&pulseMux);
 }
 static void injectorsHoldOpen(uint8_t mask) {
+  mask &= (uint8_t)((1U<<cfg.cylinders)-1U);
   portENTER_CRITICAL(&pulseMux);
   pulseEngineEnabled = false;
   activeInjectorMask = 0;
@@ -373,6 +374,7 @@ static int8_t paramIndex = 0;
 static bool parameterEditing = false;
 
 static void startRailPreparation(uint8_t mask, uint8_t mode) {
+  mask &= (uint8_t)((1U<<cfg.cylinders)-1U);
   eligibleMask = mask;
   operationMask = mask;
   stage = 1;
@@ -394,7 +396,7 @@ static void beginOperation(uint8_t opValue) {
   needsDrain = false;
   stage = 0;
   operationDuration = 0;
-  eligibleMask = resistanceKnown ? resResultMask : 0;
+  eligibleMask = resistanceKnown ? (uint8_t)(resResultMask & ((1U<<cfg.cylinders)-1U)) : 0;
   if (op == OP_LEAK) {
     if (!cfg.pumpCalibrationValid || cfg.pumpCalibrationDuty > cfg.pumpMaxDuty) { operationFailed=true; screen=SCR_DONE; uiDirty=true; return; }
     if(!resistanceKnown || !eligibleMask){
@@ -770,7 +772,7 @@ static void menuSelect() {
 }
 static void settingsAdjust(int d) {
   switch(settingIndex){
-    case 0: cfg.cylinders=constrain((int)cfg.cylinders+d,1,4); cfg.singleMask=(1U<<cfg.cylinders)-1U; break;
+    case 0: cfg.cylinders=constrain((int)cfg.cylinders+d,1,4); cfg.singleMask=(1U<<cfg.cylinders)-1U; resistanceKnown=false;resState=RES_IDLE;resResultMask=0;break;
     case 1: cfg.pumpDuty=constrain((int)cfg.pumpDuty+d,0,(int)cfg.pumpMaxDuty); break;
     case 2: cfg.pumpMaxDuty=constrain((int)cfg.pumpMaxDuty+d,10,90); cfg.pumpDuty=min(cfg.pumpDuty,cfg.pumpMaxDuty); break;
     case 3: cfg.leakDuty=constrain((int)cfg.leakDuty+d,0,(int)cfg.pumpMaxDuty); break;
