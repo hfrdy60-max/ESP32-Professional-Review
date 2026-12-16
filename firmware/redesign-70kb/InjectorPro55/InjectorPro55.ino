@@ -675,10 +675,11 @@ static void drawRun() {
   display.display();
 }
 static void drawSettings() {
+  uint8_t page=(settingIndex/4);
   drawHeader("SETTINGS");
+  display.setCursor(112,1);display.print(page+1);
   const char *labels[]={"CYLINDERS","PUMP DUTY","PUMP LIMIT","LEAK DUTY","DEADHEAD SEC","5 BAR CAL","SAVE","FACTORY RESET"};
   int vals[]={cfg.cylinders,cfg.pumpDuty,cfg.pumpMaxDuty,cfg.leakDuty,cfg.deadheadSeconds,0,0,0};
-  uint8_t page=(settingIndex/4);
   for(uint8_t row=0;row<4;row++){
     uint8_t i=page*4+row; int y=14+row*12;
     if(i>=8)break;
@@ -688,7 +689,6 @@ static void drawSettings() {
     if(i<5){display.setCursor(100,y);display.print(vals[i]);}
   }
   display.setTextColor(SSD1306_WHITE);
-  display.setCursor(108,55);display.print(page+1);display.print("/2");
   display.display();
 }
 static void drawLeakResult() {
