@@ -811,7 +811,7 @@ static void inputTick() {
       uiDirty=true;
     }
   } else if(screen==SCR_RESET_CONFIRM){
-    if(hit(3)){cfg=Config();pumpOffset=0;resistanceKnown=false;resState=RES_IDLE;saveConfig();screen=SCR_SETTINGS;beep(800,180);uiDirty=true;}
+    if(hit(3)){cfg=Config();pumpOffset=0;resistanceKnown=false;resState=RES_IDLE;resResultMask=0;saveConfig();screen=SCR_SETTINGS;beep(800,180);uiDirty=true;}
   } else if(screen==SCR_PUMPCAL){
     if(hit(4)||hit(5)){int d=hit(4)?1:-1;cfg.leakDuty=constrain((int)cfg.leakDuty+d,0,(int)cfg.pumpMaxDuty);pumpSet(PUMP_MANUAL,cfg.leakDuty);uiDirty=true;}
     if(hit(3)){cfg.pumpCalibrationDuty=cfg.leakDuty;cfg.pumpCalibrationValid=true;pumpOff();pumpMode=PUMP_OFF;pumpCalMode=false;saveConfig();screen=SCR_SETTINGS;uiDirty=true;}
