@@ -18,6 +18,7 @@
 #include <Preferences.h>
 #include <math.h>
 #include "driver/gpio.h"
+#include "menu_fa.h"
 
 // ---------------------------- Hardware ----------------------------
 static constexpr uint8_t PIN_INJ[4] = {25, 26, 27, 14};
@@ -600,8 +601,8 @@ static void drawMenu() {
     int y=14+row*12;
     if (idx==menuIndex) display.fillRect(0,y-1,128,11,SSD1306_WHITE);
     display.setTextColor(idx==menuIndex?SSD1306_BLACK:SSD1306_WHITE);
-    display.setCursor(3,y); display.print(idx+1); display.print(". ");
-    display.print(menuLabels[idx]);
+    display.setCursor(3,y+1); display.print(idx+1); display.print(".");
+    display.drawBitmap(30,y, MENU_FA_BITMAPS[idx], 88, 10, idx==menuIndex?SSD1306_BLACK:SSD1306_WHITE);
   }
   display.setTextColor(SSD1306_WHITE);
   display.display();
@@ -829,8 +830,8 @@ void loop() {
   operationTick();
   inputTick();
   displayTick();
-  if(hit(4) && screen==SCR_RUN && operation==OP_MANUAL) pumpSet(PUMP_MANUAL,min((int)cfg.pumpDuty+1,(int)cfg.pumpMaxDuty));
-  if(hit(5) && screen==SCR_RUN && operation==OP_MANUAL) pumpSet(PUMP_MANUAL,cfg.pumpDuty?cfg.pumpDuty-1:0);
+  if(hit(4) && screen==SCR_RUN && operation==OP_MANUAL){cfg.pumpDuty=constrain((int)cfg.pumpDuty+1,0,(int)cfg.pumpMaxDuty);pumpSet(PUMP_MANUAL,cfg.pumpDuty);}
+  if(hit(5) && screen==SCR_RUN && operation==OP_MANUAL){cfg.pumpDuty=cfg.pumpDuty?cfg.pumpDuty-1:0;pumpSet(PUMP_MANUAL,cfg.pumpDuty);}
   if(resState==RES_DONE && screen==SCR_RES) {uiDirty=true;}
   delay(1);
 }
