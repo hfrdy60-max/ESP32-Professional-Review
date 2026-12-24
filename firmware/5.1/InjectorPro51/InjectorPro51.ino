@@ -4553,9 +4553,13 @@ void renderCurrent() {
  if (screen != SCR_RUN) drawAlarmOverlay();
 }
 
- // Storage-changing BLE operations are only safe when every actuator/state-machine is idle.
+ // Calibration table downloads are streamed over several loop passes; while one is active,
+// do not mutate the backing arrays.
+static uint8_t calStreamType = 0;
+static uint16_t calStreamIndex = 0;
+// Storage-changing BLE operations are only safe when every actuator/state-machine is idle.
 bool storageMutationAllowed() {
- return !calCheckpointPending && calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
+ return calStreamType == 0 && !calCheckpointPending && calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
         !testPrepActive && !washDrainActive && !umPumpOn &&
         screen != SCR_RUN && screen != SCR_PAUSE && screen != SCR_UMAX &&
         screen != SCR_QC && screen != SCR_LEAKT && screen != SCR_COIL &&
@@ -4854,6 +4858,37 @@ static void bleTxService() {}
 void bleSend(const char *s) { Serial.print(s); }   
 #endif
 bool linkUp() { return bleConnected || serialLink; }
+void bleDataStreamTick() {
+ if (calStreamType == 0) return;
+ if (!serialLink && (!ENABLE_BLE || !bleConnected)) { calStreamType = 0; return; }
+#if ENABLE_BLE
+ if (bleConnected && txFree() < 180U) return;
+#endif
+ // Bound each pass to two rows so STOP, key scanning and actuator checks keep running.
+ for (uint8_t sent = 0; sent < 2 && calStreamType != 0; sent++) {
+  if (calStreamType == 1) {
+   if (calStreamIndex < calN) {
+    const uint8_t i = (uint8_t)calStreamIndex++;
+    bleSendf("PT,%u,%ld,%ld,%u,%u,%u,%u", i, lroundf(calPts[i].q * 100.0f),
+      lroundf(calPts[i].pct * 100.0f), calPts[i].v10, calPts[i].step, calPts[i].w, calPts[i].n);
+   } else { bleSendf("PTS_END,%u", calN); calStreamType = 0; }
+  } else if (calStreamType == 2) {
+   if (calStreamIndex < 64U) {
+    const int i = (int)calStreamIndex++;
+    const int k = i * (TBL_N - 1) / 63;
+    const float q = tblQ0 + (tblQ1 - tblQ0) * k / (float)(TBL_N - 1);
+    bleSendf("TB,%d,%ld,%ld", i, lroundf(q * 100.0f), lroundf(tblPct[k] * 100.0f));
+   } else { bleSendf("TBL_END,64,1"); calStreamType = 0; }
+  } else if (calStreamType == 3) {
+   if (calStreamIndex < calNSteps) {
+    const uint8_t i = (uint8_t)calStreamIndex++;
+    bleSendf("SP,%u,%u,%u,%u,%u", i, calSteps[i].rpm, calSteps[i].pulse,
+      calSteps[i].mask, calIsDone(i) ? 1 : 0);
+   } else { bleSendf("STP_END,%u,%u", calNSteps, calCur); calStreamType = 0; }
+  } else calStreamType = 0;
+ }
+}
+
 void bleSendf(const char *fmt, ...) {
  if (!linkUp()) return;
  char b[160];
@@ -5363,13 +5398,13 @@ void bleCmd(char *line) {
  }
  
  else if (!strcmp(c, "PTS")) {
-  for (uint8_t i = 0; i < calN; i++) bleSendf("PT,%u,%ld,%ld,%u,%u,%u,%u", i, lroundf(calPts[i].q * 100.0f), lroundf(calPts[i].pct * 100.0f), calPts[i].v10, calPts[i].step, calPts[i].w, calPts[i].n);
-  bleSendf("PTS_END,%u", calN);
+  if (calStreamType) { bleSendf("ERR,BUSY"); return; }
+  calStreamType = 1; calStreamIndex = 0;
  }
  else if (!strcmp(c, "TBLGET")) {
   if (!tblOk) { bleSendf("TBL_END,0,0"); return; }
-  for (int i = 0; i < 64; i++) { int k = i * (TBL_N - 1) / 63; float q = tblQ0 + (tblQ1 - tblQ0) * k / (float)(TBL_N - 1); bleSendf("TB,%d,%ld,%ld", i, lroundf(q * 100.0f), lroundf(tblPct[k] * 100.0f)); }
-  bleSendf("TBL_END,64,1");
+  if (calStreamType) { bleSendf("ERR,BUSY"); return; }
+  calStreamType = 2; calStreamIndex = 0;
  }
  else if (!strcmp(c, "PTADD") && n >= 3) {   // PTADD,q×100,pct×100[,v10[,bulk]]
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
@@ -5402,8 +5437,8 @@ void bleCmd(char *line) {
  }
  
  else if (!strcmp(c, "STP")) {
-  for (uint8_t i = 0; i < calNSteps; i++) bleSendf("SP,%u,%u,%u,%u,%u", i, calSteps[i].rpm, calSteps[i].pulse, calSteps[i].mask, calIsDone(i) ? 1 : 0);
-  bleSendf("STP_END,%u,%u", calNSteps, calCur);
+  if (calStreamType) { bleSendf("ERR,BUSY"); return; }
+  calStreamType = 3; calStreamIndex = 0;
  }
  else if (!strcmp(c, "STPSET") && n >= 5) {
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
@@ -5742,6 +5777,7 @@ void loop() {
  oledHealthProbeTick();
  serialPoll();
  bleProcess();
+ bleDataStreamTick();
  if (!displayReady) {
   pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop(); injOn = false;
   if (resBusy) { resAbort = true; resTick(); }
