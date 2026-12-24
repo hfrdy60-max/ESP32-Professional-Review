@@ -3565,7 +3565,7 @@ void drawSettings() {
   case 0:  drawCardTitleNum(FA_S_CYL, cfg.cyl); break;
   case 1:  drawCardTitleNum(FA_S_TIME, cfg.timeSec); break;
   case 2:  drawCardTitleState(NB_PUMPCTL, pumpCtl ? FA_V_ON : NB_OFF); if (!pumpCtl) drawSmall(4, 54, "FULL POWER MODE"); break;
-  case 3:  drawCardTitle(UM_C_TITLE); break;
+  case 3:  drawCardTitle(UM_C_TITLE); if (!pinIsSet()) drawSmall(2, 54, "HOLD NEXT+PREV AT BOOT"); break;
   case 4:  drawCardTitle(NB_FACTORY); break;
   default: drawCardTitle(FA_S_BACK); break;
  }
@@ -3602,6 +3602,7 @@ enum { PA_NONE = 0, PA_CAL, PA_FAC, PA_PUMPCTL };
 uint8_t pinStage = 0, pinAction = PA_NONE, pinCur = 0, pinLen = 0, pinMsg = 0;
 char pinBuf[8], pinFirst[8];
 uint32_t pinMsgAt = 0;
+static bool firstPinSetupArmed = false;
 void runPinAction(uint8_t a) {
  if (a == PA_CAL) { calStage = 0; calMenu = 0; gotoScreen(SCR_CAL, 1); }
  else if (a == PA_FAC) { facHold = 0; facArmed = false; gotoScreen(SCR_FACTORY, 1); }
@@ -3612,6 +3613,10 @@ void runPinAction(uint8_t a) {
  else gotoScreen(SCR_SETTINGS, -1);
 }
 void startPinFlow(uint8_t action) {
+ if (!pinIsSet() && !firstPinSetupArmed) {
+  Serial.println("[SECURITY] First technician PIN is locked. Power off, hold NEXT+PREV, then power on and keep both held for 3 seconds.");
+  beep(600, 300); gotoScreen(SCR_SETTINGS, 0); return;
+ }
  if (authOk(0)) { authTouch(0); runPinAction(action); return; }
  pinAction = action; pinStage = pinIsSet() ? 0 : 1; pinLen = 0; pinCur = 0; pinBuf[0] = 0; pinMsg = 0;
  gotoScreen(SCR_PIN, 1);
@@ -3631,7 +3636,7 @@ void pinUiLoop(int d, bool ok, bool back) {
     pinLen = 0; pinBuf[0] = 0; dirty = true;
    } else if (pinStage == 1) { strcpy(pinFirst, pinBuf); pinStage = 2; pinLen = 0; pinBuf[0] = 0; dirty = true; beep(2200, 30); }
    else {
-    if (!strcmp(pinFirst, pinBuf) && pinStore(pinBuf, AUTH_TECH)) { authGrant(AUTH_DEV, AUTH_TECH); beep(2200, 60); runPinAction(pinAction); }
+    if (!strcmp(pinFirst, pinBuf) && pinStore(pinBuf, AUTH_TECH)) { firstPinSetupArmed = false; authGrant(AUTH_DEV, AUTH_TECH); beep(2200, 60); runPinAction(pinAction); }
     else { pinMsg = 1; pinMsgAt = millis(); beep(600, 250); pinStage = 1; pinLen = 0; pinBuf[0] = 0; dirty = true; }
    }
   }
@@ -5603,6 +5608,14 @@ void setup() {
  pinMode(PIN_OK, INPUT_PULLUP);
  pinMode(PIN_P_UP, INPUT_PULLUP);
  pinMode(PIN_P_DN, INPUT_PULLUP);
+ // First technician credential setup is allowed only after a deliberate 3-second power-on chord.
+ if (digitalRead(PIN_NEXT) == LOW && digitalRead(PIN_PREV) == LOW) {
+  const uint32_t chordAt = millis();
+  while (digitalRead(PIN_NEXT) == LOW && digitalRead(PIN_PREV) == LOW &&
+         (uint32_t)(millis() - chordAt) < 3000U) { delay(10); feedLoopWDT(); }
+  firstPinSetupArmed = (digitalRead(PIN_NEXT) == LOW && digitalRead(PIN_PREV) == LOW &&
+                        (uint32_t)(millis() - chordAt) >= 3000U);
+ }
  Wire.begin(PIN_SDA, PIN_SCL);
  Wire.setClock(400000);
  Wire.setTimeOut(20);
