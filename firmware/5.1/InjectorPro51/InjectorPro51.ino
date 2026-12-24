@@ -2349,7 +2349,8 @@ void calAdjust(float d, uint8_t src) {
  np = roundf(np * 2.0f) / 2.0f;                       
  if (np == cs.pct) { beep(800, 20); return; }
  cs.lastDir = (np > cs.pct) ? 1 : -1; cs.pct = np; pumpManualPct = np;
- cs.moveT = millis(); deadStart = 0; cs.dirAsk = false; cs.src = src;
+ // Do not reset the independent closed-path/deadhead timer when duty alone changes.
+ cs.moveT = millis(); cs.dirAsk = false; cs.src = src;
  if (src == 1) phoneHbAt = millis();
  dirty = true;
 }
