@@ -345,7 +345,7 @@ const uint8_t  PROTO_VER = 2;
 // Leak test: 10 s pump pressurization, then 60 s pump-OFF pressure hold.
 const uint32_t LEAK_PUMP_ON_MS = 10000;              
 const uint32_t LEAK_PUMP_OFF_MS = 60000;             
-const uint32_t LEAK_TOTAL_MS = LEAK_PUMP_ON_MS + LEAK_PUMP_OFF_MS;
+const uint32_t LEAK_TOTAL_MS = LEAK_PUMP_ON_MS;
 const uint32_t LEAK_HOLD_MS = LEAK_PUMP_OFF_MS;       
 const uint16_t LEAK_TARGET_X100 = 500;               
 const float TEST_PREP_PUMP_PCT = 100.0f;
@@ -574,6 +574,7 @@ void emergencyStop();
 bool resStart(uint8_t mask, uint8_t owner);
 void resTick();
 bool resCancel(uint8_t owner);
+bool washDrainStart(uint8_t owner, bool result, uint8_t requestedMask);
 bool calSessPending();
 bool calSessResistanceComplete(bool ok);
 void bleTick();
@@ -2462,14 +2463,23 @@ void calSafetyTick(bool linkBle) {
 enum { LK_OFF = 0, LK_TIMER = 1, LK_P2 = 2, LK_RES = 3 };
 struct LeakT { uint8_t st; uint32_t t0; int16_t p1, p2; bool pass; uint8_t lastSec; } lk = {LK_OFF, 0, 300, 300, false, 0};
 static bool lkP1Entered = false, lkP2Entered = false;
-void lkBegin() {
- stopAll(); pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
- injStop(); injOn = false; pumpMode = PM_OFF; doneManualReview = true;
+void lkBegin(bool keepRailPressurized = false) {
+ pumpHardOff(); pumpMode = PM_OFF; pumpOfsLock = false;
+ injStop(); injOn = false; injPinsForceLow();
+ digitalWrite(PIN_RAIL, keepRailPressurized ? RELAY_ON : RELAY_OFF);
+ doneManualReview = true;
  lk.st = LK_TIMER; lk.t0 = millis(); lk.p1 = LEAK_TARGET_X100; lk.p2 = lk.p1; lk.lastSec = 99;
  lkP1Entered = false; lkP2Entered = false;
  screen = SCR_LEAKT; flipDir = 1; dirty = true; beep(1800, 80);
 }
-void lkEnd() { lk.st = LK_OFF; if (doneManualReview) gotoScreen(SCR_DONE, -1); else gotoScreen(SCR_MAIN, -1); }
+void lkEnd() {
+ lk.st = LK_OFF;
+ if (doneManualReview) {
+  doneManualReview = false; doneOk = false;
+  if (washDrainStart(PREP_OWNER_TEST, false, g_mask)) { screen = SCR_RUN; flipDir = 0; dirty = true; }
+  else emergencyStop();
+ } else gotoScreen(SCR_MAIN, -1);
+}
 uint32_t lkRemainSec() { uint32_t el = millis() - lk.t0; return el >= LEAK_HOLD_MS ? 0 : (LEAK_HOLD_MS - el + 999) / 1000; }
 void lkTick() {
  if (lk.st != LK_TIMER) return;
@@ -2487,8 +2497,12 @@ void lkOk() {
  if (lk.st == LK_P2) { if (!lkP1Entered || !lkP2Entered) { beep(600, 250); return; } int drop = lk.p1 - lk.p2; if (drop < 0) drop = 0; lk.pass = (drop <= (int)cset.leakLimit); lk.st = LK_RES; beep(lk.pass ? 2200 : 600, lk.pass ? 120 : 350); dirty = true;
   bleSendf("LKRES,%d,%d,%d,%d", (int)lk.p1, (int)lk.p2, drop, lk.pass ? 1 : 0); }
  else if (lk.st == LK_RES) {
-  if (doneManualReview) { doneOk = lk.pass; doneManualReview = false; gotoScreen(SCR_DONE, -1); }
-  else lkEnd();
+  if (doneManualReview) {
+   const bool measuredPass = lk.pass;
+   doneOk = measuredPass; doneManualReview = false;
+   if (washDrainStart(PREP_OWNER_TEST, measuredPass, g_mask)) { screen = SCR_RUN; flipDir = 0; dirty = true; }
+   else emergencyStop();
+  } else lkEnd();
  }
 }
 
@@ -3355,7 +3369,7 @@ bool launchTest() {
   returnMode = i0 ? PM_WORK : PM_LEAK;
  }
  testNeedsDrain = (curTest != TST_ULTRA);
- bool needsPurge = (curTest == TST_CLEAN || curTest == TST_LEAK);
+ bool needsPurge = (curTest == TST_CLEAN);
  if (needsPurge) {
   uint8_t purgeMask = (uint8_t)(((1U << cfg.cyl) - 1U) & injEnMask);
   if (!testPrepStart(purgeMask, returnMode, PREP_OWNER_TEST)) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return false; }
@@ -3410,6 +3424,17 @@ void resumeRun() {
 }
 void finishTest(bool ok, uint32_t elMs) {
  (void)elMs;
+ if (curTest == TST_LEAK && ok) {
+  // Pump OFF, injector outputs LOW, rail relay ON: hold pressure for manual P1/P2 readings.
+  pumpHardOff(); pumpMode = PM_OFF; pumpOfsLock = false;
+  injStop(); injOn = false; injPinsForceLow();
+  digitalWrite(PIN_RAIL, RELAY_ON);
+  testNeedsDrain = true;
+  doneManualReview = true; doneOk = false; donePressureWarning = false;
+  bleCycleRemoteOwned = false;
+  lkBegin(true);
+  return;
+ }
  bool needDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f || testPrepActive;
  if (!ok && curTest != TST_ULTRA) washStopBeepActive = true;
  stopAll();
@@ -4849,7 +4874,7 @@ static bool bleClearBonds() { return true; }
 void emergencyStop() {
  const bool wasPressurized = (pumpMode != PM_OFF) || injOn || washDrainActive ||
    testPrepActive || umPumpOn || screen == SCR_RUN || screen == SCR_PAUSE ||
-   screen == SCR_UMAX || screen == SCR_QC || screen == SCR_COIL || screen == SCR_CAL;
+   screen == SCR_UMAX || screen == SCR_QC || screen == SCR_COIL || screen == SCR_CAL || screen == SCR_LEAKT;
  // Never call finishTest()/umaxEnd(): either may start the normal drain sequence.
  pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
  resAbort = true; injStop(); injOn = false; injPinsForceLow();
@@ -5403,7 +5428,7 @@ void bleCmd(char *line) {
   }
  }
  
- else if (!strcmp(c, "LEAKGO")) { if (storageMutationAllowed()) { lkBegin(); bleSendf("OK"); } else bleSendf("ERR,BUSY"); }
+ else if (!strcmp(c, "LEAKGO")) { if (screen == SCR_DONE && doneManualReview) { lkBegin(true); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "LEAKP1")) { if (screen == SCR_LEAKT) { lkSetP1((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "LEAKP2")) { if (screen == SCR_LEAKT) { lkSetP2((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_LEAKT) { lkOk(); bleSendf("OK"); } else if (screen == SCR_RUN && curTest == TST_LEAK) { blePressOK = true; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
@@ -5920,7 +5945,7 @@ void loop() {
    else if (ok) resumeRun();
    break;
   case SCR_DONE:
-   if (ok && doneManualReview) { lkBegin(); }
+   if (ok && doneManualReview) { lkBegin(true); }
    else if (ok || back) {
     washStopBeepActive = false; doneManualReview = false; donePressureWarning = false;
     beep(1800, 25); gotoScreen(SCR_MAIN, -1);
@@ -5975,7 +6000,7 @@ void loop() {
  }
  resTick();
  coilHealthTick();
- if (screen != SCR_RUN && screen != SCR_PAUSE && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC && screen != SCR_COIL) {
+ if (screen != SCR_RUN && screen != SCR_PAUSE && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC && screen != SCR_COIL && screen != SCR_LEAKT) {
   pumpMode = PM_OFF;
   digitalWrite(PIN_RAIL, RELAY_OFF);
  }
