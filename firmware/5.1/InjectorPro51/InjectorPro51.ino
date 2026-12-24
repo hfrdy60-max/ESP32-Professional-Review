@@ -2,13 +2,13 @@
 // INJECTOR PRO V5.1 — SAFETY / VALIDATION REWORK
 // All project headers and bitmap assets are embedded in this one .ino file.
 // Target: ESP32-WROOM / Arduino-ESP32 Core 3.x
-// Based on the supplied 4.2.4.1 single-file candidate with audit fixes.
-// NOT verified by an ESP32 compiler; static review only.
+// Source base: firmware/5.0.0/INJECTOR_PRO_V5_SINGLE.ino on branch injector-pro-v5-dev.
+// CI target: ESP32 Dev Module, Arduino-ESP32 Core 3.3.1, Huge APP partition.
 // ============================================================================
 
 // ============================== CONFIG + BITMAPS ===========================
 // ============================================================================
-//  INJECTOR PRO 4.x : shared configuration, constants and global state
+//  INJECTOR PRO V5.1 : shared configuration, constants and global state
 //
 //  Build requirements
 //   - Arduino-ESP32 core 3.x (IDF 5) : the RMT TX driver (driver/rmt_tx.h) does
