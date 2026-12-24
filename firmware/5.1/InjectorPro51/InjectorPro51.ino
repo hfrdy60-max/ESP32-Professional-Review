@@ -5757,11 +5757,13 @@ void loop() {
  bool nextStep = btnPressed(btnNext);
  bool prevStep = btnPressed(btnPrev);
  int d = (nextStep ? 1 : 0) - (prevStep ? 1 : 0);
- bool bleOkPress = blePressOK.exchange(false, std::memory_order_acq_rel);
  bool bleBackPress = blePressBack.exchange(false, std::memory_order_acq_rel);
- bool okBtn = btnPressed(btnOk) || bleOkPress;
- bool ok = okBtn;
  bool back = btnPressed(btnBack) || bleBackPress;
+ bool bleOkPress = blePressOK.exchange(false, std::memory_order_acq_rel);
+ const bool okEvent = btnPressed(btnOk) || bleOkPress;
+ // BACK has priority when both controls arrive in the same loop iteration.
+ bool okBtn = okEvent && !back;
+ bool ok = okBtn;
  if (ok || back || d) authTouch(0);
  static uint32_t lastDraw = 0, lastAnim = 0;
  switch (screen) {
