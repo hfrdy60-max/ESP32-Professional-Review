@@ -1694,9 +1694,10 @@ bool tempStable() { return true; }   // no temperature sensor: nothing to wait f
 #if ENABLE_VOLTAGE_SENSOR
 float vBuf[16]; uint8_t vN = 0, vI = 0; uint32_t vAt = 0;
 static uint8_t voltageInvalidSamples = 0;
+static uint8_t voltageFastLowSamples = 0;
 void resetVoltageFilter() {
  memset(vBuf, 0, sizeof(vBuf)); vN = 0; vI = 0; vAt = 0;
- supplyV = cset.vref; voltOk = false; voltageSensorFault = false; voltageInvalidSamples = 0;
+ supplyV = cset.vref; voltOk = false; voltageSensorFault = false; voltageInvalidSamples = 0; voltageFastLowSamples = 0;
 }
 void voltSample() {
  uint32_t s = 0;
@@ -1707,6 +1708,10 @@ void voltSample() {
 #else
  v = mv / 1000.0f * VSENS_K * (sensorCal.voltageCalibrated ? sensorCal.voltageScale : cset.vk);
 #endif
+ // Detect severe raw supply collapse independently from the 16-sample display/control average.
+ if (v < 8.0f) { if (voltageFastLowSamples < 3) voltageFastLowSamples++; }
+ else if (v > 9.0f) voltageFastLowSamples = 0;
+ if (voltageFastLowSamples >= 2) voltageLowLatch = true;
  vBuf[vI] = v; vI = (vI + 1) & 15; if (vN < 16) vN++;
  float a = 0; for (uint8_t i = 0; i < vN; i++) a += vBuf[i];
  supplyV = a / vN;
