@@ -2480,9 +2480,9 @@ void lkEnd() {
   else emergencyStop();
  } else gotoScreen(SCR_MAIN, -1);
 }
-uint32_t lkRemainSec() { uint32_t el = millis() - lk.t0; return el >= LEAK_HOLD_MS ? 0 : (LEAK_HOLD_MS - el + 999) / 1000; }
+uint32_t lkRemainSec() { if (!lkP1Entered) return LEAK_HOLD_MS / 1000U; uint32_t el = millis() - lk.t0; return el >= LEAK_HOLD_MS ? 0 : (LEAK_HOLD_MS - el + 999) / 1000; }
 void lkTick() {
- if (lk.st != LK_TIMER) return;
+ if (lk.st != LK_TIMER || !lkP1Entered) return;
  uint32_t el = millis() - lk.t0;
  uint8_t sec = (uint8_t)lkRemainSec();
  if (sec != lk.lastSec) { lk.lastSec = sec; if (sec <= 3 && sec > 0) beep(1500, 40); dirty = true; }
@@ -2491,7 +2491,11 @@ void lkTick() {
   beep(2200, 600); lk.st = LK_P2; lk.p2 = lk.p1; lkP2Entered = false; dirty = true;
  }
 }
-void lkSetP1(int v) { lk.p1 = constrain(v, 0, 1000); lkP1Entered = true; dirty = true; }
+void lkSetP1(int v) {
+ lk.p1 = constrain(v, 0, 1000);
+ if (!lkP1Entered && lk.st == LK_TIMER) { lk.t0 = millis(); lk.lastSec = 99; }
+ lkP1Entered = true; dirty = true;
+}
 void lkSetP2(int v) { lk.p2 = constrain(v, 0, 1000); lkP2Entered = true; dirty = true; }
 void lkOk() {
  if (lk.st == LK_P2) { if (!lkP1Entered || !lkP2Entered) { beep(600, 250); return; } int drop = lk.p1 - lk.p2; if (drop < 0) drop = 0; lk.pass = (drop <= (int)cset.leakLimit); lk.st = LK_RES; beep(lk.pass ? 2200 : 600, lk.pass ? 120 : 350); dirty = true;
@@ -3876,8 +3880,11 @@ void drawLeakT() {
   drawFa(FA_L_REMAIN, 124, 16); drawNum(4, 16, lkRemainSec());
   display.fillRect(0, 32, 128, 16, WHITE);
   drawFa(NC_P1, 124, 32, BLACK); drawNum2(4, 32, lk.p1, BLACK);
-  display.drawRect(14, 54, 100, 8, WHITE);
-  display.fillRect(15, 55, (int)(98UL * min((uint32_t)LEAK_HOLD_MS, (uint32_t)(millis() - lk.t0)) / LEAK_HOLD_MS), 6, WHITE);
+  if (!lkP1Entered) drawSmall(4, 52, "SET P1 FROM GAUGE");
+  else {
+   display.drawRect(14, 54, 100, 8, WHITE);
+   display.fillRect(15, 55, (int)(98UL * min((uint32_t)LEAK_HOLD_MS, (uint32_t)(millis() - lk.t0)) / LEAK_HOLD_MS), 6, WHITE);
+  }
  } else {
   bool ed = (lk.st == LK_P2);
   drawFa(NC_P1, 124, 16); drawNum2(4, 16, lk.p1);
