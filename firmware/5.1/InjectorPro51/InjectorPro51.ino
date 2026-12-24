@@ -1265,7 +1265,6 @@ static rmt_encoder_handle_t injRmtEncoder[4] = {nullptr, nullptr, nullptr, nullp
 static esp_timer_handle_t injPulseTimers[4] = {nullptr, nullptr, nullptr, nullptr};
 static bool injRmtEnabled[4] = {false, false, false, false};
 static bool injRmtCoreReady = false;
-static esp_timer_handle_t actuatorWatchdogTimer = nullptr;
 static volatile bool actuatorWatchdogTripped = false;
 static volatile bool actuatorWatchdogReady = false;
 static volatile bool injRmtReconfiguring = false;
@@ -1941,11 +1940,13 @@ bool startBlocked() {
 
 
 // ============================== CALIBRATION ==============================
+#if CAL_DEBUG
 static void calSerialDebug(const char *s) {
  if (!s) return;
  size_t need = strlen(s) + 2U;
  if (Serial.availableForWrite() >= (int)need) Serial.println(s);
 }
+#endif
 
 
 
@@ -2465,6 +2466,7 @@ void calSafetyTick(bool linkBle) {
  if (cs.src == 1 && linkBle && now - phoneHbAt > PHONE_HB_TIMEOUT_MS) calPause();
 }
 
+enum PrepOwner : uint8_t { PREP_OWNER_NONE = 0, PREP_OWNER_TEST = 1, PREP_OWNER_UMAX = 2 };
 enum { LK_OFF = 0, LK_TIMER = 1, LK_P2 = 2, LK_RES = 3 };
 struct LeakT { uint8_t st; uint32_t t0; int16_t p1, p2; bool pass; uint8_t lastSec; } lk = {LK_OFF, 0, 300, 300, false, 0};
 static bool lkP1Entered = false, lkP2Entered = false;
@@ -2994,7 +2996,6 @@ void stepInfo(uint32_t el) {
   if (el >= LEAK_PHASE_MS) { uint32_t k = 1 + (el - LEAK_PHASE_MS) / CLEAN_STEP_MS; runStepNo = (k > CLEAN_STEPS) ? CLEAN_STEPS : k; }
  }
 }
-enum PrepOwner : uint8_t { PREP_OWNER_NONE = 0, PREP_OWNER_TEST = 1, PREP_OWNER_UMAX = 2 };
 bool testPrepActive = false;
 uint8_t testPrepStage = 0, testPrepOwner = PREP_OWNER_NONE, testPrepMask = 0, testPrepRunMask = 0, testPrepReturnMode = PM_OFF;
 uint32_t testPrepAt = 0, testPrepOpenAt = 0, testPrepDrawAt = 0;
@@ -5504,19 +5505,6 @@ static uint8_t g_lastDisplayFrame[1024];
 static bool g_displayFrameValid = false;
 extern bool displayReady;
 static uint8_t i2cFaultStreak = 0;
-static bool i2cRecoverBus() {
- Wire.end();
- pinMode(PIN_SDA, INPUT_PULLUP); pinMode(PIN_SCL, INPUT_PULLUP);
- for (uint8_t i = 0; i < 9 && digitalRead(PIN_SDA) == LOW; i++) {
-  pinMode(PIN_SCL, OUTPUT); digitalWrite(PIN_SCL, LOW); delayMicroseconds(5);
-  pinMode(PIN_SCL, INPUT_PULLUP); delayMicroseconds(5);
- }
- pinMode(PIN_SDA, OUTPUT); digitalWrite(PIN_SDA, LOW); delayMicroseconds(5);
- pinMode(PIN_SCL, INPUT_PULLUP); delayMicroseconds(5);
- pinMode(PIN_SDA, INPUT_PULLUP); delayMicroseconds(5);
- Wire.begin(PIN_SDA, PIN_SCL); Wire.setClock(400000); Wire.setTimeOut(20);
- return digitalRead(PIN_SDA) == HIGH && digitalRead(PIN_SCL) == HIGH;
-}
 static void oledHealthProbeTick() {
  static uint32_t lastProbeAt = 0, lostSince = 0;
  static uint8_t nackStreak = 0, ackStreak = 0;
