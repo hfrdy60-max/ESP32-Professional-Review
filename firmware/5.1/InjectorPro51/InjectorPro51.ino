@@ -348,7 +348,8 @@ const uint32_t LEAK_PUMP_OFF_MS = 60000;
 const uint32_t LEAK_TOTAL_MS = LEAK_PUMP_ON_MS + LEAK_PUMP_OFF_MS;
 const uint32_t LEAK_HOLD_MS = LEAK_PUMP_OFF_MS;       
 const uint16_t LEAK_TARGET_X100 = 500;               
-const uint32_t TEST_PREP_PUMP_MS = 1000;             
+const float TEST_PREP_PUMP_PCT = 100.0f;
+const uint32_t TEST_PREP_PUMP_MS = 10000;             
 const uint32_t TEST_PREP_OPEN_MS = 2000;             
 
 const uint32_t PUMP_PWM_HZ   = 20000;
@@ -589,8 +590,8 @@ float leak5BarDuty = 15.0f;
 bool leak5BarCalibrated = false;                     
 bool cfgSaveFault = false;                       
 bool saveLeak5BarCalibration(float requestedDuty) {
- if (!isfinite(requestedDuty)) return false;
- const float value = constrain(requestedDuty, 0.0f, 100.0f); // UI has already applied the configured pump ceiling.
+ if (!isfinite(requestedDuty) || requestedDuty < 1.0f || requestedDuty > cset.pctMax) return false;
+ const float value = constrain(requestedDuty, 1.0f, cset.pctMax); // UI has already applied the configured pump ceiling.
  if (!prefs.begin("inj", false)) return false;
  // Invalidate first. If a later write fails, a partial calibration is not accepted.
  bool invalidated = (prefs.putBool("l5ok", false) == 1U);
@@ -656,7 +657,7 @@ void loadCfg() {
 
  float storedLeakDuty = prefs.getFloat("l5pct", 15.0f);
  bool storedLeakValid = prefs.getBool("l5ok", false);
- if (!isfinite(storedLeakDuty) || storedLeakDuty < 0.0f || storedLeakDuty > 100.0f) {
+ if (!isfinite(storedLeakDuty) || storedLeakDuty < 1.0f || storedLeakDuty > cset.pctMax) {
   leak5BarDuty = 15.0f;
   leak5BarCalibrated = false;
   cfgSaveFault = true;
@@ -1742,7 +1743,8 @@ static volatile bool pumpPwmFault = false;
 #define PUMP_ATTACH() (pumpPwmReady = ledcAttachChannel(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS, PUMP_CH))
 #define PUMP_WRITE(d) do { if (pumpPwmReady && !ledcWrite(PIN_PUMP, (d))) { pumpPwmFault = true; digitalWrite(PIN_RAIL, RELAY_OFF); } } while (0)
 volatile uint8_t pumpMode = PM_OFF;
-volatile bool pumpPrepFullDuty = false; // 1-second fuel-rail prime bypasses the normal ramp, but never bypasses shutdown interlocks.
+volatile bool pumpPrepFullDuty = false; // Prime bypasses ramp, but never shutdown interlocks.
+float pumpPrepDuty = TEST_PREP_PUMP_PCT;
 float   pumpCur = 0.0f, pumpManualPct = 0.0f, pumpBase = 0.0f, pumpOutPct = 0.0f, pumpQ = 0.0f;
 float pumpFallbackPct = PUMP_DEF_WORK;
 uint32_t pumpFallbackBeepAt = 0;
@@ -1899,7 +1901,7 @@ void pumpTick() {
  if (hardFault()) {
   target = 0.0f; pumpCur = 0.0f;
  }
- else if (pumpPrepFullDuty) { target = 100.0f; pumpCur = 100.0f; } // no ramp during the specified rail-prime window
+ else if (pumpPrepFullDuty) { target = constrain(pumpPrepDuty, 0.0f, 100.0f); pumpCur = target; } // no ramp during the specified rail-prime window
  if (target > 0.5f && pumpCur < 0.5f) pumpCur = min(cset.pctMinStart, target);   
  if (target > pumpCur) { pumpCur += PUMP_RAMP_UP * dt; if (pumpCur > target) pumpCur = target; }
  else if (target < pumpCur) { pumpCur -= PUMP_RAMP_DN * dt; if (pumpCur < target) pumpCur = target; }
@@ -2458,26 +2460,35 @@ void calSafetyTick(bool linkBle) {
 
 enum { LK_OFF = 0, LK_TIMER = 1, LK_P2 = 2, LK_RES = 3 };
 struct LeakT { uint8_t st; uint32_t t0; int16_t p1, p2; bool pass; uint8_t lastSec; } lk = {LK_OFF, 0, 300, 300, false, 0};
+static bool lkP1Entered = false, lkP2Entered = false;
 void lkBegin() {
- injStop(); injOn = false; pumpMode = PM_OFF;
+ stopAll(); pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+ injStop(); injOn = false; pumpMode = PM_OFF; doneManualReview = true;
  lk.st = LK_TIMER; lk.t0 = millis(); lk.p1 = LEAK_TARGET_X100; lk.p2 = lk.p1; lk.lastSec = 99;
+ lkP1Entered = false; lkP2Entered = false;
  screen = SCR_LEAKT; flipDir = 1; dirty = true; beep(1800, 80);
 }
-void lkEnd() { lk.st = LK_OFF; gotoScreen(SCR_MAIN, -1); }
+void lkEnd() { lk.st = LK_OFF; if (doneManualReview) gotoScreen(SCR_DONE, -1); else gotoScreen(SCR_MAIN, -1); }
 uint32_t lkRemainSec() { uint32_t el = millis() - lk.t0; return el >= LEAK_HOLD_MS ? 0 : (LEAK_HOLD_MS - el + 999) / 1000; }
 void lkTick() {
  if (lk.st != LK_TIMER) return;
  uint32_t el = millis() - lk.t0;
  uint8_t sec = (uint8_t)lkRemainSec();
  if (sec != lk.lastSec) { lk.lastSec = sec; if (sec <= 3 && sec > 0) beep(1500, 40); dirty = true; }
- if (el >= LEAK_HOLD_MS) { beep(2200, 600); lk.st = LK_P2; lk.p2 = lk.p1; dirty = true; }
+ if (el >= LEAK_HOLD_MS) {
+  if (!lkP1Entered) { if (lk.lastSec != 0) beep(600, 300); lk.lastSec = 0; return; }
+  beep(2200, 600); lk.st = LK_P2; lk.p2 = lk.p1; lkP2Entered = false; dirty = true;
+ }
 }
-void lkSetP1(int v) { lk.p1 = constrain(v, 0, 1000); dirty = true; }
-void lkSetP2(int v) { lk.p2 = constrain(v, 0, 1000); dirty = true; }
+void lkSetP1(int v) { lk.p1 = constrain(v, 0, 1000); lkP1Entered = true; dirty = true; }
+void lkSetP2(int v) { lk.p2 = constrain(v, 0, 1000); lkP2Entered = true; dirty = true; }
 void lkOk() {
- if (lk.st == LK_P2) { int drop = lk.p1 - lk.p2; if (drop < 0) drop = 0; lk.pass = (drop <= (int)cset.leakLimit); lk.st = LK_RES; beep(lk.pass ? 2200 : 600, lk.pass ? 120 : 350); dirty = true;
+ if (lk.st == LK_P2) { if (!lkP1Entered || !lkP2Entered) { beep(600, 250); return; } int drop = lk.p1 - lk.p2; if (drop < 0) drop = 0; lk.pass = (drop <= (int)cset.leakLimit); lk.st = LK_RES; beep(lk.pass ? 2200 : 600, lk.pass ? 120 : 350); dirty = true;
   bleSendf("LKRES,%d,%d,%d,%d", (int)lk.p1, (int)lk.p2, drop, lk.pass ? 1 : 0); }
- else if (lk.st == LK_RES) lkEnd();
+ else if (lk.st == LK_RES) {
+  if (doneManualReview) { doneOk = lk.pass; doneManualReview = false; gotoScreen(SCR_DONE, -1); }
+  else lkEnd();
+ }
 }
 
 enum { QC_OFF = 0, QC_RUN = 1, QC_ENTER = 2, QC_RES = 3 };
@@ -3049,11 +3060,11 @@ bool testPrepStart(uint8_t mask, uint8_t returnMode, uint8_t owner) {
  for (uint8_t i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
  
  digitalWrite(PIN_RAIL, RELAY_ON);
- pumpMode = PM_MANUAL; pumpManualPct = 100.0f; pumpPrepFullDuty = true; pumpOfs = 0; pumpOfsLock = true;
+ pumpMode = PM_MANUAL; pumpManualPct = TEST_PREP_PUMP_PCT; pumpPrepDuty = TEST_PREP_PUMP_PCT; pumpPrepFullDuty = true; pumpOfs = 0; pumpOfsLock = true;
  testPrepReturnMode = returnMode; testPrepOwner = owner;
  testPrepAt = millis();
- // The initial one-second pump-only prime is intentional and must not be
- // mistaken for a dry-run/deadhead condition.
+ // Pump-only prime is intentionally time-bounded and must not be mistaken for deadhead.
+ // Duty and duration are independent constants above.
  pumpPrimeUntil = testPrepAt + TEST_PREP_PUMP_MS + 200U;
  deadStart = 0;
  testPrepDrawAt = 0; testPrepStage = 1; testPrepActive = true;
@@ -4370,7 +4381,7 @@ void leakCalLoop(int d, bool okBtn, bool back) {
  if (heldRepeat(btnPDn, downAt)) next -= PCT_COARSE;
  next = roundf(next * 2.0f) / 2.0f;
  next = constrain(next, 0.0f, min(100.0f, cset.pctMax));
- if (next != pumpManualPct) { pumpManualPct = next; deadStart = 0; dirty = true; }
+ if (next != pumpManualPct) { pumpManualPct = next; dirty = true; }
  if (okBtn) {
   stopAll(); digitalWrite(PIN_RAIL, RELAY_OFF);
   if (!saveLeak5BarCalibration(pumpManualPct)) {
