@@ -1,5 +1,5 @@
 // ============================================================================
-// INJECTOR PRO V5.0-dev — SINGLE-FILE EDITION
+// INJECTOR PRO V5.1 — SAFETY / VALIDATION REWORK
 // All project headers and bitmap assets are embedded in this one .ino file.
 // Target: ESP32-WROOM / Arduino-ESP32 Core 3.x
 // Based on the supplied 4.2.4.1 single-file candidate with audit fixes.
@@ -319,7 +319,7 @@ static const uint8_t UM_N_WASH_A_D[] PROGMEM = {0,0,0,0,0,0,0,0,0,0,0,0,64,0,0,0
 static const FaImg UM_N_WASH_A = { UM_N_WASH_A_D, 35, 16 };
 static const uint8_t UM_N_WASH_B_D[] PROGMEM = {0,0,0,0,0,0,0,0,0,8,1,0,0,28,3,128,0,28,3,128,0,28,3,128,7,220,3,128,7,220,243,128,3,157,243,152,113,221,255,248,115,221,255,248,63,128,0,24,0,0,0,24,0,0,0,0,0,0,0,0,0,0,0,0};
 static const FaImg UM_N_WASH_B = { UM_N_WASH_B_D, 30, 16 };
-struct Btn   { uint8_t pin; bool state; uint32_t t; };
+struct Btn   { uint8_t pin; bool state; uint32_t t; bool candidate; uint32_t candidateAt; };
 struct Step  { uint16_t rpm; uint16_t pulse; };
 
 const uint8_t PIN_NTC = 35;
@@ -403,10 +403,12 @@ const uint8_t PIN_PUMP = 32, PIN_BUZ = 13, PIN_RAIL = 23, PIN_RES = 34;
 const uint8_t PIN_P_UP = 16, PIN_P_DN = 17;   
 const uint8_t PIN_VSENS = 36;   
 const uint8_t RELAY_ON = HIGH, RELAY_OFF = LOW;
-const uint32_t RES_DWELL_MS = 100; 
+const uint32_t RES_DWELL_MS = 200;
 const uint32_t RES_SAMPLE_INTERVAL_MS = 5;
-const uint32_t RES_CHANNEL_TIMEOUT_MS = 1000;
-const uint32_t RES_SESSION_TIMEOUT_MS = 1000;
+const uint32_t RES_CHANNEL_TIMEOUT_MS = 1500;
+const uint32_t RES_SESSION_TIMEOUT_MS = 7000;
+const uint32_t RES_RESULT_VALID_MS = 30000UL;
+const uint8_t RES_MIN_SAMPLES = 10;
 const uint32_t LEAK_PHASE_MS   = 10000;
 const uint32_t CLEAN_STEP_MS   = 20000;
 const uint8_t  CLEAN_STEPS     = 12;
@@ -468,12 +470,12 @@ const float RES_SUPPLY_MV = 3300.0f;
 // ~350 mV that a 12 ohm coil produces. Readings at or above this level are an open circuit.
 const uint32_t RES_ADC_SAT_MV = 1500;
 uint16_t adcToTenths(uint32_t mv) {
- if (mv >= RES_ADC_SAT_MV) return 65535;
- if (mv >= (uint32_t)RES_SUPPLY_MV) return 65535; 
+ if (mv >= RES_ADC_SAT_MV) return 1001;
+ if (mv >= (uint32_t)RES_SUPPLY_MV) return 1001;
  float denominator = RES_SUPPLY_MV - (float)mv;
- if (denominator <= 0.0f) return 65535;
+ if (denominator <= 0.0f) return 1001;
  float resistance = RES_PULLUP_OHMS * (float)mv / denominator;
- if (resistance >= 6553.5f) return 65535; 
+ if (!isfinite(resistance) || resistance >= 100.0f) return 1001; 
  return (uint16_t)(resistance * 10.0f + 0.5f);
 }
 
@@ -1020,7 +1022,7 @@ struct AuthLegacyBlob { uint8_t set; uint8_t salt[8]; uint8_t hash[8]; uint8_t p
 static const uint8_t AUTH_FORMAT_PBKDF2 = 2;
 static const uint8_t AUTH_FORMAT_PBKDF2_FAST = 3;
 static const uint32_t AUTH_PBKDF2_ITERATIONS = 20000UL;
-static const uint32_t AUTH_PBKDF2_ITERATIONS_FAST = 3000UL;
+static const uint32_t AUTH_PBKDF2_ITERATIONS_FAST = 20000UL;
 static const uint32_t AUTH_THROTTLE_MAGIC = 0x50494E32UL;
 struct AuthThrottleBlob { uint32_t magic; uint8_t fails; uint8_t locked; uint8_t pad[2]; };
 AuthBlob authB, authO;
@@ -1150,7 +1152,7 @@ bool pinValidFormat(const char *p, uint8_t minLen = 4) {
 bool pinStore(const char *pin, uint8_t lvl = AUTH_TECH) {
  if (!pinValidFormat(pin, lvl == AUTH_TECH ? PIN_MIN_TECH : PIN_MIN_OP)) return false;
  AuthBlob candidate = {};
- candidate.set = 1; candidate.version = AUTH_FORMAT_PBKDF2_FAST;
+ candidate.set = 1; candidate.version = AUTH_FORMAT_PBKDF2;
  for (uint8_t i = 0; i < sizeof(candidate.salt); i++) candidate.salt[i] = (uint8_t)(esp_random() & 0xFF);
  if (!pinHash(pin, candidate.salt, candidate.hash, AUTH_PBKDF2_ITERATIONS_FAST)) return false;
  if (!secPrefs.begin("injsec", false)) return false;
@@ -1742,8 +1744,9 @@ bool pumpManualFallbackActive() {
 }
 
 static bool pumpPwmReady = false;
+static volatile bool pumpPwmFault = false;
 #define PUMP_ATTACH() (pumpPwmReady = ledcAttachChannel(PIN_PUMP, PUMP_PWM_HZ, PUMP_PWM_BITS, PUMP_CH))
-#define PUMP_WRITE(d) do { if (pumpPwmReady) ledcWrite(PIN_PUMP, (d)); } while (0)
+#define PUMP_WRITE(d) do { if (pumpPwmReady && !ledcWrite(PIN_PUMP, (d))) { pumpPwmFault = true; digitalWrite(PIN_RAIL, RELAY_OFF); } } while (0)
 volatile uint8_t pumpMode = PM_OFF;
 volatile bool pumpPrepFullDuty = false; // 1-second fuel-rail prime bypasses the normal ramp, but never bypasses shutdown interlocks.
 float   pumpCur = 0.0f, pumpManualPct = 0.0f, pumpBase = 0.0f, pumpOutPct = 0.0f, pumpQ = 0.0f;
@@ -1757,7 +1760,7 @@ uint32_t deadStart = 0, pumpPrimeUntil = 0, pumpLastT = 0;
 // Any latched condition that must stop and block actuators.
 inline bool hardFault() {
  return alarmOverLatch || voltageLowLatch || ntcFaultShutdown || deadTripped ||
-        voltageSensorFault || injRmtFault;
+        voltageSensorFault || injRmtFault || pumpPwmFault;
 }
 float pumpQNow() {
  if (!injOn || !g_run) return 0.0f;
@@ -2185,7 +2188,8 @@ static uint8_t calPendingReturnScreen = SCR_MAIN;
 bool calSessPending() { return calResPending; }
 static uint8_t calMapped() { return (cs.mode == CM_GRID) ? cs.gsteps[cs.idx] : cs.idx; }
 static uint8_t calLimit() { return (cs.mode == CM_GRID) ? 3 : calNSteps; }
-uint32_t calStabSec() { uint32_t t0 = max(cs.stepT0, cs.moveT); return (millis() - t0) / 1000; }
+static uint32_t calLatestEventAt() { return ((int32_t)(cs.stepT0 - cs.moveT) > 0) ? cs.stepT0 : cs.moveT; }
+uint32_t calStabSec() { return (uint32_t)(millis() - calLatestEventAt()) / 1000U; }
 bool calInWindow() {
 #if ENABLE_VOLTAGE_SENSOR && ENABLE_LIQUID_TEMP_SENSOR
  float cv = (cs.mode == CM_GRID) ? grid.vAx[cs.gv] : cset.vref, ct = (cs.mode == CM_GRID) ? grid.tAx[cs.gt] : cset.tref;
@@ -2328,7 +2332,7 @@ void calResume() {
 }
 void calAdjust(float d, uint8_t src) {
  if (cs.mode == CM_OFF) return;
- if (cs.paused) { beep(700, 60); return; }   
+ if (calCheckpointPending || cs.paused) { beep(700, 60); return; }   
  float mx = min(100.0f, cset.pctMax);
  float np = constrain(cs.pct + d, 0.0f, mx);
  np = roundf(np * 2.0f) / 2.0f;                       
@@ -2350,7 +2354,7 @@ uint8_t calRecCheck(bool force) {
  if (alarmOverLatch) return RC_HOT;
  if (deadTripped) return RC_DEAD;
  if (!pumpSensorCalibrationReady()) return RC_SENSOR;
- if (millis() - max(cs.stepT0, cs.moveT) < calSettleMs()) return RC_SETTLE;
+ if ((uint32_t)(millis() - calLatestEventAt()) < calSettleMs()) return RC_SETTLE;
  if (!calInWindow()) return RC_WINDOW;
  if (!tempStable()) return RC_TUNST;
  if (cs.pct < 1.0f) return RC_ZERO;
@@ -2446,7 +2450,7 @@ void calSafetyTick(bool linkBle) {
 #endif
  if (cs.paused) return;
  if (!pumpSensorCalibrationReady()) { beep(600, 300); calSessStop(); return; }
- if (now - max(cs.stepT0, cs.moveT) > CAL_MAX_STEP_MS) { beep(600, 300); calSessStop(); return; }
+ if ((uint32_t)(now - calLatestEventAt()) > CAL_MAX_STEP_MS) { beep(600, 300); calSessStop(); return; }
  if (cs.src == 1 && linkBle && now - phoneHbAt > PHONE_HB_TIMEOUT_MS) calPause();
 }
 
@@ -2517,10 +2521,11 @@ Btn btnOk   = {PIN_OK,     false, 0};
 Btn btnPUp  = {PIN_P_UP,   false, 0};
 Btn btnPDn  = {PIN_P_DN,   false, 0};
 bool btnPressed(Btn &b) {
- bool raw = (digitalRead(b.pin) == LOW);
- uint32_t now = millis();
- if (raw != b.state && now - b.t > 30) {
-  b.t = now; b.state = raw;
+ const bool raw = (digitalRead(b.pin) == LOW);
+ const uint32_t now = millis();
+ if (raw != b.candidate) { b.candidate = raw; b.candidateAt = now; }
+ if (raw != b.state && (uint32_t)(now - b.candidateAt) >= 30U) {
+  b.state = raw; b.t = now;
   if (raw) return true;
  }
  return false;
@@ -2533,8 +2538,8 @@ static bool beepActive = false;
 static uint32_t beepStartedAt = 0;
 static uint16_t beepDurationMs = 0;
 void beepInit() {
- ledcAttachChannel(PIN_BUZ, 2000, 8, BUZ_CH);
- ledcWriteTone(PIN_BUZ, 0);
+ if (!ledcAttachChannel(PIN_BUZ, 2000, 8, BUZ_CH)) Serial.println("[BUZ] LEDC attach failed");
+ (void)ledcWriteTone(PIN_BUZ, 0);
 }
 static void beepTone(uint16_t freq) {
  ledcWriteTone(PIN_BUZ, freq);
@@ -4404,7 +4409,7 @@ void resTick() {
  if ((uint32_t)(now - resChannelAt) >= RES_DWELL_MS) {
   
   digitalWrite(INJ_PINS[resChannel], LOW);
-  if (!resSampleCount) {
+  if (resSampleCount < RES_MIN_SAMPLES) {
    resComplete(false);
    return;
   }
@@ -4458,7 +4463,7 @@ void renderCurrent() {
 
  // Storage-changing BLE operations are only safe when every actuator/state-machine is idle.
 bool storageMutationAllowed() {
- return calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
+ return !calCheckpointPending && calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
         !testPrepActive && !washDrainActive && !umPumpOn &&
         screen != SCR_RUN && screen != SCR_PAUSE && screen != SCR_UMAX &&
         screen != SCR_QC && screen != SCR_LEAKT && screen != SCR_COIL &&
@@ -4630,7 +4635,7 @@ void bleInit() {
  BLEDevice::init("INJ-WASH");
  BLEDevice::setMTU(185); // Request a larger MTU; TX remains compatible with the BLE minimum MTU.
 #if BLE_SECURE
- BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT_MITM);
+ BLESecurity::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT_MITM);
  BLEDevice::setSecurityCallbacks(&bleSecCallbacks);
 #endif
  bleServer = BLEDevice::createServer();
