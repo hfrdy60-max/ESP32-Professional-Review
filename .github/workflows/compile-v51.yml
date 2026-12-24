@@ -1,0 +1,32 @@
+name: INJECTOR PRO V5.1 compile
+
+on:
+  push:
+    branches: [injector-pro-v5-1]
+    paths:
+      - 'firmware/5.1/**'
+      - '.github/workflows/compile-v51.yml'
+  workflow_dispatch:
+
+jobs:
+  compile-esp32:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+      - name: Update indexes
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib update-index
+      - name: Install ESP32 core 3.3.1
+        run: arduino-cli core install esp32:esp32@3.3.1 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Install libraries
+        run: |
+          arduino-cli lib install "Adafruit GFX Library"
+          arduino-cli lib install "Adafruit SSD1306"
+      - name: Compile V5.1 for ESP32 Dev Module (Huge APP)
+        run: |
+          arduino-cli compile --verbose --warnings all --fqbn esp32:esp32:esp32:PartitionScheme=huge_app firmware/5.1/InjectorPro51
