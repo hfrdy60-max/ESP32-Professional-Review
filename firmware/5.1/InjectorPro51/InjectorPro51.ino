@@ -4565,6 +4565,7 @@ static void bleFeedSrc(uint8_t src, char c) {
 #define NUS_TX  "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 static BLECharacteristic *bleTx = nullptr;
 static BLEServer *bleServer = nullptr;
+static volatile bool bleInitFault = false;
 static char txq[8192];
 // Must be declared before BleSrvCb: the callbacks below use it (declaration order).
 static std::atomic_bool txConnectionResetPending{false};
@@ -4633,18 +4634,22 @@ static BleTxStatusCb bleTxStatusCallbacks;
 static BLE2902 bleCccdDescriptor;
 void bleInit() {
  BLEDevice::init("INJ-WASH");
- BLEDevice::setMTU(185); // Request a larger MTU; TX remains compatible with the BLE minimum MTU.
+ BLEDevice::setMTU(185);
 #if BLE_SECURE
  BLESecurity::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT_MITM);
  BLEDevice::setSecurityCallbacks(&bleSecCallbacks);
 #endif
  bleServer = BLEDevice::createServer();
+ if (!bleServer) { bleInitFault = true; Serial.println("[BLE] server allocation failed"); return; }
  bleServer->setCallbacks(&bleServerCallbacks);
  BLEService *svc = bleServer->createService(NUS_SVC);
+ if (!svc) { bleInitFault = true; Serial.println("[BLE] service allocation failed"); return; }
  bleTx = svc->createCharacteristic(NUS_TX, BLECharacteristic::PROPERTY_NOTIFY);
+ if (!bleTx) { bleInitFault = true; Serial.println("[BLE] TX characteristic allocation failed"); return; }
  bleTx->setCallbacks(&bleTxStatusCallbacks);
  bleTx->addDescriptor(&bleCccdDescriptor);
  BLECharacteristic *rx = svc->createCharacteristic(NUS_RX, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
+ if (!rx) { bleInitFault = true; Serial.println("[BLE] RX characteristic allocation failed"); return; }
  rx->setCallbacks(&bleRxCallbacks);
 #if BLE_SECURE
  rx->setAccessPermissions(ESP_GATT_PERM_WRITE_ENCRYPTED);
@@ -4670,7 +4675,7 @@ static void bleTxService() {
   txT = txH; txRetryCount = 0; txStatusSeen.store(false, std::memory_order_relaxed); txPending.store(false, std::memory_order_release);
   txFaulted = false;
  }
- if (!bleConnected || !bleTx) {
+ if (!bleConnected || !bleTx || bleInitFault) {
   txT = txH; txRetryCount = 0; txStatusSeen.store(false, std::memory_order_relaxed); txPending.store(false, std::memory_order_release);
   txFaulted = false;
   return;
@@ -5490,16 +5495,18 @@ void displayFlushMeasured() {
  uint32_t t0 = micros();
  display.display();
  g_displayLastUs = micros() - t0;
- memcpy(g_lastDisplayFrame, frame, sizeof(g_lastDisplayFrame));
- g_displayFrameValid = true;
- if (digitalRead(PIN_SDA) == LOW || digitalRead(PIN_SCL) == LOW) {
+ Wire.beginTransmission(0x3C);
+ const uint8_t ack = Wire.endTransmission();
+ if (ack == 0) {
+  memcpy(g_lastDisplayFrame, frame, sizeof(g_lastDisplayFrame));
+  g_displayFrameValid = true; i2cFaultStreak = 0;
+ } else {
+  g_displayFrameValid = false;
   if (i2cFaultStreak < 255) i2cFaultStreak++;
-  bool recovered = i2cRecoverBus();
-  if (!recovered || i2cFaultStreak >= 3) {
-   displayReady = false;
-   pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop();
+  if (i2cFaultStreak >= 2) {
+   displayReady = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); injStop(); injOn = false;
   }
- } else i2cFaultStreak = 0;
+ }
  if (g_displayLastUs > g_displayMaxUs) g_displayMaxUs = g_displayLastUs;
  if (g_displayLastUs == 0) g_displayLastUs = 1;
 }
@@ -5534,40 +5541,35 @@ static void memoryDiagTick() {
 }
 // Independent actuator watchdog: unlike the loop/task watchdog, this timer
 // still runs when loop() is blocked in a pump-only, rail-prime or resistance state.
-static void actuatorWatchdogCb(void *) {
- if ((uint32_t)(millis() - g_loopBeatMs) <= 500UL || actuatorWatchdogTripped) return;
- bool active = (pumpMode != PM_OFF) || g_run || (digitalRead(PIN_RAIL) == RELAY_ON);
- for (uint8_t i = 0; i < 4 && !active; i++) active = (digitalRead(INJ_PINS[i]) == HIGH);
- if (!active) return;
- actuatorWatchdogTripped = true;
- g_loopWatchdogTrip = true;
- g_run = false;
- injStartPending = false;
- injRmtFault = true;
- // Keep the peripheral mux intact: stop PWM and relay, and force GPIO output
- // latches low without remuxing pins that may currently belong to RMT.
- if (pumpPwmReady) ledcWrite(PIN_PUMP, 0);
- else gpio_set_level((gpio_num_t)PIN_PUMP, 0);
- gpio_set_level((gpio_num_t)PIN_RAIL, RELAY_OFF);
- for (uint8_t i = 0; i < 4; i++) gpio_set_level((gpio_num_t)INJ_PINS[i], 0);
+static TaskHandle_t actuatorWatchdogTaskHandle = nullptr;
+static void actuatorWatchdogTask(void *) {
+ for (;;) {
+  const uint32_t now = millis();
+  if ((uint32_t)(now - g_loopBeatMs) > 500U && !actuatorWatchdogTripped) {
+   bool active = (pumpMode != PM_OFF) || g_run ||
+                 gpio_get_level((gpio_num_t)PIN_RAIL) == RELAY_ON;
+   for (uint8_t i = 0; i < 4 && !active; i++)
+    active = gpio_get_level((gpio_num_t)INJ_PINS[i]) != 0;
+   if (active) {
+    actuatorWatchdogTripped = true; g_loopWatchdogTrip = true;
+    g_run = false; injStartPending = false; injRmtFault = true;
+    if (pumpPwmReady) (void)ledcWrite(PIN_PUMP, 0);
+    else gpio_set_level((gpio_num_t)PIN_PUMP, 0);
+    gpio_set_level((gpio_num_t)PIN_RAIL, RELAY_OFF);
+    for (uint8_t i = 0; i < 4; i++) gpio_set_level((gpio_num_t)INJ_PINS[i], 0);
+   }
+  }
+  vTaskDelay(pdMS_TO_TICKS(50));
+ }
 }
 static bool actuatorWatchdogStart() {
- esp_timer_create_args_t args = {};
- args.callback = &actuatorWatchdogCb;
- args.dispatch_method = ESP_TIMER_TASK;
- args.name = "actuator_wdt";
- if (esp_timer_create(&args, &actuatorWatchdogTimer) != ESP_OK) return false;
- if (esp_timer_start_periodic(actuatorWatchdogTimer, 100000ULL) != ESP_OK) {
-  (void)esp_timer_delete(actuatorWatchdogTimer);
-  actuatorWatchdogTimer = nullptr;
-  actuatorWatchdogReady = false;
-  return false;
- }
- actuatorWatchdogReady = true;
- return true;
+ BaseType_t ok = xTaskCreatePinnedToCore(actuatorWatchdogTask, "actuator_wdt",
+    4096, nullptr, 6, &actuatorWatchdogTaskHandle, 0);
+ actuatorWatchdogReady = (ok == pdPASS && actuatorWatchdogTaskHandle != nullptr);
+ return actuatorWatchdogReady;
 }
 
-void setup() {
+void setup() {void setup() {
  // Drive every actuator pin to its safe level before anything else runs.
  for (int i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
  pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, RELAY_OFF);
@@ -5601,7 +5603,9 @@ void setup() {
  Wire.begin(PIN_SDA, PIN_SCL);
  Wire.setClock(400000);
  Wire.setTimeOut(20);
- displayReady = display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+ Wire.beginTransmission(0x3C);
+ const bool oledAck = (Wire.endTransmission() == 0);
+ displayReady = oledAck && display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
  if (!displayReady) Serial.println("OLED not found; outputs locked OFF. BLE diagnostics and STOP remain available; actuator commands are rejected.");
  if (displayReady) display.cp437(true);
  
