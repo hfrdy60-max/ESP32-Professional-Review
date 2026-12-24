@@ -867,11 +867,11 @@ bool calSavePts() {
  b.n = calN; memcpy(b.p, calPts, sizeof(CalPt) * CAL_MAXPTS);
  return blobPut("pts", &b, sizeof(PtBlob));
 }
-void calSaveSteps() {
+bool calSaveSteps() {
  static StepBlob b;
  memset(&b, 0, sizeof(b));
  b.n = calNSteps; b.cur = calCur; memcpy(b.s, calSteps, sizeof(calSteps)); memcpy(b.done, calDone, sizeof(calDone));
- blobPut("stp", &b, sizeof(StepBlob));
+ return blobPut("stp", &b, sizeof(StepBlob));
 }
 bool calSaveCur() {
  static StepBlob b;
@@ -881,7 +881,7 @@ bool calSaveCur() {
  memcpy(b.done, calDone, sizeof(calDone));
  return blobPut("stp", &b, sizeof(StepBlob));
 }
-void calSaveGrid() { blobPut("grid", &grid, sizeof(grid)); }
+bool calSaveGrid() { return blobPut("grid", &grid, sizeof(grid)); }
 void calSaveSensorCal() {
  if (!isfinite(sensorCal.voltageScale) || sensorCal.voltageScale < 0.5f || sensorCal.voltageScale > 2.0f ||
      !isfinite(sensorCal.tempOffsetC) || sensorCal.tempOffsetC < -20.0f || sensorCal.tempOffsetC > 20.0f) {
@@ -2139,7 +2139,7 @@ void calRemoveStepPoint(uint8_t step) {
  calN = m;
 }
 void calDelPoint(uint8_t i) { if (i >= calN) return; for (uint8_t j = i; j + 1 < calN; j++) calPts[j] = calPts[j + 1]; calN--; }
-void calCommitPoints() { calNormalize(); calRebuildTable(); calSavePts(); }
+bool calCommitPoints() { calNormalize(); calRebuildTable(); return calSavePts(); }
 
 
 void calAutoGen(uint16_t pMin, uint16_t pMax, uint16_t rMin, uint16_t rMax, uint8_t n) {
@@ -4564,9 +4564,34 @@ void renderCurrent() {
 // do not mutate the backing arrays.
 static uint8_t calStreamType = 0;
 static uint16_t calStreamIndex = 0;
+enum : uint8_t { STORE_ACK_PTS = 1, STORE_ACK_STP = 2, STORE_ACK_GRID = 4 };
+static bool storeAckPending = false;
+static uint8_t storeAckMask = 0;
+static uint32_t storeAckAt = 0;
+static char storeAckReply[24] = "OK";
+static bool storeAckDefer(uint8_t mask, const char *reply = "OK") {
+ if (!mask || storeAckPending) return false;
+ storeAckMask = mask; storeAckAt = millis(); storeAckPending = true;
+ snprintf(storeAckReply, sizeof(storeAckReply), "%s", reply ? reply : "OK");
+ return true;
+}
+static void storeAckTick() {
+ if (!storeAckPending) return;
+ const bool pending =
+   ((storeAckMask & STORE_ACK_PTS) && blobHasPendingKey("pts")) ||
+   ((storeAckMask & STORE_ACK_STP) && blobHasPendingKey("stp")) ||
+   ((storeAckMask & STORE_ACK_GRID) && blobHasPendingKey("grid"));
+ if (pending) {
+  if ((uint32_t)(millis() - storeAckAt) < 15000U) return;
+  bleSendf("ERR,NVS"); storeAckPending = false; storeAckMask = 0; return;
+ }
+ bleSendf("%s", storeAckReply);
+ storeAckPending = false; storeAckMask = 0;
+}
+
 // Storage-changing BLE operations are only safe when every actuator/state-machine is idle.
 bool storageMutationAllowed() {
- return calStreamType == 0 && !calCheckpointPending && calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
+ return !storeAckPending && calStreamType == 0 && !calCheckpointPending && calIdle() && !injOn && !resBusy && pumpMode == PM_OFF &&
         !testPrepActive && !washDrainActive && !umPumpOn &&
         screen != SCR_RUN && screen != SCR_PAUSE && screen != SCR_UMAX &&
         screen != SCR_QC && screen != SCR_LEAKT && screen != SCR_COIL &&
@@ -5418,29 +5443,33 @@ void bleCmd(char *line) {
   float q = L(1) / 100.0f, p = L(2) / 100.0f;
   if (q < 0 || q > 5000 || p < 0 || p > 100) { bleSendf("ERR,RANGE"); return; }
   if (!calAddPoint(q, p, (uint8_t)(n >= 4 ? L(3) : 0), 255)) { bleSendf("ERR,FULL"); return; }
-  if (!(n >= 5 && L(4))) { calRebuildTable(); calSavePts(); }
-  bleSendf("OK");
+  if (!(n >= 5 && L(4))) {
+   calRebuildTable();
+   if (!calSavePts() || !storeAckDefer(STORE_ACK_PTS)) { bleSendf("ERR,NVS"); return; }
+  } else bleSendf("STAGED");
  }
  else if (!strcmp(c, "PTSET") && n >= 4) {
   int i = (int)L(1);
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (i < 0 || i >= calN) { bleSendf("ERR,RANGE"); return; }
   calPts[i].q = L(2) / 100.0f; calPts[i].pct = constrain(L(3) / 100.0f, 0.0f, 100.0f); calPts[i].w = 1; calPts[i].step = 255;
-  calCommitPoints(); bleSendf("OK");
+  if (!calCommitPoints() || !storeAckDefer(STORE_ACK_PTS)) bleSendf("ERR,NVS");
  }
  else if (!strcmp(c, "PTDEL") && n >= 2) {
   int i = (int)L(1);
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (i < 0 || i >= calN) { bleSendf("ERR,RANGE"); return; }
-  calDelPoint((uint8_t)i); calCommitPoints(); bleSendf("OK");
+  calDelPoint((uint8_t)i); if (!calCommitPoints() || !storeAckDefer(STORE_ACK_PTS)) bleSendf("ERR,NVS");
  }
  else if (!strcmp(c, "PTCLR")) {
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  calN = 0; memset(calDone, 0, sizeof(calDone)); calCommitPoints(); calSaveSteps(); bleSendf("OK");
+  calN = 0; memset(calDone, 0, sizeof(calDone));
+  if (!calCommitPoints() || !calSaveSteps() || !storeAckDefer(STORE_ACK_PTS | STORE_ACK_STP)) bleSendf("ERR,NVS");
  }
  else if (!strcmp(c, "CALFIN")) {
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  calNormalize(); calRebuildTable(); calSavePts(); calSaveSteps(); calSaveGrid(); bleSendf("OK");
+  calNormalize(); calRebuildTable();
+  if (!calSavePts() || !calSaveSteps() || !calSaveGrid() || !storeAckDefer(STORE_ACK_PTS | STORE_ACK_STP | STORE_ACK_GRID)) bleSendf("ERR,NVS");
  }
  
  else if (!strcmp(c, "STP")) {
@@ -5449,22 +5478,26 @@ void bleCmd(char *line) {
  }
  else if (!strcmp(c, "STPSET") && n >= 5) {
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (calStepSet((uint8_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint8_t)L(4))) { calSaveSteps(); bleSendf("OK"); } else bleSendf("ERR,RANGE");
+  if (calStepSet((uint8_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint8_t)L(4))) { if (!calSaveSteps() || !storeAckDefer(STORE_ACK_STP)) bleSendf("ERR,NVS"); } else bleSendf("ERR,RANGE");
  }
  else if (!strcmp(c, "STPADD") && n >= 4) {
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (calStepAdd((uint16_t)L(1), (uint16_t)L(2), (uint8_t)L(3))) { if (!(n >= 5 && L(4))) calSaveSteps(); bleSendf("OK"); } else bleSendf("ERR,FULL");
+  if (calStepAdd((uint16_t)L(1), (uint16_t)L(2), (uint8_t)L(3))) {
+   if (!(n >= 5 && L(4))) { if (!calSaveSteps() || !storeAckDefer(STORE_ACK_STP)) bleSendf("ERR,NVS"); }
+   else bleSendf("STAGED");
+  } else bleSendf("ERR,FULL");
  }
  else if (!strcmp(c, "STPDEL") && n >= 2) {
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
-  if (calStepDel((uint8_t)L(1))) { calSaveSteps(); calSavePts(); calRebuildTable(); bleSendf("OK"); } else bleSendf("ERR,RANGE");
+  if (calStepDel((uint8_t)L(1))) { calRebuildTable(); if (!calSaveSteps() || !calSavePts() || !storeAckDefer(STORE_ACK_STP | STORE_ACK_PTS)) bleSendf("ERR,NVS"); } else bleSendf("ERR,RANGE");
  }
  else if (!strcmp(c, "STPGEN") && n >= 6) {   
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (L(1) < 500 || L(2) > 20000 || L(1) >= L(2) || L(3) < 300 || L(4) > 6500 || L(3) > L(4) || L(5) < 2 || L(5) > CAL_MAXSTEPS - 1) { bleSendf("ERR,RANGE"); return; }
   calAutoGen((uint16_t)L(1), (uint16_t)L(2), (uint16_t)L(3), (uint16_t)L(4), (uint8_t)L(5));
   for (uint8_t i = 0; i < calN; i++) calPts[i].step = 255;
-  calSaveSteps(); calSavePts(); bleSendf("OK,%u", calNSteps);
+  if (!calSaveSteps() || !calSavePts()) bleSendf("ERR,NVS");
+  else { char reply[24]; snprintf(reply, sizeof(reply), "OK,%u", calNSteps); if (!storeAckDefer(STORE_ACK_STP | STORE_ACK_PTS, reply)) bleSendf("ERR,BUSY"); }
  }
  
  else if (!strcmp(c, "GRID")) {
@@ -5476,14 +5509,14 @@ void bleCmd(char *line) {
   int i = (int)L(1), j = (int)L(2);
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   if (i < 0 || i > 2 || j < 0 || j > 2 || L(3) < 500 || L(3) > 1500) { bleSendf("ERR,RANGE"); return; }
-  grid.f[i][j] = L(3) / 1000.0f; grid.filled |= (uint16_t)(1 << (i * 3 + j)); calSaveGrid(); bleSendf("OK");
+  grid.f[i][j] = L(3) / 1000.0f; grid.filled |= (uint16_t)(1 << (i * 3 + j)); if (!calSaveGrid() || !storeAckDefer(STORE_ACK_GRID)) bleSendf("ERR,NVS");
  }
  else if (!strcmp(c, "GRIDAX") && n >= 7) {
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
   float v[3] = {L(1) / 10.0f, L(2) / 10.0f, L(3) / 10.0f}, tt[3] = {L(4) / 10.0f, L(5) / 10.0f, L(6) / 10.0f};
   if (!(v[0] < v[1] && v[1] < v[2] && tt[0] < tt[1] && tt[1] < tt[2]) || v[0] < 5 || v[2] > 20 || tt[0] < -20 || tt[2] > 100) { bleSendf("ERR,RANGE"); return; }
   for (int i = 0; i < 3; i++) { grid.vAx[i] = v[i]; grid.tAx[i] = tt[i]; }
-  calSaveGrid(); bleSendf("OK");
+  if (!calSaveGrid() || !storeAckDefer(STORE_ACK_GRID)) bleSendf("ERR,NVS");
  }
  else if (!strcmp(c, "CALFAC")) {   
   if (!factoryResetAllowed()) bleSendf("ERR,BUSY");
@@ -6096,6 +6129,7 @@ void loop() {
  }
  if (cfgPending && storageCanWriteNow() && millis() - cfgPendingAt > 2000 && screen != SCR_RUN && screen != SCR_UMAX && screen != SCR_CAL && screen != SCR_QC) { cfgPending = false; saveCfg(); }
  blobFlushTick();
+ storeAckTick();
  pumpSaveLastTick();
  calCheckpointTick();
  bleTick();
