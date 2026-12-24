@@ -3263,7 +3263,11 @@ static void drawCoilProgress() {
  uint32_t elapsed = min((uint32_t)(millis() - coilPulseAt), COIL_TEST_STAGE_MS);
  int w = (int)(100UL * elapsed / COIL_TEST_STAGE_MS);
  display.drawRect(14, 43, 100, 9, WHITE); display.fillRect(15, 44, min(w, 98), 7, WHITE);
+ #if ENABLE_LIQUID_TEMP_SENSOR
  drawSmall(4, 54, "BACK = CANCEL");
+#else
+ drawSmall(4, 54, "NO NTC: LIMITED TO 40%");
+#endif
 }
 static bool coilPulseTick() {
  if (!coilPulseActive) return true;
@@ -4358,7 +4362,7 @@ void drawRun(uint32_t el, uint32_t rpmShown, uint32_t pulseShown, uint32_t remai
   drawSmall(x, 0, "/");
   drawNum(x + 6, 0, runStepTot);
  }
- { char pb[10]; snprintf(pb, sizeof(pb), "P%d%%", (int)(pumpCur + 0.5f)); drawSmall(runStepTot > 0 ? 46 : 4, 0, pb); }   
+ { char pb[10]; snprintf(pb, sizeof(pb), "SET%d%%", (int)(pumpCur + 0.5f)); drawSmall(runStepTot > 0 ? 46 : 4, 0, pb); }   
  uint16_t c0 = WHITE, c1 = WHITE, c2 = WHITE;
  if (curTest == TST_LEAK) {
   drawFa(FA_L_PUMP, 124, 16);
@@ -5682,12 +5686,21 @@ void setup() {
  bool resetCalibrationClearOk = true;
  bool resetPasswordsClearOk = true;
  Serial.printf("[BOOT] reset_reason=%d\n", (int)bootResetReason);
- analogSetPinAttenuation(PIN_RES, ADC_6db);   // see RES_ADC_SAT_MV in config.h
+ pinMode(PIN_RES, INPUT);
+ (void)analogReadMilliVolts(PIN_RES); // Initialize ADC1 channel before attenuation configuration.
+ analogSetPinAttenuation(PIN_RES, ADC_6db);
+ (void)analogReadMilliVolts(PIN_RES); // Discard the first conversion after changing attenuation.
 #if ENABLE_VOLTAGE_SENSOR
+ pinMode(PIN_VSENS, INPUT);
+ (void)analogReadMilliVolts(PIN_VSENS);
  analogSetPinAttenuation(PIN_VSENS, ADC_11db);
+ (void)analogReadMilliVolts(PIN_VSENS);
 #endif
 #if ENABLE_LIQUID_TEMP_SENSOR
+ pinMode(PIN_NTC, INPUT);
+ (void)analogReadMilliVolts(PIN_NTC);
  analogSetPinAttenuation(PIN_NTC, ADC_11db);
+ (void)analogReadMilliVolts(PIN_NTC);
 #endif
  // Actuator outputs were already forced safe at the very start of setup().
  pinMode(PIN_BUZ, OUTPUT);   digitalWrite(PIN_BUZ, LOW);
