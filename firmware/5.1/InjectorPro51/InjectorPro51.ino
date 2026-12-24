@@ -5382,6 +5382,8 @@ void bleCmd(char *line) {
    sensorCal.voltageCalibrated = true;
    cset.vk = sensorCal.voltageScale;
    if (!calSaveSet() || !calSaveSensorCal() || !storeAckDefer(STORE_ACK_CSET | STORE_ACK_SCAL)) { bleSendf("ERR,NVS"); return; }
+   char reply[24]; snprintf(reply, sizeof(reply), "OK,%d", (int)(cset.vk * 1000.0f + 0.5f));
+   snprintf(storeAckReply, sizeof(storeAckReply), "%s", reply);
    bleSendf("STAGED,%d", (int)(cset.vk * 1000.0f + 0.5f));
   }
 #else
