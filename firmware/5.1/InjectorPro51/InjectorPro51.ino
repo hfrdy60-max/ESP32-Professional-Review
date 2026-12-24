@@ -5911,7 +5911,11 @@ void loop() {
    else if (ok) resumeRun();
    break;
   case SCR_DONE:
-   if (ok || back) { washStopBeepActive = false; beep(1800, 25); gotoScreen(SCR_MAIN, -1); }
+   if (ok && doneManualReview) { lkBegin(); }
+   else if (ok || back) {
+    washStopBeepActive = false; doneManualReview = false; donePressureWarning = false;
+    beep(1800, 25); gotoScreen(SCR_MAIN, -1);
+   }
    break;
   case SCR_UMAX:
    if (washDrainActive) { washDrainTick(back); break; }
