@@ -1694,8 +1694,12 @@ bool tempStable() { return true; }   // no temperature sensor: nothing to wait f
 
 #if ENABLE_VOLTAGE_SENSOR
 float vBuf[16]; uint8_t vN = 0, vI = 0; uint32_t vAt = 0;
+static uint8_t voltageInvalidSamples = 0;
+void resetVoltageFilter() {
+ memset(vBuf, 0, sizeof(vBuf)); vN = 0; vI = 0; vAt = 0;
+ supplyV = cset.vref; voltOk = false; voltageSensorFault = false; voltageInvalidSamples = 0;
+}
 void voltSample() {
- static uint8_t invalidSamples = 0;
  uint32_t s = 0;
  for (int i = 0; i < 4; i++) s += analogReadMilliVolts(PIN_VSENS);
  float mv = s / 4.0f, v;
@@ -1708,14 +1712,15 @@ void voltSample() {
  float a = 0; for (uint8_t i = 0; i < vN; i++) a += vBuf[i];
  supplyV = a / vN;
  voltOk = isfinite(supplyV) && supplyV >= V_MIN_VALID && supplyV <= V_MAX_VALID;
- if (voltOk) invalidSamples = 0;
- else if (invalidSamples < 3) invalidSamples++;
- voltageSensorFault = (invalidSamples >= 3);
+ if (voltOk) voltageInvalidSamples = 0;
+ else if (voltageInvalidSamples < 3) voltageInvalidSamples++;
+ voltageSensorFault = (voltageInvalidSamples >= 3);
 }
 void voltTick() { uint32_t n = millis(); if (n - vAt < 40) return; vAt = n; voltSample(); }   
 
 #else
 // No voltage ADC is fitted: calculations use the configured nominal reference voltage.
+void resetVoltageFilter() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
 void voltSample() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
 void voltTick() { supplyV = cset.vref; voltOk = false; voltageSensorFault = false; }
 #endif
@@ -4788,8 +4793,7 @@ static void bleTxService() {
    last = now;
    return;
   } else {
-   txT = txPendingNext;
-   txRetryCount = 0;
+   txT = txH; txRetryCount = 0; txFaulted = true; // Never continue a partially failed multi-chunk message.
    if (txDropped < 65535U) txDropped = (uint16_t)(txDropped + 1U);
   }
  }
@@ -5272,6 +5276,7 @@ void bleCmd(char *line) {
    cset.vk = requestedVk;
    sensorCal.voltageScale = requestedVk;
    sensorCal.voltageCalibrated = false; // A technician edit is not a verified meter calibration.
+   resetVoltageFilter();
    calSaveSensorCal();
   }
   cset.tmax = L(10) / 10.0f;
@@ -5289,6 +5294,7 @@ void bleCmd(char *line) {
   if (!voltOk || meas < 5.0f || meas > 20.0f || raw < 1.0f) bleSendf("ERR,SENSOR");
   else {
    sensorCal.voltageScale = constrain(meas / raw, 0.5f, 2.0f);
+   resetVoltageFilter();
    sensorCal.voltageCalibrated = true;
    cset.vk = sensorCal.voltageScale;
    calSaveSet(); calSaveSensorCal(); blobFlushTick();
