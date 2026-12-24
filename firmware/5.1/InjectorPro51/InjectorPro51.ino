@@ -718,7 +718,7 @@ static_assert(sizeof(BlobHdr) == 8, "BlobHdr layout changed: stored blobs would 
 static uint8_t blobScratch[2048];
 static const uint8_t BLOB_PENDING_SLOTS = 6; // one slot per distinct key: cset,pts,stp,cur,grid,scal
 static const uint16_t BLOB_PENDING_BYTES = 1536;
-struct PendingBlob { bool used; char key[16]; uint16_t len; uint8_t data[BLOB_PENDING_BYTES]; };
+struct PendingBlob { bool used; char key[16]; uint16_t len; uint32_t retryAt; uint8_t data[BLOB_PENDING_BYTES]; };
 static PendingBlob blobPending[BLOB_PENDING_SLOTS] = {};
 static bool blobSaveFault = false;
 static bool blobLastReadCorrupt = false;
@@ -735,7 +735,7 @@ static bool blobPut(const char *key, const void *data, uint16_t len) {
  if (slot < 0) { blobSaveFault = true; return false; }
  PendingBlob &p = blobPending[(uint8_t)slot];
  strncpy(p.key, key, sizeof(p.key) - 1); p.key[sizeof(p.key) - 1] = 0;
- p.len = len; memcpy(p.data, data, len); p.used = true;
+ p.len = len; p.retryAt = 0; memcpy(p.data, data, len); p.used = true;
  return true;
 }
 static bool blobHasPendingKey(const char *key) {
@@ -745,31 +745,21 @@ static bool blobHasPendingKey(const char *key) {
  return false;
 }
 static void blobFlushTick() {
- uint32_t now = millis();
+ const uint32_t now = millis();
  if (!storageCanWriteNow()) return;
- if (blobRetryAt && (int32_t)(now - blobRetryAt) < 0) return;
  for (uint8_t i = 0; i < BLOB_PENDING_SLOTS; i++) {
   PendingBlob &p = blobPending[i];
-  if (!p.used) continue;
-  size_t total = sizeof(BlobHdr) + (size_t)p.len;
+  if (!p.used || (p.retryAt && (int32_t)(now - p.retryAt) < 0)) continue;
+  const size_t total = sizeof(BlobHdr) + (size_t)p.len;
   BlobHdr *h = (BlobHdr *)blobScratch;
   h->magic = CAL_MAGIC; h->len = p.len; h->crc = crc16(p.data, p.len);
   memcpy(blobScratch + sizeof(BlobHdr), p.data, p.len);
-  if (!calPrefs.begin("injcal3", false)) {
-   blobSaveFault = true;
-   blobRetryAt = now + 2000UL;
-   return;
-  }
-  size_t wrote = calPrefs.putBytes(p.key, blobScratch, total);
+  if (!calPrefs.begin("injcal3", false)) { blobSaveFault = true; p.retryAt = now + 2000UL; continue; }
+  const size_t wrote = calPrefs.putBytes(p.key, blobScratch, total);
   calPrefs.end();
-  if (wrote == total) {
-   p.used = false;
-   blobRetryAt = now + 50UL; // spread flash writes instead of running them back-to-back
-  } else {
-   blobSaveFault = true;
-   blobRetryAt = now + 2000UL; // avoid retrying a failed NVS write on every loop pass
-  }
-  return; // at most one flash write per idle loop pass
+  if (wrote == total) { p.used = false; p.retryAt = 0; }
+  else { blobSaveFault = true; p.retryAt = now + 2000UL; }
+  return; // one write per loop; a failed record does not block other keys
  }
 }
 static bool blobGet(const char *key, void *data, uint16_t len) {
@@ -2184,6 +2174,8 @@ bool calSessActive() { return cs.mode != CM_OFF; }
 static bool calCheckpointPending = false;
 static bool calCheckpointPtsQueued = false, calCheckpointCurQueued = false;
 static uint8_t calCheckpointNextIndex = 0xFF;
+static uint8_t calCheckpointIndex = 0, calCheckpointPct10 = 0, calCheckpointV10 = 0;
+static uint16_t calCheckpointQ10 = 0;
 static bool calResPending = false;
 static uint8_t calPendingMode = CM_OFF, calPendingIdx = 0, calPendingGv = 0, calPendingGt = 0, calPendingSrc = 0;
 static uint8_t calPendingReturnScreen = SCR_MAIN;
@@ -2257,7 +2249,7 @@ void calSessStop() {
   screen = calPendingReturnScreen;
   calStage = 0;
  }
- injStop(); injOn = false; pumpHardOff(); pumpOfsLock = false; deadStart = 0;
+ injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); pumpOfsLock = false; deadStart = 0;
  calZeroStepDeadhead = false; bleCycleRemoteOwned = false;
  cs.mode = CM_OFF; cs.paused = false; phoneLostFlag = false; calStage = 0; dirty = true;
  flipDir = -1;
@@ -2325,7 +2317,7 @@ bool calSessResistanceComplete(bool ok) {
 }
 void calPause() {   
  if (cs.mode == CM_OFF || cs.paused) return;
- cs.paused = true; pumpManualPct = 0.0f; injStop(); injOn = false; phoneLostFlag = true; dirty = true;
+ cs.paused = true; pumpManualPct = 0.0f; injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); phoneLostFlag = true; dirty = true;
  beep(700, 150);
 }
 void calResume() {
@@ -2380,6 +2372,7 @@ uint8_t calRecord(bool force) {
 #endif
  if (rc != RC_OK) return rc;
  const CalStepDef &s = calSteps[calMapped()];
+ if (s.rpm == 0 || s.pulse == 0 || calEffMask(s) == 0) return RC_ZERO;
  float q = calStepQ(s, supplyV);
  uint8_t v10 = (uint8_t)constrain((int)lroundf(supplyV * 10.0f), 1, 255);
  if (cs.mode == CM_MAIN) {
@@ -2400,7 +2393,7 @@ uint8_t calRecord(bool force) {
   { char b[80]; snprintf(b, sizeof(b), "[CAL] SAVED step %u -> q=%.1f pct=%.1f (points=%u)", (unsigned)i, q, cs.pct, (unsigned)calN); calSerialDebug(b); }
 #endif
   pumpLastDuty = cs.pct; pumpSaveLast();
-  bleSendf("CALSAVED,%u,%u,%u,%u", (unsigned)i, (unsigned)(q * 10.0f + 0.5f), (unsigned)(cs.pct * 10.0f + 0.5f), (unsigned)v10);
+  calCheckpointIndex = i; calCheckpointQ10 = (uint16_t)constrain((long)lroundf(q * 10.0f), 0L, 65535L); calCheckpointPct10 = (uint8_t)constrain((int)lroundf(cs.pct * 10.0f), 0, 255); calCheckpointV10 = v10;
   uint8_t nx = i + 1; calCur = (nx < calNSteps) ? nx : i;
   calCheckpointPtsQueued = calSavePts();
   calCheckpointCurQueued = calSaveCur();
@@ -2430,13 +2423,18 @@ void calCheckpointTick() {
  if (!calCheckpointCurQueued) calCheckpointCurQueued = calSaveCur();
  if (!calCheckpointPtsQueued || !calCheckpointCurQueued) return;
  if (blobHasPendingKey("pts") || blobHasPendingKey("cur")) return;
- uint8_t next = calCheckpointNextIndex;
+ const uint8_t next = calCheckpointNextIndex;
+ bleSendf("CALSAVED,%u,%u,%u,%u", (unsigned)calCheckpointIndex,
+          (unsigned)calCheckpointQ10, (unsigned)calCheckpointPct10,
+          (unsigned)calCheckpointV10);
  calCheckpointPending = false; calCheckpointPtsQueued = false;
  calCheckpointCurQueued = false; calCheckpointNextIndex = 0xFF;
  calCheckpointWindow = false; cs.savedAt = millis();
- if (next != 0xFF) {
-  if (!calGoto(next)) calSessStop();
- } else { calDoneAt = millis(); calSessStop(); }
+ // No automatic restart after a flash write. A fresh long press on OK resumes.
+ injStop(); injOn = false; pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+ pumpManualPct = 0.0f; cs.paused = true;
+ if (next != 0xFF) { cs.idx = next; calCur = next; dirty = true; }
+ else { calDoneAt = millis(); calSessStop(); }
 }
 
 void calSafetyTick(bool linkBle) {
@@ -2482,8 +2480,9 @@ void lkOk() {
 
 enum { QC_OFF = 0, QC_RUN = 1, QC_ENTER = 2, QC_RES = 3 };
 struct QuickC { uint8_t st; int16_t reading; int16_t diff; bool bad; uint8_t step; uint32_t t0; } qc = {QC_OFF, 300, 0, false, 1, 0};
+static bool qcReadingEntered = false;
 bool qcBegin() {
- if (startBlocked() || !pumpSensorCalibrationReady() || !calibrationValid() || !tblOk || calNSteps < 2) { beep(600, 300); return false; }
+ if (startBlocked() || !pumpSensorCalibrationReady() || !calibrationValid() || !tblOk || calNSteps < 2 || !resMeasured || (uint32_t)(millis() - resShownAt) > RES_RESULT_VALID_MS) { beep(600, 300); return false; }
  qc.step = constrain((int)cset.qcStep, 1, (int)calNSteps - 1);
  const CalStepDef &s = calSteps[qc.step];
  const uint8_t qcMask = calEffMask(s);
@@ -2496,15 +2495,16 @@ bool qcBegin() {
   injOn = false; injStop(); pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); beep(600, 300); return false;
  }
  pumpMode = PM_WORK; pumpOfs = 0; pumpOfsLock = true; pumpPrime();
- qc.st = QC_RUN; qc.reading = cset.pTarget; qc.diff = 0; qc.bad = false; qc.t0 = millis();
+ qc.st = QC_RUN; qc.reading = cset.pTarget; qcReadingEntered = false; qc.diff = 0; qc.bad = false; qc.t0 = millis();
  screen = SCR_QC; flipDir = 1; dirty = true; beep(1800, 60);
  return true;
 }
 void qcEnd() { stopAll(); injOn = false; pumpOfsLock = false; qc.st = QC_OFF; calStage = 0; gotoScreen(SCR_CAL, -1); }
-void qcSetReading(int v) { qc.reading = constrain(v, 0, 1000); dirty = true; }
+void qcSetReading(int v) { qc.reading = constrain(v, 0, 1000); qcReadingEntered = true; dirty = true; }
 void qcOk() {
  if (qc.st == QC_RUN) { qc.st = QC_ENTER; beep(2200, 20); dirty = true; }
  else if (qc.st == QC_ENTER) {
+  if (!qcReadingEntered) { beep(600, 250); return; }
   qc.diff = qc.reading - (int)cset.pTarget; qc.bad = abs(qc.diff) > (int)cset.qcTol;
   stopAll(); injOn = false; qc.st = QC_RES; beep(qc.bad ? 600 : 2200, qc.bad ? 350 : 120); dirty = true;
   bleSendf("QCRES,%d,%d,%d,%d", (int)qc.reading, (int)cset.pTarget, (int)qc.diff, qc.bad ? 1 : 0);
@@ -3291,7 +3291,7 @@ bool launchTest() {
  washStopBeepActive = false;
  pumpFallbackPct = PUMP_DEF_WORK; 
  if (startBlocked()) { gotoScreen(SCR_MAIN, -1); return false; }
- if (!resMeasured) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return false; }
+ if (!resMeasured || (uint32_t)(millis() - resShownAt) > RES_RESULT_VALID_MS) { beep(600, 300); gotoScreen(SCR_MAIN, -1); return false; }
  if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) { beep(600, 350); gotoScreen(SCR_MAIN, -1); return false; }
  if (curTest == TST_CLEAN)       testTotal = CLEAN_TOTAL_MS;
  else if (curTest == TST_LEAK)   testTotal = LEAK_TOTAL_MS;
@@ -3352,8 +3352,7 @@ void pauseRun(uint32_t el) {
  testNeedsDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f;
  lastEl = el;
  pausedAt = millis();
- stopAll();
- if (testNeedsDrain && curTest != TST_ULTRA) digitalWrite(PIN_RAIL, RELAY_ON);
+ stopAll(); digitalWrite(PIN_RAIL, RELAY_OFF);
  beep(1200, 60);
  pauseBeepAt = millis();
  screen = SCR_PAUSE; flipDir = 0; dirty = true;
@@ -4358,12 +4357,13 @@ void leakCalLoop(int d, bool okBtn, bool back) {
  next = constrain(next, 0.0f, min(100.0f, cset.pctMax));
  if (next != pumpManualPct) { pumpManualPct = next; deadStart = 0; dirty = true; }
  if (okBtn) {
+  stopAll(); digitalWrite(PIN_RAIL, RELAY_OFF);
   if (!saveLeak5BarCalibration(pumpManualPct)) {
    beep(600, 350);
    dirty = true;
    return; // Do not leave calibration or claim success when NVS rejected the write.
   }
-  stopAll(); pumpOfsLock = false; calStage = 0; calMenu = 2;
+  pumpHardOff(); pumpOfsLock = false; calStage = 0; calMenu = 2;
   gotoScreen(SCR_CAL, -1); beep(2200, 80); return;
  }
  dirty = true;
@@ -5376,7 +5376,7 @@ void bleCmd(char *line) {
  else if (!strcmp(c, "LEAKX")) { if (screen == SCR_RUN && curTest == TST_LEAK) { finishTest(false, millis() - testStart); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "QCSTART")) { if (!calIdle()) bleSendf("ERR,BUSY"); else { bool started = qcBegin(); bleCycleRemoteOwned = started && (who == AUTH_BLE); bleSendf(started ? "OK" : "ERR,NOCAL"); } }
  else if (!strcmp(c, "QCP") && n >= 2) { if (screen == SCR_QC) { qcSetReading((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); bleSendf(qc.st == QC_RES ? "OK" : "ERR,READING"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "OK") || !strcmp(c, "BACK")) {   
   const uint16_t okScreens = (uint16_t)((1u << SCR_CONFIRM) | (1u << SCR_RES) | (1u << SCR_RUN) | (1u << SCR_PAUSE) | (1u << SCR_DONE) | (1u << SCR_UMAX) | (1u << SCR_QC) | (1u << SCR_LEAKT));
   if (!((okScreens >> screen) & 1)) { bleSendf("ERR,SCREEN"); return; }
