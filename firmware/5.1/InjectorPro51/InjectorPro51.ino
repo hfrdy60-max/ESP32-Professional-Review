@@ -1012,13 +1012,14 @@ enum { AUTH_NONE = 0, AUTH_OP = 1, AUTH_TECH = 2 };
 enum { AUTH_DEV = 0, AUTH_BLE = 1, AUTH_SER = 2 };
 struct AuthBlob { uint8_t set; uint8_t version; uint8_t salt[16]; uint8_t hash[32]; };
 struct AuthLegacyBlob { uint8_t set; uint8_t salt[8]; uint8_t hash[8]; uint8_t pad[7]; };
-// Format 2: PBKDF2-HMAC-SHA256, 20000 iterations (slow, kept so existing PINs still verify
-// and are upgraded on the next successful login). Format 3: same, 3000 iterations, so a
-// PIN check does not stall the main loop for seconds.
+// Formats 2 and 3 are kept for backward compatibility (20k and 3k rounds).
+// New credentials use format 4 with 50k PBKDF2-HMAC-SHA256 rounds.
 static const uint8_t AUTH_FORMAT_PBKDF2 = 2;
 static const uint8_t AUTH_FORMAT_PBKDF2_FAST = 3;
+static const uint8_t AUTH_FORMAT_PBKDF2_STRONG = 4;
 static const uint32_t AUTH_PBKDF2_ITERATIONS = 20000UL;
 static const uint32_t AUTH_PBKDF2_ITERATIONS_FAST = 3000UL;
+static const uint32_t AUTH_PBKDF2_ITERATIONS_STRONG = 50000UL;
 static const uint32_t AUTH_THROTTLE_MAGIC = 0x50494E32UL;
 struct AuthThrottleBlob { uint32_t magic; uint8_t fails; uint8_t locked; uint8_t pad[2]; };
 AuthBlob authB, authO;
@@ -1110,7 +1111,7 @@ static void authLoadOne(const char *key, void *raw) {
  bool valid = (storedLen == 0);
  if (storedLen == sizeof(AuthBlob)) {
   valid = (secPrefs.getBytes(key, &b, sizeof(b)) == sizeof(b) && b.set <= 1 &&
-           (!b.set || b.version == AUTH_FORMAT_PBKDF2 || b.version == AUTH_FORMAT_PBKDF2_FAST));
+           (!b.set || b.version == AUTH_FORMAT_PBKDF2 || b.version == AUTH_FORMAT_PBKDF2_FAST || b.version == AUTH_FORMAT_PBKDF2_STRONG));
  } else if (storedLen == sizeof(AuthLegacyBlob)) {
   AuthLegacyBlob legacy = {};
   valid = (secPrefs.getBytes(key, &legacy, sizeof(legacy)) == sizeof(legacy) && legacy.set <= 1);
@@ -1149,9 +1150,9 @@ bool pinValidFormat(const char *p, uint8_t minLen = 4) {
 bool pinStore(const char *pin, uint8_t lvl = AUTH_TECH) {
  if (!pinValidFormat(pin, lvl == AUTH_TECH ? PIN_MIN_TECH : PIN_MIN_OP)) return false;
  AuthBlob candidate = {};
- candidate.set = 1; candidate.version = AUTH_FORMAT_PBKDF2;
+ candidate.set = 1; candidate.version = AUTH_FORMAT_PBKDF2_STRONG;
  for (uint8_t i = 0; i < sizeof(candidate.salt); i++) candidate.salt[i] = (uint8_t)(esp_random() & 0xFF);
- if (!pinHash(pin, candidate.salt, candidate.hash, AUTH_PBKDF2_ITERATIONS_FAST)) return false;
+ if (!pinHash(pin, candidate.salt, candidate.hash, AUTH_PBKDF2_ITERATIONS_STRONG)) return false;
  if (!secPrefs.begin("injsec", false)) return false;
  size_t wrote = secPrefs.putBytes(lvl == AUTH_TECH ? "auth" : "oper", &candidate, sizeof(candidate));
  secPrefs.end();
@@ -1187,11 +1188,12 @@ uint8_t pinTry(const char *pin, uint8_t *lvlOut = nullptr) {
    matched = authDigestEqual(legacy, record.hash, sizeof(legacy));
    memset(legacy, 0, sizeof(legacy));
    if (matched) (void)pinStore(pin, level);
-  } else if (record.version == AUTH_FORMAT_PBKDF2 || record.version == AUTH_FORMAT_PBKDF2_FAST) {
-   const bool slow = (record.version == AUTH_FORMAT_PBKDF2);
-   if (pinHash(pin, record.salt, digest, slow ? AUTH_PBKDF2_ITERATIONS : AUTH_PBKDF2_ITERATIONS_FAST)) {
+  } else if (record.version == AUTH_FORMAT_PBKDF2 || record.version == AUTH_FORMAT_PBKDF2_FAST || record.version == AUTH_FORMAT_PBKDF2_STRONG) {
+   const uint32_t iterations = (record.version == AUTH_FORMAT_PBKDF2) ? AUTH_PBKDF2_ITERATIONS :
+       ((record.version == AUTH_FORMAT_PBKDF2_STRONG) ? AUTH_PBKDF2_ITERATIONS_STRONG : AUTH_PBKDF2_ITERATIONS_FAST);
+   if (pinHash(pin, record.salt, digest, iterations)) {
     matched = authDigestEqual(digest, record.hash, sizeof(digest));
-    if (matched && slow) (void)pinStore(pin, level);   // upgrade to the fast format
+    if (matched && record.version != AUTH_FORMAT_PBKDF2_STRONG) (void)pinStore(pin, level);
    }
   }
   memset(digest, 0, sizeof(digest));
