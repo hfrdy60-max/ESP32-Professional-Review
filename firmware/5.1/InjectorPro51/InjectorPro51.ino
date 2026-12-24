@@ -2821,6 +2821,22 @@ void profile(uint8_t t, uint32_t el, uint32_t tot, uint32_t &rpm, uint32_t &puls
   default: rpm = 0; pulse = 0; inject = false;
  }
 }
+static bool pumpFlowCoverageForTest(uint8_t testId, uint32_t durationMs, uint8_t injectorMask) {
+ if (testId == TST_ULTRA || testId == TST_LEAK) return true;
+ if (!pumpCtl || !pumpAutoCalibrationReady() || !tblOk) return true;
+ const uint8_t injectorCount = (uint8_t)__builtin_popcount(injectorMask & 0x0F);
+ if (!injectorCount) return false;
+ const float voltage = voltOk ? supplyV : cset.vref;
+ for (uint32_t at = 0; at < durationMs; at += 1000U) {
+  uint32_t rpm = 0, pulse = 0; bool inject = false;
+  profile(testId, at, durationMs, rpm, pulse, inject);
+  if (!inject || !rpm || !pulse) continue;
+  const float q = calcQ(rpm, pulse, injectorCount, voltage);
+  if (!isfinite(q) || q < tblQ0 || q > tblQ1) return false;
+ }
+ return true;
+}
+
 enum ParamId : uint8_t { P_MAN_RPM, P_MAN_PULSE, P_MAN_SEC, P_SG_INJ, P_SG_RPM, P_SG_PULSE, P_SG_SEC, P_UL_SEC, P_CFG_CYL, P_CFG_TIME };
 long pGet(uint8_t id) {
  switch (id) {
@@ -2998,11 +3014,12 @@ void washDrainFinish(bool ok) {
  washDrainActive = false; washDrainTimingStarted = false; washDrainDrawAt = 0;
  bleCycleRemoteOwned = false;
  pumpHardOff(); injOn = false; injStop(); injPinsForceLow(); digitalWrite(PIN_RAIL, RELAY_OFF);
- doneOk = ok; donePressureWarning = false; doneManualReview = false;
- if (washDrainOwner == PREP_OWNER_UMAX) { bleSendf("UM_END,%u", ok ? 1 : 0); umNeedsDrain = false; }
+ doneOk = ok && !doneManualReview;
+ donePressureWarning = false;
+ if (washDrainOwner == PREP_OWNER_UMAX) { bleSendf("UM_END,%u", doneOk ? 1 : 0); umNeedsDrain = false; }
  washDrainOwner = PREP_OWNER_NONE;
  testNeedsDrain = false;
- if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
+ if (doneOk) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
 }
 void drawWashMotion(bool drain);
@@ -3245,8 +3262,13 @@ static void coilResistanceComplete(bool ok) {
  if (coilTaskStage == 1) {
   coilTaskMask &= injEnMask;
   if (!coilTaskMask) { coilTaskStage = 4; coilResultFinish(); return; }
+#if ENABLE_LIQUID_TEMP_SENSOR
   coilTaskStage = 2;
   if (!coilPulseStart(coilTaskMask, 18000, 60, 4000)) coilTaskFail();
+#else
+  coilTaskStage = 4;
+  coilResultFinish(); // Without NTC, end after the 40% stage.
+#endif
   return;
  }
  if (coilTaskStage == 2) {
@@ -3302,6 +3324,7 @@ bool launchTest() {
  g_mask = (curTest == TST_SINGLE) ? sg.mask : (uint8_t)((1 << cfg.cyl) - 1);
  g_mask = (uint8_t)(g_mask & injEnMask);   
  if (g_mask == 0) { beep(600, 400); gotoScreen(SCR_MAIN, -1); return false; }
+ if (!pumpFlowCoverageForTest(curTest, testTotal, g_mask)) { beep(600, 500); gotoScreen(SCR_MAIN, -1); return false; }
  injOn = false;
  beep(1800, 80);
  pumpOfs = 0; pumpOfsLock = true;
@@ -3329,25 +3352,18 @@ bool launchTest() {
 }
 bool beginTest(bool remote = false) {
  bleCycleRemoteOwned = remote;
- 
- if (curTest == TST_LEAK) {
-  uint8_t expected = (uint8_t)((1U << cfg.cyl) - 1U);
-  if ((curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) ||
-       !resMeasured || !(injEnMask & expected)) {
-   beep(600, 400); resFromWash = false; bleCycleRemoteOwned = false; gotoScreen(SCR_MAIN, -1); return false;
-  }
-  resFromWash = false;
-  bool accepted = launchTest();
-  if (!accepted) bleCycleRemoteOwned = false;
-  return accepted;
+ if (curTest == TST_LEAK && (!leak5BarCalibrated || leak5BarDuty > cset.pctMax)) {
+  beep(600, 400); resFromWash = false; bleCycleRemoteOwned = false;
+  gotoScreen(SCR_MAIN, -1); return false;
  }
- 
  resFromWash = false;
- if (!resStart((uint8_t)((1U << cfg.cyl) - 1U), RES_OWNER_TEST)) {
+ const uint8_t fullMask = (uint8_t)((1U << cfg.cyl) - 1U);
+ if (!resStart(fullMask, RES_OWNER_TEST)) {
   bleCycleRemoteOwned = false; gotoScreen(SCR_MAIN, -1); return false;
  }
  return true;
 }
+
 void pauseRun(uint32_t el) {
  testNeedsDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f;
  lastEl = el;
@@ -4080,16 +4096,8 @@ bool umaxBegin(bool remote = false) {
  washStopBeepActive = false;
  umNeedsDrain = false;
  umResPending = false;
- if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax) { beep(600, 350); bleCycleRemoteOwned = false; return false; }
- if (ENABLE_BLE && !bleConnected) {
-  display.clearDisplay();
-  drawFaCenter(UM_M_CONN, 24);
-  displayFlushMeasured();
-  beep(600, 200);
-  dirty = true;
-  bleCycleRemoteOwned = false;
-  return false;
- }
+ if (!leak5BarCalibrated || leak5BarDuty > cset.pctMax || !pumpAutoCalibrationReady()) { beep(600, 350); bleCycleRemoteOwned = false; return false; }
+ // Phone connection is optional; local keys can run UMAX.
  beep(1800, 80);
  pumpFallbackPct = PUMP_DEF_WORK; 
  injEnMask = 0; resMeasured = false; 
