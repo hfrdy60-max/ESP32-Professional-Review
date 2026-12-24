@@ -2504,13 +2504,19 @@ void lkTick() {
  }
 }
 void lkSetP1(int v) {
- lk.p1 = constrain(v, 0, 1000);
+ const int value = constrain(v, 0, 1000);
+ if (value <= 0) { lkP1Entered = false; beep(600, 100); dirty = true; return; }
+ lk.p1 = value;
  if (!lkP1Entered && lk.st == LK_TIMER) { lk.t0 = millis(); lk.lastSec = 99; }
  lkP1Entered = true; dirty = true;
 }
-void lkSetP2(int v) { lk.p2 = constrain(v, 0, 1000); lkP2Entered = true; dirty = true; }
+void lkSetP2(int v) {
+ const int value = constrain(v, 0, 1000);
+ if (value <= 0) { lkP2Entered = false; beep(600, 100); dirty = true; return; }
+ lk.p2 = value; lkP2Entered = true; dirty = true;
+}
 void lkOk() {
- if (lk.st == LK_P2) { if (!lkP1Entered || !lkP2Entered) { beep(600, 250); return; } int drop = lk.p1 - lk.p2; if (drop < 0) drop = 0; lk.pass = (drop <= (int)cset.leakLimit); lk.st = LK_RES; beep(lk.pass ? 2200 : 600, lk.pass ? 120 : 350); dirty = true;
+ if (lk.st == LK_P2) { if (!lkP1Entered || !lkP2Entered || lk.p1 <= 0 || lk.p2 <= 0) { beep(600, 250); return; } const bool pressureRose = lk.p2 > lk.p1; int drop = pressureRose ? 0 : (lk.p1 - lk.p2); lk.pass = (!pressureRose && drop <= (int)cset.leakLimit); lk.st = LK_RES; beep(lk.pass ? 2200 : 600, lk.pass ? 120 : 350); dirty = true;
   bleSendf("LKRES,%d,%d,%d,%d", (int)lk.p1, (int)lk.p2, drop, lk.pass ? 1 : 0); }
  else if (lk.st == LK_RES) {
   if (doneManualReview) {
