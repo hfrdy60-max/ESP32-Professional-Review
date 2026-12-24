@@ -2031,7 +2031,7 @@ void calRebuildTable() {
 
 bool calibrationValid() {
  if (!calSettingsValid) return false; // corrupt/non-finite NVS settings require explicit correction
- if (!tblOk || calN < 2 || !(tblQ1 > tblQ0)) return false;
+ if (!tblOk || calN < 3 || !(tblQ1 > tblQ0) || tblQ0 > 1.0f) return false;
  for (uint8_t i = 0; i < calN; i++) {
   const float q = calPts[i].q;
   const float p = calPts[i].pct;
@@ -2499,7 +2499,12 @@ bool qcBegin() {
  qc.step = constrain((int)cset.qcStep, 1, (int)calNSteps - 1);
  const CalStepDef &s = calSteps[qc.step];
  const uint8_t qcMask = calEffMask(s);
- if (qcMask == 0) { beep(600, 300); return false; }
+ if (qcMask == 0 || s.rpm == 0 || s.pulse == 0) { beep(600, 300); return false; }
+ const uint8_t qcInjectorCount = (uint8_t)__builtin_popcount(qcMask & 0x0F);
+ const float qcFlow = calcQ(s.rpm, s.pulse, qcInjectorCount, voltOk ? supplyV : cset.vref);
+ if (pumpAutoCalibrationReady() && (!isfinite(qcFlow) || qcFlow < tblQ0 || qcFlow > tblQ1)) {
+  beep(600, 350); return false;
+ }
  injOn = false; injStop();
  g_mask = qcMask;
  if (injRmtFault) { pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF); beep(600, 300); return false; }
