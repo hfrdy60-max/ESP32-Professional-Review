@@ -390,6 +390,7 @@ struct CalSet {
   uint8_t  qcStep;      
   uint8_t  pad[2];
 };
+extern CalSet cset; // Defined later; early storage functions still need its declaration.
 // Persisted layouts: a size change here silently invalidates stored calibration.
 static_assert(sizeof(CalPt) == 12, "CalPt layout changed: bump CAL_MAGIC and add a migration");
 static_assert(sizeof(CalStepDef) == 6, "CalStepDef layout changed: bump CAL_MAGIC and add a migration");
@@ -578,7 +579,7 @@ bool calSessResistanceComplete(bool ok);
 void bleTick();
 void bleProcess();
 void serialPoll();
-
+extern uint32_t resShownAt;
 
 // ============================== STORAGE ==============================
 #include <mbedtls/md.h>
@@ -657,7 +658,7 @@ void loadCfg() {
 
  float storedLeakDuty = prefs.getFloat("l5pct", 15.0f);
  bool storedLeakValid = prefs.getBool("l5ok", false);
- if (!isfinite(storedLeakDuty) || storedLeakDuty < 1.0f || storedLeakDuty > cset.pctMax) {
+ if (!isfinite(storedLeakDuty) || storedLeakDuty < 1.0f || storedLeakDuty > 100.0f) {
   leak5BarDuty = 15.0f;
   leak5BarCalibrated = false;
   cfgSaveFault = true;
@@ -964,7 +965,6 @@ void calLoadAll() {
   if (gotSteps || blobLastReadCorrupt) { calN = 0; blobSaveFault = true; }
   calAutoGen(1500, 8000, 1000, 6000, 12);
  }
- CurBlob cb;
  // Do not restore the legacy "cur" record: it may belong to deleted/regenerated steps.
  if (calCur >= calNSteps) calCur = 0;
  calSteps[0].rpm = 0; calSteps[0].pulse = 0;      
@@ -1017,7 +1017,7 @@ struct AuthLegacyBlob { uint8_t set; uint8_t salt[8]; uint8_t hash[8]; uint8_t p
 static const uint8_t AUTH_FORMAT_PBKDF2 = 2;
 static const uint8_t AUTH_FORMAT_PBKDF2_FAST = 3;
 static const uint32_t AUTH_PBKDF2_ITERATIONS = 20000UL;
-static const uint32_t AUTH_PBKDF2_ITERATIONS_FAST = 20000UL;
+static const uint32_t AUTH_PBKDF2_ITERATIONS_FAST = 3000UL;
 static const uint32_t AUTH_THROTTLE_MAGIC = 0x50494E32UL;
 struct AuthThrottleBlob { uint32_t magic; uint8_t fails; uint8_t locked; uint8_t pad[2]; };
 AuthBlob authB, authO;
@@ -1101,7 +1101,8 @@ static void authLoadThrottle() {
  }
 }
 
-static void authLoadOne(const char *key, AuthBlob &b) {
+static void authLoadOne(const char *key, void *raw) {
+ AuthBlob &b = *static_cast<AuthBlob *>(raw);
  memset(&b, 0, sizeof(b));
  if (!secPrefs.begin("injsec", false)) { b.set = 1; authStorageFault = true; return; }
  size_t storedLen = secPrefs.getBytesLength(key);
@@ -1123,8 +1124,8 @@ static void authLoadOne(const char *key, AuthBlob &b) {
 }
 void authLoad() {
  authStorageFault = false;
- authLoadOne("auth", authB);
- authLoadOne("oper", authO);
+ authLoadOne("auth", &authB);
+ authLoadOne("oper", &authO);
  authLoadThrottle();
 }
 bool authFactoryClear() {
@@ -2534,12 +2535,12 @@ void qcOk() {
 // calIdle() is implemented in ble.h, which is included after this UI header.
 static bool calIdle();
 
-Btn btnNext = {PIN_NEXT, false, 0};
-Btn btnPrev = {PIN_PREV, false, 0};
-Btn btnBack = {PIN_BACK, false, 0};
-Btn btnOk   = {PIN_OK,     false, 0};
-Btn btnPUp  = {PIN_P_UP,   false, 0};
-Btn btnPDn  = {PIN_P_DN,   false, 0};
+Btn btnNext = {PIN_NEXT, false, 0, false, 0};
+Btn btnPrev = {PIN_PREV, false, 0, false, 0};
+Btn btnBack = {PIN_BACK, false, 0, false, 0};
+Btn btnOk   = {PIN_OK,     false, 0, false, 0};
+Btn btnPUp  = {PIN_P_UP,   false, 0, false, 0};
+Btn btnPDn  = {PIN_P_DN,   false, 0, false, 0};
 bool btnPressed(Btn &b) {
  const bool raw = (digitalRead(b.pin) == LOW);
  const uint32_t now = millis();
