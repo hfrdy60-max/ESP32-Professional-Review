@@ -516,6 +516,8 @@ uint32_t pauseBeepAt = 0;
 uint8_t sgSelectIdx = 0;
 uint8_t  runStepNo = 0, runStepTot = 0;
 bool     doneOk = true;
+bool donePressureWarning = false;
+bool doneManualReview = false;
 volatile bool dirty = true;   // also written from the BLE task
 volatile bool injOn = false;
 int8_t   flipDir = 0;
@@ -2952,13 +2954,13 @@ void stopAll() {
  pumpSaveLast();   
 }
 
-bool washDrainStart(uint8_t owner, bool result) {
+bool washDrainStart(uint8_t owner, bool result, uint8_t requestedMask) {
  if ((owner != PREP_OWNER_TEST && owner != PREP_OWNER_UMAX) ||
      washDrainActive || testPrepActive || resBusy ||
      !injRmtCoreReady || injRmtFault || hardFault()) return false;
  uint8_t safeMask = 0;
  const uint8_t configuredMask = (uint8_t)((1U << cfg.cyl) - 1U);
- uint8_t requested = (uint8_t)(configuredMask & injEnMask & 0x0F); // Use only injectors that passed the resistance check.
+ uint8_t requested = (uint8_t)(requestedMask & configuredMask & injEnMask & 0x0F); // Never widen SINGLE/subset mask.
  for (uint8_t i = 0; i < cfg.cyl && i < 4; i++) {
   uint8_t bit = (uint8_t)(1U << i);
   if ((requested & bit) && resStatus[i] == RS_OK && resInRange(resTenths[i])) safeMask |= bit;
@@ -2996,7 +2998,7 @@ void washDrainFinish(bool ok) {
  washDrainActive = false; washDrainTimingStarted = false; washDrainDrawAt = 0;
  bleCycleRemoteOwned = false;
  pumpHardOff(); injOn = false; injStop(); injPinsForceLow(); digitalWrite(PIN_RAIL, RELAY_OFF);
- doneOk = ok;
+ doneOk = ok; donePressureWarning = false; doneManualReview = false;
  if (washDrainOwner == PREP_OWNER_UMAX) { bleSendf("UM_END,%u", ok ? 1 : 0); umNeedsDrain = false; }
  washDrainOwner = PREP_OWNER_NONE;
  testNeedsDrain = false;
@@ -3006,9 +3008,7 @@ void washDrainFinish(bool ok) {
 void drawWashMotion(bool drain);
 void washDrainTick(bool back) {
  if (!washDrainActive) return;
- // Drain completion is safety-critical: ignore navigation/STOP while the
- // fixed 2-second release window is running; a hard fault still aborts it.
- (void)back;
+ if (back || bleStopPending) { emergencyStop(); return; }
  if (!washDrainTimingStarted || !injOn || !injRmtCoreReady || injRmtFault || hardFault()) {
   washDrainFinish(false); return;
  }
@@ -3379,12 +3379,14 @@ void finishTest(bool ok, uint32_t elMs) {
  bool needDrain = testNeedsDrain || pumpMode != PM_OFF || pumpCur > 0.5f || testPrepActive;
  if (!ok && curTest != TST_ULTRA) washStopBeepActive = true;
  stopAll();
- if (curTest != TST_ULTRA && needDrain && washDrainStart(PREP_OWNER_TEST, ok)) {
+ if (curTest != TST_ULTRA && needDrain && washDrainStart(PREP_OWNER_TEST, ok, g_mask)) {
   screen = SCR_RUN; flipDir = 0; dirty = true; return;
  }
  testNeedsDrain = false;
  bleCycleRemoteOwned = false;
- doneOk = ok;
+ doneManualReview = (curTest == TST_LEAK);
+ donePressureWarning = false;
+ doneOk = ok && !doneManualReview;
  if (ok) { beep(2000, 100); beep(2500, 160); } else beep(700, 200);
  screen = SCR_DONE; flipDir = 0; dirty = true;
 }
@@ -3951,7 +3953,7 @@ void umaxEnd(bool ok) {
  umPumpOn = false;
  if (!needDrain) { umNeedsDrain = false; bleCycleRemoteOwned = false; }
  umPhase = UP_OFF;
- if (needDrain && washDrainStart(PREP_OWNER_UMAX, ok)) {
+ if (needDrain && washDrainStart(PREP_OWNER_UMAX, ok, g_mask)) {
   screen = SCR_UMAX; flipDir = 0; dirty = true; return;
  }
  bleSendf("UM_END,%u", ok ? 1 : 0);
@@ -4307,8 +4309,17 @@ void drawPause() {
 }
 void drawDone() {
  display.clearDisplay();
- drawFaCenter(doneOk ? FA_M_DONE : FA_M_STOPPED, 14);
- drawFa(FA_M_ANYKEY, 124, 44);
+ if (doneManualReview) {
+  drawSmall(4, 20, "MANUAL GAUGE CHECK");
+  drawSmall(4, 34, "NO AUTOMATIC LEAK PASS");
+ } else if (donePressureWarning) {
+  drawFaCenter(FA_M_STOPPED, 12);
+  drawSmall(4, 38, "CHECK RAIL PRESSURE");
+  drawSmall(4, 50, "DEPRESSURISE MANUALLY");
+ } else {
+  drawFaCenter(doneOk ? FA_M_DONE : FA_M_STOPPED, 14);
+  drawFa(FA_M_ANYKEY, 124, 44);
+ }
 }
 void drawLeakCal() {
  display.clearDisplay();
@@ -4804,31 +4815,27 @@ static bool bleClearBonds() { return true; }
 #endif
 
 void emergencyStop() {
- 
- bool prepWasActive = testPrepActive;
- 
- pumpHardOff();
- digitalWrite(PIN_RAIL, RELAY_OFF);
- resAbort = true;
- injStop();
- injOn = false;
- pumpOfsLock = false;
+ const bool wasPressurized = (pumpMode != PM_OFF) || injOn || washDrainActive ||
+   testPrepActive || umPumpOn || screen == SCR_RUN || screen == SCR_PAUSE ||
+   screen == SCR_UMAX || screen == SCR_QC || screen == SCR_COIL || screen == SCR_CAL;
+ // Never call finishTest()/umaxEnd(): either may start the normal drain sequence.
+ pumpHardOff(); digitalWrite(PIN_RAIL, RELAY_OFF);
+ resAbort = true; injStop(); injOn = false; injPinsForceLow();
+ pumpOfsLock = false; pumpMode = PM_OFF; pumpPrepFullDuty = false;
  testPrepActive = false; testPrepStage = 0; testPrepOwner = PREP_OWNER_NONE;
- // Emergency stop is not a normal stop: never run the 2 s injector-open drain from here.
- testNeedsDrain = false; umNeedsDrain = false; umPumpOn = false;
-
- beep(900, 200);
+ testPrepMask = 0; testPrepRunMask = 0;
+ washDrainActive = false; washDrainTimingStarted = false; washDrainOwner = PREP_OWNER_NONE;
+ testNeedsDrain = false; umNeedsDrain = false; umPumpOn = false; umPhase = UP_OFF;
+ umResPending = false; coilPulseActive = false; coilTaskActive = false; coilCancelRequested = false;
+ bleCycleRemoteOwned = false; bleStopPending = false;
  if (calSessActive() || calSessPending()) calSessStop();
- if (screen == SCR_CAL && calStage == 2) leakCalCancel();
- else if (screen == SCR_UMAX) umaxEnd(false);
- else if (screen == SCR_QC) qcEnd();
- else if (screen == SCR_LEAKT) lkEnd();
- else if (screen == SCR_COIL) coilCancelRequested = true;
- else if (screen == SCR_RUN) finishTest(false, prepWasActive ? 0 : millis() - testStart);
- else if (screen == SCR_PAUSE) finishTest(false, lastEl);
+ if (screen == SCR_LEAKT) lk.st = LK_OFF;
+ if (screen == SCR_QC) qc.st = QC_OFF;
+ doneOk = false; donePressureWarning = wasPressurized; doneManualReview = false;
+ screen = SCR_DONE; flipDir = 0; dirty = true; beep(900, 200);
 }
 
-static bool bleCycleActive() {
+static bool bleCycleActive() {static bool bleCycleActive() {
  return injOn || pumpMode != PM_OFF || resBusy || calSessActive() ||
         screen == SCR_RUN || screen == SCR_PAUSE || screen == SCR_UMAX ||
         screen == SCR_QC || screen == SCR_LEAKT || screen == SCR_COIL;
@@ -5155,27 +5162,11 @@ void bleCmd(char *line) {
    if (accepted) bleSendf("OK"); else { bleCycleRemoteOwned = false; bleSendf("ERR,NOTRUN"); }
   }
  }
- else if (!strcmp(c, "STOP")) {   
+ else if (!strcmp(c, "STOP")) {
   bleStopPending = false;
-  if (washDrainActive) { bleSendf("OK"); return; }
-  pumpHardOff();
-  digitalWrite(PIN_RAIL, RELAY_OFF);
-  if (screen == SCR_COIL) coilCancelRequested = true;
-  resAbort = true;
-  if (screen == SCR_CAL && calStage == 2) leakCalCancel();
-  else if (calSessPending() || (screen == SCR_CAL && calSessActive())) calSessStop();
-  else if (screen == SCR_RES) {
-   resFromWash = false;
-   if (!resBusy) gotoScreen(SCR_MAIN, -1);
-  }
-  else if (screen == SCR_UMAX) umaxEnd(false);
-  else if (screen == SCR_QC) qcEnd();
-  else if (screen == SCR_LEAKT) lkEnd();
-  else if (screen == SCR_RUN) finishTest(false, testPrepActive ? 0 : millis() - testStart);
-  else if (screen == SCR_PAUSE) finishTest(false, lastEl);
-  if (!washDrainActive) { injStop(); injOn = false; }
-  pumpOfsLock = false;
+  emergencyStop();
   bleSendf("OK");
+  return;
  }
  else if (!strcmp(c, "LIVE") && n >= 3) {
   long r = L(1), p = L(2);
@@ -5834,7 +5825,7 @@ void loop() {
    }
   } break;
   case SCR_RUN: {
-   if (washDrainActive) { washDrainTick(false); break; }
+   if (washDrainActive) { washDrainTick(back); break; }
    if (testPrepActive) { testPrepTick(back); break; }
    uint32_t el = millis() - testStart;
    if (back) { pauseRun(el); break; }
@@ -5887,7 +5878,7 @@ void loop() {
    if (ok || back) { washStopBeepActive = false; beep(1800, 25); gotoScreen(SCR_MAIN, -1); }
    break;
   case SCR_UMAX:
-   if (washDrainActive) { washDrainTick(false); break; }
+   if (washDrainActive) { washDrainTick(back); break; }
    pumpButtons();
    umaxLoop(back, ok);
    break;
