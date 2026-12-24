@@ -853,10 +853,11 @@ bool calSanitizeSet() {
  if (!valid) blobSaveFault = true;
  return valid;
 }
-void calSaveSet()  {
+bool calSaveSet()  {
  calSanitizeSet();
- blobPut("cset", &cset, sizeof(cset));
- calSettingsValid = true; // Explicitly saved, range-checked values are valid in RAM; write failure remains logged.
+ const bool queued = blobPut("cset", &cset, sizeof(cset));
+ calSettingsValid = queued;
+ return queued;
 }
 struct PtBlob   { uint8_t n; uint8_t pad[3]; CalPt p[CAL_MAXPTS]; };
 struct StepBlob { uint8_t n; uint8_t cur; uint8_t pad[2]; CalStepDef s[CAL_MAXSTEPS]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
@@ -882,15 +883,15 @@ bool calSaveCur() {
  return blobPut("stp", &b, sizeof(StepBlob));
 }
 bool calSaveGrid() { return blobPut("grid", &grid, sizeof(grid)); }
-void calSaveSensorCal() {
+bool calSaveSensorCal() {
  if (!isfinite(sensorCal.voltageScale) || sensorCal.voltageScale < 0.5f || sensorCal.voltageScale > 2.0f ||
      !isfinite(sensorCal.tempOffsetC) || sensorCal.tempOffsetC < -20.0f || sensorCal.tempOffsetC > 20.0f) {
   sensorCal.voltageCalibrated = false;
   sensorCal.tempCalibrated = false;
   blobSaveFault = true;
-  return;
+  return false;
  }
- blobPut("scal", &sensorCal, sizeof(sensorCal));
+ return blobPut("scal", &sensorCal, sizeof(sensorCal));
 }
 bool calIsDone(uint8_t i) { return i < CAL_MAXSTEPS && (calDone[i >> 3] >> (i & 7)) & 1; }
 void calSetDone(uint8_t i, bool v) { if (i >= CAL_MAXSTEPS) return; if (v) calDone[i >> 3] |= (1 << (i & 7)); else calDone[i >> 3] &= ~(1 << (i & 7)); }
@@ -4564,7 +4565,7 @@ void renderCurrent() {
 // do not mutate the backing arrays.
 static uint8_t calStreamType = 0;
 static uint16_t calStreamIndex = 0;
-enum : uint8_t { STORE_ACK_PTS = 1, STORE_ACK_STP = 2, STORE_ACK_GRID = 4 };
+enum : uint8_t { STORE_ACK_PTS = 1, STORE_ACK_STP = 2, STORE_ACK_GRID = 4, STORE_ACK_CSET = 8, STORE_ACK_SCAL = 16 };
 static bool storeAckPending = false;
 static uint8_t storeAckMask = 0;
 static uint32_t storeAckAt = 0;
@@ -4580,7 +4581,9 @@ static void storeAckTick() {
  const bool pending =
    ((storeAckMask & STORE_ACK_PTS) && blobHasPendingKey("pts")) ||
    ((storeAckMask & STORE_ACK_STP) && blobHasPendingKey("stp")) ||
-   ((storeAckMask & STORE_ACK_GRID) && blobHasPendingKey("grid"));
+   ((storeAckMask & STORE_ACK_GRID) && blobHasPendingKey("grid")) ||
+   ((storeAckMask & STORE_ACK_CSET) && blobHasPendingKey("cset")) ||
+   ((storeAckMask & STORE_ACK_SCAL) && blobHasPendingKey("scal"));
  if (pending) {
   if ((uint32_t)(millis() - storeAckAt) < 15000U) return;
   bleSendf("ERR,NVS"); storeAckPending = false; storeAckMask = 0; return;
@@ -5362,7 +5365,9 @@ void bleCmd(char *line) {
   cset.pctMax = L(11) / 10.0f; cset.pctMinStart = L(12) / 10.0f; cset.deadheadSec = (uint16_t)constrain(L(13), 0, 60000);
   cset.pTarget = (uint16_t)constrain(L(14), 0, 60000); cset.qcTol = (uint16_t)constrain(L(15), 0, 60000); cset.leakLimit = (uint16_t)constrain(L(16), 0, 60000);
   cset.smooth = L(17) ? 1 : 0; cset.qcStep = (uint8_t)constrain(L(18), 0, 255);
-  calSaveSet(); calRebuildTable(); blobFlushTick(); bleSendf("OK"); sendCset();
+  calRebuildTable();
+  if (!calSaveSet() || !calSaveSensorCal() || !storeAckDefer(STORE_ACK_CSET | STORE_ACK_SCAL)) { bleSendf("ERR,NVS"); return; }
+  sendCset();
  }
  else if (!strcmp(c, "VCAL") && n >= 2) {   
   if (!storageMutationAllowed()) { bleSendf("ERR,BUSY"); return; }
@@ -5376,8 +5381,8 @@ void bleCmd(char *line) {
    resetVoltageFilter();
    sensorCal.voltageCalibrated = true;
    cset.vk = sensorCal.voltageScale;
-   calSaveSet(); calSaveSensorCal(); blobFlushTick();
-   bleSendf("OK,%d", (int)(cset.vk * 1000.0f + 0.5f));
+   if (!calSaveSet() || !calSaveSensorCal() || !storeAckDefer(STORE_ACK_CSET | STORE_ACK_SCAL)) { bleSendf("ERR,NVS"); return; }
+   bleSendf("STAGED,%d", (int)(cset.vk * 1000.0f + 0.5f));
   }
 #else
   bleSendf("ERR,SENSOR");
@@ -5394,9 +5399,11 @@ void bleCmd(char *line) {
   else {
    sensorCal.tempOffsetC = offset;
    sensorCal.tempCalibrated = true;
-   calSaveSensorCal(); blobFlushTick();
+   if (!calSaveSensorCal() || !storeAckDefer(STORE_ACK_SCAL)) { bleSendf("ERR,NVS"); return; }
    tempC = tempRawC + sensorCal.tempOffsetC;
-   bleSendf("OK,%d", (int)lroundf(sensorCal.tempOffsetC * 10.0f));
+   char reply[24]; snprintf(reply, sizeof(reply), "OK,%d", (int)lroundf(sensorCal.tempOffsetC * 10.0f));
+   // The final OK is sent only after the sensor calibration blob is committed.
+   if (storeAckPending) { snprintf(storeAckReply, sizeof(storeAckReply), "%s", reply); }
   }
 #else
   bleSendf("ERR,SENSOR");
