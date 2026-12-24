@@ -2840,7 +2840,7 @@ static bool pumpFlowCoverageForTest(uint8_t testId, uint32_t durationMs, uint8_t
  const uint8_t injectorCount = (uint8_t)__builtin_popcount(injectorMask & 0x0F);
  if (!injectorCount) return false;
  const float voltage = voltOk ? supplyV : cset.vref;
- for (uint32_t at = 0; at < durationMs; at += 1000U) {
+ for (uint32_t at = 0; at < durationMs; at += 100U) {
   uint32_t rpm = 0, pulse = 0; bool inject = false;
   profile(testId, at, durationMs, rpm, pulse, inject);
   if (!inject || !rpm || !pulse) continue;
@@ -4380,7 +4380,7 @@ void leakCalLoop(int d, bool okBtn, bool back) {
  if (heldRepeat(btnPUp, upAt)) next += PCT_COARSE;
  if (heldRepeat(btnPDn, downAt)) next -= PCT_COARSE;
  next = roundf(next * 2.0f) / 2.0f;
- next = constrain(next, 0.0f, min(100.0f, cset.pctMax));
+ next = constrain(next, 1.0f, min(100.0f, cset.pctMax));
  if (next != pumpManualPct) { pumpManualPct = next; dirty = true; }
  if (okBtn) {
   stopAll(); digitalWrite(PIN_RAIL, RELAY_OFF);
@@ -5893,7 +5893,9 @@ void loop() {
    if (lp > 0 && el < lp) remain = (lp - el + 999) / 1000;
    else remain = (testTotal - el + 999) / 1000;
    telRemain = remain;
-   uint32_t rpmShown = (rpm + 5) / 10 * 10, pulseShown = usToTenthsMs(pulse);
+   uint32_t rpmShown = (rpm + 5) / 10 * 10, const uint32_t appliedPulseUs = (g_run && injAppliedMask == (g_mask & 0x0F) && injAppliedPulseUs > 0U)
+       ? injAppliedPulseUs : pulse;
+   pulseShown = usToTenthsMs(appliedPulseUs);
    stepInfo(el);
    uint32_t sig = remain * 2654435761UL ^ rpmShown * 40503UL ^ pulseShown * 97UL ^ (leakPhase ? 1 : 0) ^ ((uint32_t)runStepNo << 20) ^ ((uint32_t)(pumpOfs + 64) << 12)
     ^ ((uint32_t)(pumpCur + 0.5f) << 4) ^ ((uint32_t)alarmFlags << 16) ^ ((uint32_t)((animF / 12) & 1) << 30);
