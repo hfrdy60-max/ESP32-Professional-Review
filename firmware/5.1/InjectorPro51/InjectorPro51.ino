@@ -5899,9 +5899,10 @@ void loop() {
    if (lp > 0 && el < lp) remain = (lp - el + 999) / 1000;
    else remain = (testTotal - el + 999) / 1000;
    telRemain = remain;
-   uint32_t rpmShown = (rpm + 5) / 10 * 10, const uint32_t appliedPulseUs = (g_run && injAppliedMask == (g_mask & 0x0F) && injAppliedPulseUs > 0U)
+   uint32_t rpmShown = (rpm + 5) / 10 * 10;
+   const uint32_t appliedPulseUs = (g_run && injAppliedMask == (g_mask & 0x0F) && injAppliedPulseUs > 0U)
        ? injAppliedPulseUs : pulse;
-   pulseShown = usToTenthsMs(appliedPulseUs);
+   uint32_t pulseShown = usToTenthsMs(appliedPulseUs);
    stepInfo(el);
    uint32_t sig = remain * 2654435761UL ^ rpmShown * 40503UL ^ pulseShown * 97UL ^ (leakPhase ? 1 : 0) ^ ((uint32_t)runStepNo << 20) ^ ((uint32_t)(pumpOfs + 64) << 12)
     ^ ((uint32_t)(pumpCur + 0.5f) << 4) ^ ((uint32_t)alarmFlags << 16) ^ ((uint32_t)((animF / 12) & 1) << 30);
