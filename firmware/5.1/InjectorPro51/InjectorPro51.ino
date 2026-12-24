@@ -857,7 +857,7 @@ void calSaveSet()  {
 }
 struct PtBlob   { uint8_t n; uint8_t pad[3]; CalPt p[CAL_MAXPTS]; };
 struct StepBlob { uint8_t n; uint8_t cur; uint8_t pad[2]; CalStepDef s[CAL_MAXSTEPS]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
-struct CurBlob  { uint8_t cur; uint8_t pad[3]; uint8_t done[(CAL_MAXSTEPS + 7) / 8]; };
+// Legacy CurBlob is intentionally not loaded: StepBlob is the sole authority for step/progress state.
 bool calSavePts() {
  static PtBlob b;
  memset(&b, 0, sizeof(b));
@@ -871,8 +871,12 @@ void calSaveSteps() {
  blobPut("stp", &b, sizeof(StepBlob));
 }
 bool calSaveCur() {
- CurBlob b; memset(&b, 0, sizeof(b)); b.cur = calCur; memcpy(b.done, calDone, sizeof(calDone));
- return blobPut("cur", &b, sizeof(b));
+ static StepBlob b;
+ memset(&b, 0, sizeof(b));
+ b.n = calNSteps; b.cur = calCur;
+ memcpy(b.s, calSteps, sizeof(calSteps));
+ memcpy(b.done, calDone, sizeof(calDone));
+ return blobPut("stp", &b, sizeof(StepBlob));
 }
 void calSaveGrid() { blobPut("grid", &grid, sizeof(grid)); }
 void calSaveSensorCal() {
@@ -960,9 +964,7 @@ void calLoadAll() {
   calAutoGen(1500, 8000, 1000, 6000, 12);
  }
  CurBlob cb;
- if (blobGet("cur", &cb, sizeof(cb)) && cb.cur < calNSteps) {
-  calCur = cb.cur; memcpy(calDone, cb.done, sizeof(calDone));
- } else if (blobLastReadCorrupt) blobSaveFault = true;
+ // Do not restore the legacy "cur" record: it may belong to deleted/regenerated steps.
  if (calCur >= calNSteps) calCur = 0;
  calSteps[0].rpm = 0; calSteps[0].pulse = 0;      
  calRebuildTable();
@@ -2422,7 +2424,7 @@ void calCheckpointTick() {
  if (!calCheckpointPtsQueued) calCheckpointPtsQueued = calSavePts();
  if (!calCheckpointCurQueued) calCheckpointCurQueued = calSaveCur();
  if (!calCheckpointPtsQueued || !calCheckpointCurQueued) return;
- if (blobHasPendingKey("pts") || blobHasPendingKey("cur")) return;
+ if (blobHasPendingKey("pts") || blobHasPendingKey("stp")) return;
  const uint8_t next = calCheckpointNextIndex;
  bleSendf("CALSAVED,%u,%u,%u,%u", (unsigned)calCheckpointIndex,
           (unsigned)calCheckpointQ10, (unsigned)calCheckpointPct10,
@@ -3562,7 +3564,7 @@ void drawSettings() {
  switch (setIdx) {
   case 0:  drawCardTitleNum(FA_S_CYL, cfg.cyl); break;
   case 1:  drawCardTitleNum(FA_S_TIME, cfg.timeSec); break;
-  case 2:  drawCardTitleState(NB_PUMPCTL, pumpCtl ? FA_V_ON : NB_OFF); break;
+  case 2:  drawCardTitleState(NB_PUMPCTL, pumpCtl ? FA_V_ON : NB_OFF); if (!pumpCtl) drawSmall(4, 54, "FULL POWER MODE"); break;
   case 3:  drawCardTitle(UM_C_TITLE); break;
   case 4:  drawCardTitle(NB_FACTORY); break;
   default: drawCardTitle(FA_S_BACK); break;
@@ -4843,7 +4845,7 @@ void emergencyStop() {
  screen = SCR_DONE; flipDir = 0; dirty = true; beep(900, 200);
 }
 
-static bool bleCycleActive() {static bool bleCycleActive() {
+static bool bleCycleActive() {
  return injOn || pumpMode != PM_OFF || resBusy || calSessActive() ||
         screen == SCR_RUN || screen == SCR_PAUSE || screen == SCR_UMAX ||
         screen == SCR_QC || screen == SCR_LEAKT || screen == SCR_COIL;
@@ -5379,9 +5381,11 @@ void bleCmd(char *line) {
   }
  }
  
- else if (!strcmp(c, "LEAKGO") || !strcmp(c, "LEAKP1") || !strcmp(c, "LEAKP2")) bleSendf("ERR,DISABLED");
- else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_RUN && curTest == TST_LEAK) { blePressOK = true; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
- else if (!strcmp(c, "LEAKX")) { if (screen == SCR_RUN && curTest == TST_LEAK) { finishTest(false, millis() - testStart); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKGO")) { if (storageMutationAllowed()) { lkBegin(); bleSendf("OK"); } else bleSendf("ERR,BUSY"); }
+ else if (!strcmp(c, "LEAKP1")) { if (screen == SCR_LEAKT) { lkSetP1((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKP2")) { if (screen == SCR_LEAKT) { lkSetP2((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKOK")) { if (screen == SCR_LEAKT) { lkOk(); bleSendf("OK"); } else if (screen == SCR_RUN && curTest == TST_LEAK) { blePressOK = true; bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
+ else if (!strcmp(c, "LEAKX")) { if (screen == SCR_LEAKT) { lkEnd(); bleSendf("OK"); } else if (screen == SCR_RUN && curTest == TST_LEAK) { emergencyStop(); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "QCSTART")) { if (!calIdle()) bleSendf("ERR,BUSY"); else { bool started = qcBegin(); bleCycleRemoteOwned = started && (who == AUTH_BLE); bleSendf(started ? "OK" : "ERR,NOCAL"); } }
  else if (!strcmp(c, "QCP") && n >= 2) { if (screen == SCR_QC) { qcSetReading((int)L(1)); bleSendf("OK"); } else bleSendf("ERR,NOTRUN"); }
  else if (!strcmp(c, "QCOK")) { if (screen == SCR_QC) { qcOk(); bleSendf(qc.st == QC_RES ? "OK" : "ERR,READING"); } else bleSendf("ERR,NOTRUN"); }
@@ -5568,7 +5572,7 @@ static bool actuatorWatchdogStart() {
  return actuatorWatchdogReady;
 }
 
-void setup() {void setup() {
+void setup() {
  // Drive every actuator pin to its safe level before anything else runs.
  for (int i = 0; i < 4; i++) { pinMode(INJ_PINS[i], OUTPUT); digitalWrite(INJ_PINS[i], LOW); }
  pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, RELAY_OFF);
